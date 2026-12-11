@@ -549,6 +549,17 @@ bit = {
 	end,
 }
 
+function CreateFont(name)
+	return Mock.Widget("Font", name)
+end
+for _, name in ipairs({ "GameFontNormal", "GameFontNormalSmall", "GameFontNormalLarge", "GameFontHighlight",
+	"GameFontHighlightSmall", "GameFontDisable", "GameFontDisableSmall" }) do
+	CreateFont(name)
+end
+function GetCursorPosition()
+	return 500, 400
+end
+
 BackdropTemplateMixin = {}
 NineSliceUtil = { ApplyLayoutByName = noop, ApplyLayout = noop }
 UISpecialFrames = {}
@@ -755,6 +766,13 @@ function Mock.EllesmereUI()
 		RegisterSkin = function(name, fn)
 			Mock.skin = { name = name, fn = fn, S = S, calls = calls }
 		end,
+		ELLESMERE_GREEN = { r = 0.05, g = 0.82, b = 0.62 },
+		GetFontPath = function()
+			return "Interface\\AddOns\\EllesmereUI\\media\\fonts\\Expressway.ttf"
+		end,
+		GetFontOutlineFlag = function()
+			return ""
+		end,
 	}
 end
 
@@ -780,6 +798,7 @@ function Mock.OpenMap(inst)
 		end,
 		RegisterDungeonSection = function(owner, fn)
 			om.section = fn
+			om.sections = (om.sections or 0) + 1
 		end,
 		RegisterCallback = function(owner, event, fn)
 			om.callbacks[event] = function(...)

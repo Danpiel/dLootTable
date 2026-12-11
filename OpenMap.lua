@@ -17,6 +17,8 @@ local Widgets = ns.Widgets
 local Dock = {}
 ns.Dock = Dock
 
+local Section   -- (below: our section on OpenMap's dungeon maps)
+
 local WIDTH = 350
 local TICK = 0.3
 
@@ -71,7 +73,8 @@ local function Match(mapID, name, minLevel, maxLevel)
 end
 ns.MatchInstance = Match
 
--- OpenMap's dungeon view's instance record { mapID, englishName, raid, min, max }, while it shows.
+-- OpenMap's dungeon view's instance record { mapID, englishName, raid, min, max }, while it shows,
+-- and the view.
 local function ShownInOpenMap()
 	local view = _G.OpenMapDungeonView
 	if type(view) ~= "table" or type(view.IsVisible) ~= "function" or not view:IsVisible() then
@@ -81,8 +84,61 @@ local function ShownInOpenMap()
 	if type(inst) ~= "table" or type(inst[2]) ~= "string" then
 		return nil
 	end
-	return inst
+	return inst, view
 end
+
+-- The wings OpenMap names by a floor of theirs (its WING_FLOORS the other way round), for a view
+-- whose floors don't say their wing themselves.
+local FLOOR_WINGS = {
+	["Warpwood Quarter"] = "Dire Maul - East", ["Capital Gardens"] = "Dire Maul - West", ["Gordok Commons"] = "Dire Maul - North",
+	Graveyard = "Scarlet Monastery - Graveyard", Library = "Scarlet Monastery - Library",
+	Armory = "Scarlet Monastery - Armory", Cathedral = "Scarlet Monastery - Cathedral",
+}
+
+local function Has(list, value)
+	for _, v in ipairs(list or {}) do
+		if v == value then
+			return true
+		end
+	end
+	return false
+end
+
+-- The wing of base (our instance for the dungeon OpenMap shows) whose bosses are on the floor shown:
+-- OpenMap opens a wing at its floor, and the arrows over its map go through the whole dungeon's
+-- floors (Scarlet Monastery: Graveyard, Library, Armory, Cathedral). Our wings know their floors
+-- by number in OpenMap's own maps of the game's dungeons (its DungeonMaps.lua, the view's "blizzard"
+-- floors); else the floor's wing by name; else base.
+local function WingOnFloor(base, view)
+	if not base or type(view) ~= "table" then
+		return base
+	end
+	local floor = tonumber(rawget(view, "floor"))
+	local floors = rawget(view, "floors")
+	if not floor or type(floors) ~= "table" then
+		return base
+	end
+	if rawget(view, "source") == "blizzard" and base.map and base.map > 0 then
+		if Has(base.floors, floor) then
+			return base
+		end
+		for _, inst in ipairs(ns.Instances) do
+			if inst.map == base.map and not inst.world and Has(inst.floors, floor) then
+				return inst
+			end
+		end
+	end
+	local f = floors[floor]
+	local wing = type(f) == "table" and (rawget(f, "wing") or FLOOR_WINGS[rawget(f, "name") or ""])
+	if type(wing) == "string" then
+		local inst = Match(base.map, wing)
+		if inst and inst.map == base.map then
+			return inst
+		end
+	end
+	return base
+end
+ns.WingOnFloor = WingOnFloor
 
 ------------------------------------------------------------------------
 -- The panel
@@ -102,7 +158,8 @@ function Dock:Create()
 	frame:EnableMouse(true)
 	local _, close = Skin:Window(frame, "dLootTable")
 	close:SetScript("OnClick", function()
-		Dock.closedFor = Dock.inst
+		-- (closed for that dungeon, all its wings, until its map is put away)
+		Dock.closedFor = Dock.openMapInst or Dock.inst
 		frame:Hide()
 	end)
 	frame.view = ns.InstanceView:Create(frame, true)
@@ -116,6 +173,12 @@ function Dock:Create()
 	end)
 	frame.open:SetPoint("TOPRIGHT", -2, -2)
 	frame:Hide()
+	-- (the look switched: its rows in the new colours)
+	Skin:OnLooks(function()
+		if frame:IsShown() and Dock.inst then
+			frame.view:SetInstance(Dock.inst, true)
+		end
+	end)
 end
 
 -- Beside the map's window: on its right, else its left, else over its left edge (a full-screen map).
@@ -149,22 +212,50 @@ function Dock:Hide()
 	self.inst = nil
 end
 
--- Shows the panel for what OpenMap shows now, or hides it.
+-- OpenMap's dungeon panel fills its sections again (registering ours anew does that: its API.lua).
+function Dock:RefreshSection()
+	local OM = self.om
+	if OM and type(OM.RegisterDungeonSection) == "function" then
+		pcall(OM.RegisterDungeonSection, "dLootTable", Section)
+	end
+end
+
+-- Shows the panel for what OpenMap shows now (the wing of the floor on its map), or hides it.
 function Dock:Check()
-	local shown = ShownInOpenMap()
+	local shown, view = ShownInOpenMap()
 	local inst
+	if view and not self.hooked then
+		-- (its arrows over the map: the wing changes at once, not at the next look)
+		self.hooked = true
+		for _, key in ipairs({ "prev", "next" }) do
+			local button = rawget(view, key)
+			if type(button) == "table" and type(button.HookScript) == "function" then
+				pcall(button.HookScript, button, "OnClick", function()
+					Dock:Check()
+				end)
+			end
+		end
+	end
 	if shown then
-		if shown ~= self.openMapInst then
+		local same = shown == self.openMapInst
+		if not same then
 			self.openMapInst = shown
 			self.matched = Match(tonumber(shown[1]), shown[2], tonumber(shown[4]), tonumber(shown[5]))
 		end
-		inst = self.matched
+		inst = WingOnFloor(self.matched, view)
+		-- (another wing of the same dungeon, by its arrows: OpenMap's own panel only fills its
+		-- section when it opens a dungeon, so it's told to fill it again)
+		if same and inst ~= self.wing then
+			self:RefreshSection()
+		end
+		self.wing = inst
 	else
 		self.openMapInst = nil
 		self.closedFor = nil
+		self.wing = nil
 		inst = self.eventInst
 	end
-	if not inst or not ns.db.dock or inst == self.closedFor then
+	if not inst or not ns.db.dock or (self.closedFor and (self.closedFor == inst or self.closedFor == shown)) then
 		self:Hide()
 		return
 	end
@@ -197,15 +288,15 @@ local function BestDrops(boss, count)
 	return names
 end
 
-local function Section(info)
+function Section(info)
 	local first = type(info) == "table" and type(info.instances) == "table" and info.instances[1]
 	if type(first) ~= "table" then
 		return nil
 	end
-	local shown = ShownInOpenMap()
+	local shown, view = ShownInOpenMap()
 	local inst
 	if shown then
-		inst = Match(tonumber(shown[1]), shown[2], tonumber(shown[4]), tonumber(shown[5]))
+		inst = WingOnFloor(Match(tonumber(shown[1]), shown[2], tonumber(shown[4]), tonumber(shown[5])), view)
 	else
 		inst = Match(nil, first.name, first.minLevel, first.maxLevel)
 	end
@@ -293,6 +384,7 @@ local function Register(OM)
 		tab = "show",
 		section = "dLootTable",
 	})
+	Dock.om = OM
 	pcall(OM.RegisterDungeonSection, "dLootTable", Section)
 	if OM.RegisterCallback then
 		-- (the game's own dungeon maps, on clients that have them)

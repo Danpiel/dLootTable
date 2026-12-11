@@ -64,41 +64,40 @@ local function CreatePage(parent)
 	Skin:Font(page.info)
 	page.list = Widgets.List(page)
 	page.list:SetPoint("TOPLEFT", 0, -46)
-	page.list:SetPoint("BOTTOMRIGHT", -26, 2)
+	page.list:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 2)
 	return page
 end
 
 local function CreateSettings(frame, anchor)
 	local box = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-	box:SetSize(360, 196)
+	box:SetSize(380, 222)
 	box:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 4)
 	box:SetFrameLevel(frame:GetFrameLevel() + 30)
 	box:EnableMouse(true)
-	box:SetBackdrop({
-		bgFile = "Interface\\Buttons\\WHITE8X8",
-		edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-		edgeSize = 14,
-		insets = { left = 3, right = 3, top = 3, bottom = 3 },
-	})
-	box:SetBackdropColor(0.06, 0.05, 0.04, 0.97)
-	box:SetBackdropBorderColor(0.7, 0.7, 0.7, 0.9)
-	Skin:Apply("Panel", box)
-	local options = {
-		{ "dock", L["Loot beside OpenMap's dungeon maps"] },
-		{ "tooltip", L["Drop sources in item tooltips"] },
-		{ "otherFaction", L["Quests of the other faction"] },
-		{ "otherClasses", L["Quests of other classes"] },
-	}
-	local y = -10
-	for _, option in ipairs(options) do
-		local key = option[1]
-		local check = Widgets.Check(box, option[2], function()
+	Skin:Apply("Panel", box, { popup = true })
+	local function Flag(key)
+		return function()
 			return ns.db[key]
 		end, function(on)
 			ns.db[key] = on
 			ns.Fire("Settings")
 			ns.Fire("Changed")
-		end)
+		end
+	end
+	local options = {
+		{ L["Flat look (EllesmereUI's colours when it's installed)"], function()
+			return Skin:Flat()
+		end, function(on)
+			Skin:SetFlat(on)
+		end },
+		{ L["Loot beside OpenMap's dungeon maps"], Flag("dock") },
+		{ L["Drop sources in item tooltips"], Flag("tooltip") },
+		{ L["Quests of the other faction"], Flag("otherFaction") },
+		{ L["Quests of other classes"], Flag("otherClasses") },
+	}
+	local y = -10
+	for _, option in ipairs(options) do
+		local check = Widgets.Check(box, option[1], option[2], option[3])
 		check:SetPoint("TOPLEFT", 10, y)
 		y = y - 26
 	end
@@ -157,7 +156,7 @@ function Browser:Create()
 	Skin:Inset(frame.nav)
 	frame.navList = Widgets.List(frame.nav)
 	frame.navList:SetPoint("TOPLEFT", 4, -4)
-	frame.navList:SetPoint("BOTTOMRIGHT", -26, 4)
+	frame.navList:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 4)
 
 	frame.content = CreateFrame("Frame", nil, frame)
 	frame.content:SetPoint("TOPLEFT", frame.nav, "TOPRIGHT", 6, 0)

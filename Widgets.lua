@@ -220,30 +220,163 @@ local function TextHeight(text, width, font)
 	return math.ceil(measure:GetStringHeight()) + 8
 end
 
+-- The list's scroll bar: a slim track right of the list (BAR_W wide, BAR_GAP from it; give the list
+-- that much room) with a thumb to drag; a click on the track pages, the wheel scrolls three rows.
+local BAR_W, BAR_GAP = 8, 4
+local WHEEL = 3 * ROW_H
+Widgets.BAR_ROOM = BAR_W + BAR_GAP + 2
+
+local function Cursor(frame)
+	local _, y = GetCursorPosition()
+	return y / frame:GetEffectiveScale()
+end
+
+local function StopDrag(thumb)
+	thumb.dragFrom = nil
+	thumb:SetScript("OnUpdate", nil)
+end
+
+local function CreateBar(list)
+	local scroll = list.scroll
+	-- (a child of the scroll frame, as the game's own scroll bars are: it shows and hides with the list)
+	local bar = CreateFrame("Button", nil, scroll)
+	bar:SetWidth(BAR_W)
+	bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", BAR_GAP, 0)
+	bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", BAR_GAP, 0)
+	bar:SetFrameLevel(scroll:GetFrameLevel() + 2)
+	bar:RegisterForClicks("LeftButtonUp")
+	bar.track = bar:CreateTexture(nil, "BACKGROUND")
+	bar.track:SetAllPoints()
+	bar.track:SetTexture(WHITE)
+	local thumb = CreateFrame("Button", nil, bar)
+	thumb:SetPoint("TOPLEFT")
+	thumb:SetPoint("TOPRIGHT")
+	thumb:SetHeight(24)
+	thumb.tex = thumb:CreateTexture(nil, "ARTWORK")
+	thumb.tex:SetTexture(WHITE)
+	thumb.lit = thumb:CreateTexture(nil, "HIGHLIGHT")
+	thumb.lit:SetTexture(WHITE)
+	bar.thumb = thumb
+	-- (dragging: the scroll moves as far through its range as the thumb through the track's free part)
+	thumb:SetScript("OnMouseDown", function(self, button)
+		if button ~= "LeftButton" then
+			return
+		end
+		self.dragFrom = Cursor(self)
+		self.dragValue = scroll:GetVerticalScroll() or 0
+		self:SetScript("OnUpdate", function(t)
+			local free = bar:GetHeight() - t:GetHeight()
+			if not t.dragFrom or free <= 0 then
+				return
+			end
+			list:SetScroll(t.dragValue + (t.dragFrom - Cursor(t)) / free * list:Range())
+		end)
+	end)
+	thumb:SetScript("OnMouseUp", StopDrag)
+	thumb:SetScript("OnHide", StopDrag)
+	-- (a click on the track: a page towards it)
+	bar:SetScript("OnClick", function(self)
+		local y = Cursor(self)
+		local page = math.max(ROW_H, scroll:GetHeight() - ROW_H)
+		if y > (thumb:GetTop() or 0) then
+			list:ScrollBy(-page)
+		elseif y < (thumb:GetBottom() or 0) then
+			list:ScrollBy(page)
+		end
+	end)
+	scroll:EnableMouseWheel(true)
+	scroll:SetScript("OnMouseWheel", function(_, delta)
+		list:ScrollBy(-delta * WHEEL)
+	end)
+	Skin:Apply("ScrollBar", bar)
+	return bar
+end
+
 function Widgets.List(parent)
 	local list = setmetatable({ entries = {}, rows = {}, pool = {} }, List)
-	local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
+	local scroll = CreateFrame("ScrollFrame", nil, parent)
 	list.scroll = scroll
 	list.child = CreateFrame("Frame", nil, scroll)
 	list.child:SetSize(1, 1)
 	scroll:SetScrollChild(list.child)
-	scroll:HookScript("OnVerticalScroll", function()
+	scroll:SetScript("OnVerticalScroll", function()
 		list:Layout()
+		list:UpdateBar()
 	end)
-	scroll:HookScript("OnSizeChanged", function(_, width)
+	scroll:SetScript("OnSizeChanged", function(_, width)
 		list.child:SetWidth(math.max(1, width or scroll:GetWidth()))
 		if list.measuredWidth ~= math.floor(width or 0) then
 			list:SetEntries(list.entries, true)
 		else
+			-- (only taller or shorter: the scroll kept within the new range)
+			list:Clamp()
 			list:Layout()
+			list:UpdateBar()
 		end
 	end)
-	Skin:Apply("ScrollBar", scroll.ScrollBar)
+	-- (the game's own figure caught up with the list's: the scroll kept within it, as its template does)
+	scroll:SetScript("OnScrollRangeChanged", function()
+		list:Clamp()
+		list:UpdateBar()
+	end)
+	scroll:SetScript("OnHide", function()
+		StopDrag(list.bar.thumb)
+	end)
+	list.bar = CreateBar(list)
 	return list
 end
 
 function List:SetPoint(...)
 	self.scroll:SetPoint(...)
+end
+
+-- How far the list scrolls: its entries' height past what's in sight (the game's own figure is
+-- a frame late for a list just filled).
+function List:Range()
+	return math.max(0, self.child:GetHeight() - (self.scroll:GetHeight() or 0))
+end
+
+-- The scroll back within the range, where the list grew shorter or its window taller.
+function List:Clamp()
+	local range = self:Range()
+	if (self.scroll:GetVerticalScroll() or 0) > range then
+		self.scroll:SetVerticalScroll(range)
+	end
+end
+
+function List:SetScroll(value)
+	self.scrollTarget = nil
+	self.scroll:SetVerticalScroll(math.max(0, math.min(self:Range(), value or 0)))
+	self:Layout()
+	self:UpdateBar()
+end
+
+function List:ScrollBy(delta)
+	self:SetScroll((self.scroll:GetVerticalScroll() or 0) + delta)
+end
+
+-- The thumb's size and place for the scroll now; no bar when everything is in sight.
+function List:UpdateBar()
+	local bar = self.bar
+	local total, visible = self.child:GetHeight(), self.scroll:GetHeight() or 0
+	local range = math.max(0, total - visible)
+	if range < 1 or visible <= 0 then
+		bar:Hide()
+		return
+	end
+	bar:Show()
+	local trackH = bar:GetHeight()
+	if not trackH or trackH <= 0 then
+		trackH = visible
+	end
+	local thumbH = math.max(20, math.floor(trackH * visible / total))
+	local at = math.min(1, (self.scroll:GetVerticalScroll() or 0) / range)
+	local offset = math.floor((trackH - thumbH) * at + 0.5)
+	local thumb = bar.thumb
+	thumb:SetHeight(thumbH)
+	thumb:ClearAllPoints()
+	thumb:SetPoint("TOPLEFT", 0, -offset)
+	thumb:SetPoint("TOPRIGHT", 0, -offset)
 end
 
 function List:SetShown(shown)
@@ -287,6 +420,7 @@ function List:SetEntries(entries, keep)
 		end
 	end
 	self:Layout()
+	self:UpdateBar()
 end
 
 function List:Layout()
@@ -338,6 +472,7 @@ function List:ScrollTo(match)
 				local range = math.max(0, self.child:GetHeight() - self.scroll:GetHeight())
 				self.scroll:SetVerticalScroll(math.min(entry._y, range))
 				self:Layout()
+				self:UpdateBar()
 			end
 			Scroll()
 			self.scrollTarget = entry
@@ -371,13 +506,12 @@ function Widgets.Tabs(parent, defs, onSelect)
 		if ok and tab and tab.Text then
 			tab.Text:SetText(def[2])
 			tab:SetWidth(math.max(64, tab.Text:GetStringWidth() + 26))
-			Skin:Apply("Tab", tab)
 		else
 			tab = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
 			tab:SetText(def[2])
 			tab:SetSize(math.max(80, (tab:GetFontString() and tab:GetFontString():GetStringWidth() or 60) + 20), 22)
-			Skin:Apply("Button", tab)
 		end
+		Skin:Apply("Tab", tab)
 		tab.key = def[1]
 		if previous then
 			tab:SetPoint("LEFT", previous, "RIGHT", 2, 0)
@@ -401,9 +535,7 @@ function Widgets.Tabs(parent, defs, onSelect)
 			else
 				tab:UnlockHighlight()
 			end
-			if Skin.S and Skin.S.SetTabSelection then
-				pcall(Skin.S.SetTabSelection, tab, selected)
-			end
+			Skin:SelectTab(tab, selected)
 		end
 	end
 	return tabs
@@ -453,7 +585,7 @@ function Widgets.Check(parent, label, get, set)
 	check:SetScript("OnClick", function(self)
 		set(self:GetChecked() and true or false)
 	end)
-	Skin:Apply("Checkbox", check)
+	Skin:Apply("Check", check)
 	return check
 end
 

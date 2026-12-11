@@ -541,6 +541,9 @@ SlashCmdList.DLOOTTABLE = function(message)
 		SetFlag("dock", L["Loot beside OpenMap's dungeon maps"])
 	elseif command == "tooltip" then
 		SetFlag("tooltip", L["Drop sources in item tooltips"])
+	elseif command == "flat" then
+		ns.Skin:SetFlat(not ns.Skin:Flat())
+		ns.Print(("%s: %s"):format(L["Flat look (EllesmereUI's colours when it's installed)"], ns.Skin:Flat() and L["on"] or L["off"]))
 	elseif command == "reset" then
 		ns.db.window = nil
 		ns.Fire("ResetWindow")
@@ -549,6 +552,7 @@ SlashCmdList.DLOOTTABLE = function(message)
 		ns.Print("/dlt — " .. L["open or close"])
 		ns.Print("/dlt dock — " .. L["Loot beside OpenMap's dungeon maps"])
 		ns.Print("/dlt tooltip — " .. L["Drop sources in item tooltips"])
+		ns.Print("/dlt flat — " .. L["Flat look (EllesmereUI's colours when it's installed)"])
 		ns.Print("/dlt reset — " .. L["put the window back in the middle"])
 	elseif command ~= "" then
 		-- anything else: search for it

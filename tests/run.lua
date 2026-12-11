@@ -174,6 +174,56 @@ for _, text in ipairs({ "dead", "Thunderfury", "Мёртвые", "Onyxia", "zzzz
 end
 Browser:ClearSearch()
 
+-- the look: flat by default with EllesmereUI only, switched both ways (settings and /dlt flat), live
+local Skin = ns.Skin
+Check(Skin:Flat() == not plain, "flat by default with EllesmereUI only")
+frame.settingsButton:Click()
+for _, child in ipairs(frame.settings.__children) do
+	if child.__kind == "CheckButton" then
+		Mock.Run(child, "OnShow")
+		for _ = 1, 2 do
+			child:SetChecked(not child:GetChecked())
+			child:Click()
+			Mock.RunTimers()
+		end
+	end
+end
+Check(Skin:Flat() == not plain, "the settings' switches back as they were")
+for _, flat in ipairs({ true, false, not plain }) do
+	Skin:SetFlat(flat)
+	Mock.RunTimers()
+	Check(Skin:Flat() == flat, "the look switched to " .. tostring(flat))
+	local r, g, b = Skin:Accent()
+	Check(type(r) == "number" and type(g) == "number" and type(b) == "number", "an accent colour")
+end
+Mock.Call(SlashCmdList.DLOOTTABLE, "flat")
+Mock.Call(SlashCmdList.DLOOTTABLE, "flat")
+Check(Skin:Flat() == not plain, "/dlt flat twice: as it was")
+frame.settingsButton:Click()
+
+-- scrolling a long list: the wheel, the track, the thumb dragged
+local long = ns.Widgets.List(frame.content)
+local rows = {}
+for i = 1, 200 do
+	rows[i] = { text = "Row " .. i, sub = i % 3 == 0 and "under it" or nil }
+end
+long:SetEntries(rows)
+Check(long:Range() > 0, "a list longer than its window")
+if long then
+	Mock.Run(long.scroll, "OnMouseWheel", -1)
+	Check(long.scroll:GetVerticalScroll() > 0, "the wheel scrolls")
+	long:ScrollBy(1e6)
+	Check(long.scroll:GetVerticalScroll() == long:Range(), "scrolled to the end, no further")
+	Check(long.bar:IsShown(), "a scroll bar for a long list")
+	long.bar:Click()
+	local thumb = long.bar.thumb
+	Mock.Run(thumb, "OnMouseDown", "LeftButton")
+	Mock.Run(thumb, "OnUpdate", 0.1)
+	Mock.Run(thumb, "OnMouseUp", "LeftButton")
+	long:ScrollBy(-1e6)
+	Check(long.scroll:GetVerticalScroll() == 0, "back at the top")
+end
+
 -- items the game loads later
 Mock.itemsLoaded = true
 Mock.FireEvent("GET_ITEM_INFO_RECEIVED", 3, true)
@@ -268,6 +318,66 @@ Check(title == "dLootTable" and type(lines) == "table" and #lines > 1 and #lines
 OpenMapDungeonView.inst = { 0, "Blackrock Depths", false, 52, 60 }
 Mock.RunTimers()
 Check(ns.Dock.inst and ns.Dock.inst.name == "Blackrock Depths", "the panel follows the dungeon")
+
+-- a dungeon of wings: the panel follows the floor shown on OpenMap's map (its arrows go through them all)
+local view = OpenMapDungeonView
+view.prev = Mock.Widget("Button", nil, view)
+view.next = Mock.Widget("Button", nil, view)
+ns.Dock.hooked = nil
+local function Floors(...)
+	local floors = {}
+	for i = 1, select("#", ...) do
+		floors[i] = select(i, ...)
+	end
+	return floors
+end
+local function Wing(inst, floors, source, floor, want)
+	view.inst, view.floors, view.source, view.floor = inst, floors, source, floor
+	view.next:Click()
+	Mock.RunTimers()
+	Check(ns.Dock.inst and ns.Dock.inst.name == want, ("%s, floor %d (%s): %s, not %s"):format(inst[2], floor, source, want, ns.Dock.inst and ns.Dock.inst.name or "none"))
+end
+local sm = { 189, "Scarlet Monastery - Graveyard", false, 30, 38 }
+local smFloors = Floors({ name = "Graveyard" }, { name = "Library" }, { name = "Armory" }, { name = "Cathedral" })
+Wing(sm, smFloors, "blizzard", 1, "Scarlet Monastery - Graveyard")
+Wing(sm, smFloors, "blizzard", 3, "Scarlet Monastery - Armory")
+Wing(sm, smFloors, "blizzard", 4, "Scarlet Monastery - Cathedral")
+Wing(sm, smFloors, "minimap", 2, "Scarlet Monastery - Library")
+local sections = om.sections or 0
+Wing(sm, smFloors, "blizzard", 3, "Scarlet Monastery - Armory")
+Check((om.sections or 0) == sections + 1, "OpenMap's panel told to fill its section again for another wing")
+Wing(sm, smFloors, "blizzard", 3, "Scarlet Monastery - Armory")
+Check((om.sections or 0) == sections + 1, "and not again for the same wing")
+local dm = { 429, "Dire Maul - East", false, 54, 60 }
+local dmFloors = Floors({ name = "Gordok Commons" }, { name = "Capital Gardens" }, { name = "Court of the Highborne" },
+	{ name = "Prison of Immol'thar" }, { name = "Warpwood Quarter" }, { name = "The Shrine of Eldretharr" })
+Wing(dm, dmFloors, "blizzard", 5, "Dire Maul (East)")
+Wing(dm, dmFloors, "blizzard", 1, "Dire Maul (North)")
+Wing(dm, dmFloors, "blizzard", 3, "Dire Maul (West)")
+local strat = { 329, "Stratholme", false, 58, 60 }
+local stratFloors = Floors({ name = "Crusader's Square", wing = "Stratholme - Main Gate" }, { name = "The Gauntlet", wing = "Stratholme - Service Entrance" })
+Wing(strat, stratFloors, "blizzard", 2, "Stratholme (Service Gate)")
+Wing(strat, stratFloors, "drawn", 1, "Stratholme (Main Gate)")
+local brs = { 229, "Lower Blackrock Spire", false, 55, 60 }
+local brsFloors = Floors({ wing = "Lower Blackrock Spire" }, { wing = "Lower Blackrock Spire" }, { wing = "Lower Blackrock Spire" },
+	{ wing = "Lower Blackrock Spire" }, { wing = "Lower Blackrock Spire" }, { wing = "Lower Blackrock Spire" }, { wing = "Upper Blackrock Spire" })
+Wing(brs, brsFloors, "blizzard", 7, "Upper Blackrock Spire")
+Wing(brs, brsFloors, "minimap", 2, "Lower Blackrock Spire")
+-- closed for one wing: closed for the dungeon's other wings too, until its map goes
+Wing(sm, smFloors, "blizzard", 1, "Scarlet Monastery - Graveyard")
+for _, child in ipairs(ns.Dock.frame.__children) do
+	if child.__template == "UIPanelCloseButton" then
+		child:Click()
+	end
+end
+Check(not ns.Dock.frame:IsShown(), "the panel's close button")
+view.floor = 2
+Mock.RunTimers()
+Check(not ns.Dock.frame:IsShown(), "closed for every wing of that dungeon")
+ns.Dock.closedFor = nil
+view.floors, view.source, view.floor = nil, nil, nil
+OpenMapDungeonView.inst = { 0, "Blackrock Depths", false, 52, 60 }
+Mock.RunTimers()
 OpenMapDungeonView:Hide()
 Mock.RunTimers()
 Check(not ns.Dock.frame:IsShown(), "the panel goes with the dungeon map")

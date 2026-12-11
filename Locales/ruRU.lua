@@ -39,6 +39,7 @@ L["Loot beside OpenMap's dungeon maps"] = "Добыча рядом с карта
 L["Loot beside dungeon maps"] = "Добыча рядом с картами подземелий"
 L["loot beside dungeon maps on or off"] = "включить или выключить добычу рядом с картами подземелий"
 L["Drop sources in item tooltips"] = "Источники добычи в подсказках предметов"
+L["Flat look (EllesmereUI's colours when it's installed)"] = "Плоский стиль (цвета EllesmereUI, если он установлен)"
 L["Quests of the other faction"] = "Задания другой фракции"
 L["Quests of other classes"] = "Задания других классов"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ перед шансом: цифра из классической таблицы добычи, в WoW Forever ещё не замечена"

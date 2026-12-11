@@ -87,7 +87,7 @@ function InstanceView:Create(parent, compact)
 
 	view.list = Widgets.List(view)
 	view.list:SetPoint("TOPLEFT", 0, -72)
-	view.list:SetPoint("BOTTOMRIGHT", -26, 2)
+	view.list:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 2)
 
 	if not compact then
 		view.map = ns.MapView:Create(view)
