@@ -1,0 +1,8 @@
+*.DS_Store
+__pycache__/
+# The data sources tools/fetch_sources.sh downloads.
+/cache/
+# Made by the release workflow and by local runs of the packager.
+RELEASE-NOTES.md
+github-notes.md
+.release/

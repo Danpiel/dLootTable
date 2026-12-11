@@ -1,0 +1,80 @@
+# NOTICE
+
+dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE`). Its tables in
+`Data/` are built by `tools/build_data.py` from the sources below; each keeps its own licence.
+
+## Data sources
+
+- **EG Link.** Loot windows, drops and drop chances seen in WoW Forever, creatures' places,
+  encounters, vendors and trainers: EG Link output: World of Warcraft: Forever
+  (https://github.com/JIVESCORP/eg-link-output-wowf). Data from Efficient Games
+  (https://efficient.games), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Changes: counts summed across client builds,
+  reduced to each boss's items and chances, and combined with the sources below.
+- **forever-db** (the Polestar quest data, https://github.com/fitzforge/polestar), GPL-3.0:
+  quests, their chains, starts, ends and objectives, NPCs, objects and their places. It credits in
+  turn EG Link (CC BY 4.0), CMaNGOS classic-db (GPL-3.0), VMaNGOS values through pfQuest and
+  Factoruide data (GPL-2.0-or-later), ForeverTDB (GPL-2.0), QuestieDB and the game client's tables.
+- **pfQuest** (https://github.com/shagu/pfQuest): the classic loot tables' chances (`items.lua`,
+  `refloot.lua`, values from VMaNGOS), shown with `~` until WoW Forever's own are seen. MIT licence:
+
+      MIT License
+
+      Copyright (c) 2017-2021 Eric Mauser (Shagu)
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+
+- **OpenMap** (https://github.com/openmap-world/openmap): which of the game's dungeon map pictures belong
+  to each dungeon and floor, and where its bosses stand on them (only the places OpenMap set itself
+  or took from the game's dungeon journals). MIT licence:
+
+      MIT License
+
+      Copyright (c) 2026 OpenMap contributors
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+
+- **The game client's tables** (DB2, build 1.60.1.71346), read through wago.tools: dungeons,
+  encounters, items, professions and recipes, factions, holidays, and the names of all of them in
+  the game's ten languages (`Data/Names`).
+
+## Disclaimer
+
+World of Warcraft and Blizzard Entertainment are trademarks or registered trademarks of Blizzard
+Entertainment, Inc. in the U.S. and/or other countries. dLootTable is not made, endorsed or
+supported by Blizzard Entertainment. Names, ids and numbers describe the game for players; the
+game's own text (names and titles) is Blizzard's, and neither this addon's licence nor its sources'
+cover it. No game assets are included: the pictures the addon shows are the game's own, drawn from
+the client.

@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="DLOOTTABLE_TOGGLE" header="DLOOTTABLE" category="ADDONS">
+		dLootTable_Toggle()
+	</Binding>
+</Bindings>

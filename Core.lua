@@ -1,0 +1,598 @@
+-- dLootTable: the addon's state and the helpers every view uses. Settings, events, the slash
+-- command and the addon compartment; names in the player's language (the game's own where it has
+-- them, Data/Names/<locale>.lua for what it only has in its tables); items and quests the game
+-- loads on demand; waypoints.
+
+local addonName, ns = ...
+local L = ns.L
+
+ns.name = addonName
+ns.Names = ns.Names or {}
+
+local GetMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or _G.GetAddOnMetadata
+ns.version = (GetMetadata and GetMetadata(addonName, "Version")) or "dev"
+
+local DEFAULTS = {
+	tab = "dungeons",       -- the browser's tab
+	selected = {},          -- per tab: the key of what it shows
+	minQuality = 0,         -- items below it are left out of lists
+	dock = true,            -- the loot panel beside OpenMap's dungeon maps
+	tooltip = true,         -- drop sources in item tooltips
+	otherFaction = false,   -- quests of the other faction
+	otherClasses = false,   -- quests of other classes
+	collapsed = {},         -- loot sections folded: [map:boss] = true / false
+	window = nil,           -- the browser's place: { point, x, y }
+	dockTab = "loot",
+	instanceTab = "loot",
+}
+
+local function CopyDefaults(into, from)
+	for key, value in pairs(from) do
+		if into[key] == nil then
+			if type(value) == "table" then
+				into[key] = {}
+				CopyDefaults(into[key], value)
+			else
+				into[key] = value
+			end
+		end
+	end
+end
+
+------------------------------------------------------------------------
+-- Callbacks between the modules: ns.On(event, fn), ns.Fire(event, ...)
+------------------------------------------------------------------------
+
+local handlers = {}
+
+function ns.On(event, fn)
+	handlers[event] = handlers[event] or {}
+	table.insert(handlers[event], fn)
+end
+
+function ns.Fire(event, ...)
+	for _, fn in ipairs(handlers[event] or {}) do
+		local ok, err = pcall(fn, ...)
+		if not ok then
+			geterrorhandler()(err)
+		end
+	end
+end
+
+-- "Changed" once, a moment after a burst of item and quest data arriving.
+local refreshPending = false
+function ns.SoonRefresh()
+	if refreshPending then
+		return
+	end
+	refreshPending = true
+	C_Timer.After(0.25, function()
+		refreshPending = false
+		ns.Fire("Changed")
+	end)
+end
+
+------------------------------------------------------------------------
+-- Names in the player's language
+------------------------------------------------------------------------
+
+local function Localized(kind, id)
+	local names = ns.Names[kind]
+	return names and id and names[id]
+end
+
+local wingCount
+local function WingsOf(map)
+	if not wingCount then
+		wingCount = {}
+		for _, inst in ipairs(ns.Instances) do
+			wingCount[inst.map] = (wingCount[inst.map] or 0) + 1
+		end
+	end
+	return wingCount[map] or 0
+end
+
+function ns.InstanceName(inst)
+	if inst.world then
+		return L["World Bosses"]
+	end
+	local name = Localized("inst", inst.gfa and inst.gfa[1])
+	if name then
+		return name
+	end
+	if WingsOf(inst.map) == 1 and GetLocale():sub(1, 2) ~= "en" and GetRealZoneText then
+		local zone = GetRealZoneText(inst.map)
+		if zone and zone ~= "" then
+			return zone
+		end
+	end
+	return inst.name
+end
+
+function ns.BossName(boss)
+	if boss.trash then
+		return L["Trash mobs"]
+	elseif boss.shared then
+		return L["Shared loot"]
+	end
+	local name = Localized("boss", boss.enc)
+	if name then
+		return name
+	end
+	if not boss.enc and boss.npc then
+		return ns.NPCName(boss.npc[1], boss.name)
+	end
+	return L[boss.name]
+end
+
+function ns.EventName(event)
+	return Localized("event", event.id) or event.name
+end
+
+function ns.SkillName(prof)
+	return Localized("skill", prof.id) or prof.name
+end
+
+function ns.FactionName(id, english)
+	local name = Localized("faction", id)
+	if name then
+		return name
+	end
+	if C_Reputation and C_Reputation.GetFactionDataByID then
+		local ok, data = pcall(C_Reputation.GetFactionDataByID, id)
+		if ok and type(data) == "table" and data.name and data.name ~= "" then
+			return data.name
+		end
+	elseif GetFactionInfoByID then
+		local name2 = GetFactionInfoByID(id)
+		if name2 and name2 ~= "" then
+			return name2
+		end
+	end
+	return english or ("#" .. tostring(id))
+end
+
+-- The player's standing with a faction (1 Hated .. 8 Exalted), or nil before meeting it.
+function ns.Standing(id)
+	if C_Reputation and C_Reputation.GetFactionDataByID then
+		local ok, data = pcall(C_Reputation.GetFactionDataByID, id)
+		if ok and type(data) == "table" and data.reaction then
+			return data.reaction
+		end
+	elseif GetFactionInfoByID then
+		local _, _, standing = GetFactionInfoByID(id)
+		return standing
+	end
+end
+
+function ns.StandingName(standing)
+	return _G["FACTION_STANDING_LABEL" .. tostring(standing)] or tostring(standing)
+end
+
+-- A creature's name: the game's own when it has seen the creature (its tooltip), else the data's
+-- English one.
+local npcNames = {}
+local CreatureLink = "unit:Creature-0-0-0-0-%d-0000000000"
+
+function ns.NPCName(id, fallback)
+	if not id then
+		return fallback or "?"
+	end
+	local name = npcNames[id]
+	if name then
+		return name
+	end
+	if GetLocale():sub(1, 2) ~= "en" and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+		local ok, data = pcall(C_TooltipInfo.GetHyperlink, CreatureLink:format(id))
+		local line = ok and type(data) == "table" and data.lines and data.lines[1]
+		if line and type(line.leftText) == "string" and line.leftText ~= "" then
+			npcNames[id] = line.leftText
+			return line.leftText
+		end
+	end
+	local npc = ns.NPCs[id]
+	return (npc and npc[1]) or fallback or ("#" .. id)
+end
+
+function ns.ObjectName(id)
+	local object = ns.Objects[id]
+	return object and object[1] or ("#" .. id)
+end
+
+function ns.MapName(uiMap)
+	local info = uiMap and C_Map.GetMapInfo(uiMap)
+	return info and info.name
+end
+
+-- Where a quest giver or ender is: "n123" (a creature), "o456" (an object), "i789" (an item):
+-- its name, the map and the place, and what kind it is.
+function ns.Place(ref)
+	local kind, id = ref:sub(1, 1), tonumber(ref:sub(2))
+	if kind == "i" then
+		return ns.ItemName(id), nil, nil, nil, "item", id
+	end
+	local record = (kind == "o" and ns.Objects or ns.NPCs)[id]
+	local name = kind == "o" and ns.ObjectName(id) or ns.NPCName(id)
+	if record and record[2] then
+		return name, record[2], record[3], record[4], kind == "o" and "object" or "npc", id
+	end
+	return name, nil, nil, nil, kind == "o" and "object" or "npc", id
+end
+
+------------------------------------------------------------------------
+-- Items
+------------------------------------------------------------------------
+
+local Item = C_Item or {}
+local GetItemInfo = Item.GetItemInfo or _G.GetItemInfo
+local GetItemInfoInstant = Item.GetItemInfoInstant or _G.GetItemInfoInstant
+local GetItemIconByID = Item.GetItemIconByID or _G.GetItemIconByID
+local RequestLoadItem = Item.RequestLoadItemDataByID
+
+local requested = {}
+
+local function Request(id)
+	if RequestLoadItem and not requested[id] then
+		requested[id] = true
+		pcall(RequestLoadItem, id)
+	end
+end
+
+-- name, quality, icon, link: the game's when it has the item, else the data's (and the game asked).
+function ns.Item(id)
+	local name, link, quality, _, _, _, _, _, _, icon = GetItemInfo(id)
+	if name then
+		return name, quality, icon, link
+	end
+	Request(id)
+	icon = GetItemIconByID and GetItemIconByID(id) or nil
+	return ns.ItemNames[id] or ("item:" .. id), ns.ItemQuality[id] or 1, icon or 134400, nil
+end
+
+function ns.ItemName(id)
+	return (ns.Item(id))
+end
+
+function ns.Quality(id)
+	local _, _, quality = GetItemInfo(id)
+	return quality or ns.ItemQuality[id] or 1
+end
+
+function ns.QualityColor(quality)
+	local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+	if color then
+		return color.r, color.g, color.b, color.hex
+	end
+	return 1, 1, 1, "|cffffffff"
+end
+
+-- The item's name in its quality's colour.
+function ns.ItemText(id)
+	local name, quality = ns.Item(id)
+	local _, _, _, hex = ns.QualityColor(quality)
+	return (hex or "|cffffffff") .. name .. "|r"
+end
+
+-- "Plate, Chest" / "Recipe" / "Quest": what kind of item it is, from the client's own tables.
+function ns.ItemKind(id)
+	if not GetItemInfoInstant then
+		return nil
+	end
+	local _, itemType, subType, equipLoc, _, classID = GetItemInfoInstant(id)
+	local slot = equipLoc and equipLoc ~= "" and _G[equipLoc]
+	if slot and subType and subType ~= "" and classID == 2 then
+		return subType
+	elseif slot and subType and subType ~= "" and subType ~= _G.MISCELLANEOUS then
+		return slot .. ", " .. subType
+	elseif slot then
+		return slot
+	end
+	if subType and subType ~= "" and subType ~= itemType then
+		return subType
+	end
+	return itemType
+end
+
+-- Chance as players see it: "12%", "~12%" for the classic table's figure, nil when not known.
+function ns.ChanceText(chance)
+	if not chance or chance == 0 then
+		return nil
+	end
+	local value = math.abs(chance)
+	local text
+	if value >= 10 then
+		text = ("%d%%"):format(math.floor(value + 0.5))
+	elseif value >= 1 then
+		text = ("%.1f%%"):format(value)
+	else
+		text = ("%.2f%%"):format(value)
+	end
+	return chance < 0 and ("~" .. text) or text
+end
+
+-- Shift-click links, ctrl-click tries it on: as the game's own item buttons. True when the click
+-- was one of those.
+function ns.ItemClick(id)
+	local _, _, _, link = ns.Item(id)
+	if link then
+		if HandleModifiedItemClick and HandleModifiedItemClick(link) then
+			return true
+		end
+		if IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
+			return ChatEdit_InsertLink(link)
+		end
+		return false
+	end
+	-- not loaded yet (ns.Item asked the game for it): trying it on works with the bare item string;
+	-- a chat link needs the game's own, so that click waits for the next one
+	if IsModifiedClick and IsModifiedClick("DRESSUP") and DressUpItemLink then
+		DressUpItemLink("item:" .. id)
+		return true
+	end
+	return IsModifiedClick and IsModifiedClick("CHATLINK") or false
+end
+
+------------------------------------------------------------------------
+-- Quests
+------------------------------------------------------------------------
+
+local QuestLog = C_QuestLog or {}
+local questRequested = {}
+
+function ns.QuestTitle(id)
+	local title = QuestLog.GetTitleForQuestID and QuestLog.GetTitleForQuestID(id)
+	if title and title ~= "" then
+		return title
+	end
+	if QuestLog.RequestLoadQuestByID and not questRequested[id] then
+		questRequested[id] = true
+		pcall(QuestLog.RequestLoadQuestByID, id)
+	end
+	local quest = ns.Quests[id]
+	return quest and quest.t or ("#" .. id)
+end
+
+function ns.QuestDone(id)
+	return QuestLog.IsQuestFlaggedCompleted and QuestLog.IsQuestFlaggedCompleted(id) or false
+end
+
+function ns.QuestActive(id)
+	if QuestLog.GetLogIndexForQuestID then
+		return QuestLog.GetLogIndexForQuestID(id) ~= nil
+	end
+	return QuestLog.IsOnQuest and QuestLog.IsOnQuest(id) or false
+end
+
+-- "done", "active", "ready" (can be taken now), "low" (level too low) or "locked" (quests first).
+function ns.QuestState(id)
+	if ns.QuestDone(id) then
+		return "done"
+	elseif ns.QuestActive(id) then
+		return "active"
+	end
+	local quest = ns.Quests[id]
+	if quest then
+		for _, pre in ipairs(quest.p or {}) do
+			if not ns.QuestDone(pre) then
+				return "locked"
+			end
+		end
+		if quest.a then
+			local any = false
+			for _, pre in ipairs(quest.a) do
+				if ns.QuestDone(pre) then
+					any = true
+					break
+				end
+			end
+			if not any then
+				return "locked"
+			end
+		end
+		if quest.m and quest.m > UnitLevel("player") then
+			return "low"
+		end
+	end
+	return "ready"
+end
+
+local SIDE = { Alliance = 1, Horde = 2 }
+
+-- Whether the player's character can do it: their side and class (the settings can show the rest).
+function ns.QuestForMe(id)
+	local quest = ns.Quests[id]
+	if not quest then
+		return false
+	end
+	if quest.f and not ns.db.otherFaction then
+		local side = SIDE[UnitFactionGroup("player") or ""]
+		if side and side ~= quest.f then
+			return false
+		end
+	end
+	if quest.c and quest.c ~= 0 and not ns.db.otherClasses then
+		local _, _, classID = UnitClass("player")
+		if classID and bit.band(quest.c, bit.lshift(1, classID - 1)) == 0 then
+			return false
+		end
+	end
+	return true
+end
+
+-- The quests that follow each quest (whose quests-first include it), built once.
+local following
+function ns.QuestsAfter(id)
+	if not following then
+		following = {}
+		for qid, quest in pairs(ns.Quests) do
+			for _, list in ipairs({ quest.p or {}, quest.a or {}, quest.b or {} }) do
+				for _, pre in ipairs(list) do
+					following[pre] = following[pre] or {}
+					table.insert(following[pre], qid)
+				end
+			end
+		end
+		for _, list in pairs(following) do
+			table.sort(list)
+		end
+	end
+	return following[id] or {}
+end
+
+------------------------------------------------------------------------
+-- Waypoints
+------------------------------------------------------------------------
+
+function ns.Waypoint(uiMap, x, y, title)
+	if not (uiMap and x and y) then
+		return false
+	end
+	local tomtom = _G.TomTom
+	if tomtom and tomtom.AddWaypoint then
+		local ok = pcall(tomtom.AddWaypoint, tomtom, uiMap, x, y, { title = title, from = "dLootTable" })
+		if ok then
+			return true
+		end
+	end
+	if C_Map.CanSetUserWaypointOnMap and not C_Map.CanSetUserWaypointOnMap(uiMap) then
+		ns.Print(L["The game can't put a waypoint on that map."])
+		return false
+	end
+	if UiMapPoint and C_Map.SetUserWaypoint then
+		C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(uiMap, x, y))
+		if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+			C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+		end
+		ns.Print(L["Waypoint: %s, %s (%.1f, %.1f)"]:format(title or "?", ns.MapName(uiMap) or "?", x * 100, y * 100))
+		return true
+	end
+	return false
+end
+
+-- A place as a line of text: "Name — Zone (45.2, 61.0)".
+function ns.PlaceText(ref)
+	local name, uiMap, x, y, kind = ns.Place(ref)
+	if kind == "item" then
+		return L["Item: %s"]:format(name)
+	end
+	local zone = ns.MapName(uiMap)
+	if zone and x then
+		return ("%s — %s (%.0f, %.0f)"):format(name, zone, x * 100, y * 100)
+	elseif zone then
+		return ("%s — %s"):format(name, zone)
+	end
+	return name
+end
+
+------------------------------------------------------------------------
+-- Messages, slash command, addon compartment
+------------------------------------------------------------------------
+
+function ns.Print(text)
+	DEFAULT_CHAT_FRAME:AddMessage("|cffe6b85cdLootTable|r: " .. tostring(text))
+end
+
+function ns.Toggle(tab, key)
+	if ns.Browser then
+		ns.Browser:Toggle(tab, key)
+	end
+end
+
+-- (the key binding, Bindings.xml)
+_G.BINDING_HEADER_DLOOTTABLE = "dLootTable"
+_G.BINDING_NAME_DLOOTTABLE_TOGGLE = L["Open or close dLootTable"]
+function _G.dLootTable_Toggle()
+	ns.Toggle()
+end
+
+function _G.dLootTable_OnAddonCompartmentClick()
+	ns.Toggle()
+end
+
+function _G.dLootTable_OnAddonCompartmentEnter(_, button)
+	GameTooltip:SetOwner(button or UIParent, "ANCHOR_LEFT")
+	GameTooltip:AddLine("dLootTable", 1, 0.82, 0)
+	GameTooltip:AddLine(L["Dungeon loot, quests and chains, professions, factions, PvP and holidays."], 1, 1, 1, true)
+	GameTooltip:AddLine(L["Click: open or close"], 0.6, 0.6, 0.6)
+	GameTooltip:Show()
+end
+
+function _G.dLootTable_OnAddonCompartmentLeave()
+	GameTooltip:Hide()
+end
+
+local function SetFlag(key, label, value)
+	if value == nil then
+		ns.db[key] = not ns.db[key]
+	else
+		ns.db[key] = value
+	end
+	ns.Print(("%s: %s"):format(label, ns.db[key] and L["on"] or L["off"]))
+	ns.Fire("Settings")
+	ns.Fire("Changed")
+end
+ns.SetFlag = SetFlag
+
+SLASH_DLOOTTABLE1 = "/dlt"
+SLASH_DLOOTTABLE2 = "/dloottable"
+SlashCmdList.DLOOTTABLE = function(message)
+	local command = strtrim((message or ""):lower())
+	if command == "dock" then
+		SetFlag("dock", L["Loot beside OpenMap's dungeon maps"])
+	elseif command == "tooltip" then
+		SetFlag("tooltip", L["Drop sources in item tooltips"])
+	elseif command == "reset" then
+		ns.db.window = nil
+		ns.Fire("ResetWindow")
+		ns.Print(L["The window is back in the middle of the screen."])
+	elseif command == "help" or command == "?" then
+		ns.Print("/dlt — " .. L["open or close"])
+		ns.Print("/dlt dock — " .. L["Loot beside OpenMap's dungeon maps"])
+		ns.Print("/dlt tooltip — " .. L["Drop sources in item tooltips"])
+		ns.Print("/dlt reset — " .. L["put the window back in the middle"])
+	elseif command ~= "" then
+		-- anything else: search for it
+		ns.Toggle(nil, nil)
+		if ns.Browser and ns.Browser.Search then
+			ns.Browser:Search(message)
+		end
+	else
+		ns.Toggle()
+	end
+end
+
+------------------------------------------------------------------------
+-- Events
+------------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:RegisterEvent("PLAYER_LOGIN")
+events:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+events:RegisterEvent("QUEST_DATA_LOAD_RESULT")
+events:RegisterEvent("QUEST_TURNED_IN")
+events:RegisterEvent("QUEST_ACCEPTED")
+events:RegisterEvent("QUEST_REMOVED")
+events:RegisterEvent("UPDATE_FACTION")
+events:SetScript("OnEvent", function(_, event, arg1)
+	if event == "ADDON_LOADED" then
+		if arg1 == addonName then
+			dLootTableDB = type(dLootTableDB) == "table" and dLootTableDB or {}
+			CopyDefaults(dLootTableDB, DEFAULTS)
+			ns.db = dLootTableDB
+			ns.Fire("Loaded")
+		end
+	elseif event == "PLAYER_LOGIN" then
+		ns.Fire("Login")
+	elseif event == "GET_ITEM_INFO_RECEIVED" then
+		if arg1 and requested[arg1] then
+			ns.SoonRefresh()
+		end
+	elseif event == "QUEST_DATA_LOAD_RESULT" then
+		if arg1 and questRequested[arg1] then
+			ns.SoonRefresh()
+		end
+	else
+		ns.SoonRefresh()
+	end
+end)

@@ -1,0 +1,51 @@
+## Interface: 16001
+## Title: |cFFFFFFFFd|r|cFFE6B85CLootTable|r
+## Notes: Dungeon maps with every boss's loot table, dungeon quests with the chains they need, and a window with professions, factions, PvP and holidays. Fits into OpenMap and EllesmereUI.
+## Notes-ruRU: Карты подземелий с добычей каждого босса, задания подземелий с нужными им цепочками и окно с профессиями, фракциями, PvP и событиями. Встраивается в OpenMap и EllesmereUI.
+## Author: Danpiel
+## Version: 1.0.0
+## Category: Dungeons & Raids
+## IconTexture: Interface\Icons\INV_Misc_Book_11
+## SavedVariables: dLootTableDB
+## OptionalDeps: EllesmereUI, OpenMap, TomTom
+## X-License: GPL-3.0
+## X-Website: https://github.com/Danpiel/dLootTable
+## X-Curse-Project-ID: 1867143
+## AddonCompartmentFunc: dLootTable_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: dLootTable_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: dLootTable_OnAddonCompartmentLeave
+
+Locales\enUS.lua
+Locales\ruRU.lua
+
+Core.lua
+
+Data\Instances.lua
+Data\Maps.lua
+Data\Quests.lua
+Data\NPCs.lua
+Data\Items.lua
+Data\Professions.lua
+Data\Factions.lua
+Data\PvP.lua
+Data\Events.lua
+Data\Names\deDE.lua
+Data\Names\esES.lua
+Data\Names\esMX.lua
+Data\Names\frFR.lua
+Data\Names\itIT.lua
+Data\Names\koKR.lua
+Data\Names\ptBR.lua
+Data\Names\ruRU.lua
+Data\Names\zhCN.lua
+Data\Names\zhTW.lua
+
+Skin.lua
+Widgets.lua
+Views\Common.lua
+Views\Map.lua
+Views\Instance.lua
+Views\Lists.lua
+Browser.lua
+OpenMap.lua
+Tooltip.lua

@@ -1,0 +1,37 @@
+# On every push and pull request: Lua syntax, LF line endings, and tests/run.lua (the whole addon
+# over a stand-in of the game's API) in English and Russian, with and without EllesmereUI.
+name: Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Lua 5.1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
+
+      - name: Syntax
+        run: find . -name '*.lua' -not -path './.git/*' -print0 | xargs -0 -n1 luac5.1 -p
+
+      - name: LF line endings, no BOM
+        run: |
+          bad=0
+          while IFS= read -r -d '' f; do
+            if grep -Iq $'\r' "$f"; then echo "::error file=$f::CRLF line endings"; bad=1; fi
+            if [[ $(head -c3 "$f" | od -An -tx1 | tr -d ' ') == efbbbf ]]; then echo "::error file=$f::UTF-8 BOM"; bad=1; fi
+          done < <(git ls-files -z)
+          exit $bad
+
+      - name: Tests
+        run: |
+          lua5.1 tests/run.lua enUS
+          lua5.1 tests/run.lua ruRU
+          lua5.1 tests/run.lua enUS plain
+          lua5.1 tests/run.lua deDE plain
