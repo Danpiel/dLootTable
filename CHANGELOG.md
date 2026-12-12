@@ -1,5 +1,51 @@
 # dLootTable changelog
 
+## 1.2.0
+
+- **Cleaner boss loot**: world drops (items six or more creatures drop in the open world or in other
+  dungeons) and items a dungeon's ordinary creatures drop stay off its bosses unless the boss drops
+  them often; classic chances under 0.5% that WoW Forever never showed are left out. Bosses keep
+  their own items: Ragefire Chasm's and the Deadmines' bosses list what they drop in Forever (Sneed's
+  loot is on his shredder).
+- **WoW Forever's own recipes**: the recipes a dungeon's bosses share (the Filigreed patterns and
+  plans) are in its Shared loot instead of on whichever boss players saw drop them.
+- **Common loot once, in Shared**: an item two or more of a dungeon's bosses drop, or its bosses
+  and its trash, is listed once in the dungeon's Shared loot and no longer on each of them (The
+  Shaper's Terrace's rare beasts share one set); a boss whose loot all went there says so. A boss's
+  own item that another creature of its fight drops (Deathless Guardians' Deathless Marrow) stays on
+  the boss and leaves the trash. A drop of a Shared item isn't added to the boss as your own find.
+- **The newest EG Link data**: the loot WoW Forever's live realms showed, the beta's only where the
+  live realms have none yet. `tools/fetch_sources.sh` follows EG Link when it rewrites its history.
+- **Loot for the new raids**: Hyjal Summit's thirteen bosses and The Barrow Deeps' list what
+  AllTheThings' WoW Forever database has for them, without chances until players see the items drop
+  (two Barrow Deeps bosses the client doesn't know yet, Khalith the Dreadspinner and the Well of
+  Sorrow, are added from it). The Shaper's Terrace's bosses have their loot the same way, and the
+  bosses of Forever's other new dungeons get the items of their lists no one has seen yet. Items the
+  server refuses are left out.
+- **What Questie's players saw drop**: QuestieDB's WoW Forever item traces add the items players saw
+  each creature drop, without a chance until EG Link has one: Forever's new items on the classic
+  bosses (Sneed's Bandsaw Wristbands, Cookie's Spyglass, Ironaya's Axe of Inevitable Ruin) and the
+  recipe sets dungeons of one level range share, in the Shared loot where their trash drops them
+  too. Only those facts are used, credited in NOTICE.md (QuestieDB has no licence).
+- **Rares' common loot in Shared too**: an item a rare shares with a boss or the trash goes to the
+  Shared loot like the bosses' does; a rare whose loot all went there says so.
+- **Fresher data**: the data build reads WoW Forever's newest client build and forever-db's newest
+  release by itself, and a boss the server added that neither has yet comes from the fights players
+  logged (EG Link). The daily loot check runs twice a day, the first soon after EG Link's day comes
+  out, so new raid loot reaches a release within hours instead of a day.
+- **Dire Maul's tribute run**: the Gordok Tribute chest, after King Gordok in Dire Maul (North),
+  with its classic loot table (the tribute items, Treant's Bane, the rings).
+- **Dungeon maps show again**: WoW Forever's client drew Blizzard's floor pictures as a green
+  square (it has no dungeon maps of its own). Each floor's picture now comes with the addon
+  (`Media/Maps`, about 16 MB; restart the game after updating). The map is also laid out when its
+  tab shows, and a boss's right-click turns it to that boss's floor.
+- **Round boss pins**: the portraits on the map's pins (and on OpenMap's, and the minimap button's
+  icon) are round, with a mask texture of their own, instead of squares.
+- **No more boxes for "·"**: EllesmereUI's font has no middle dot, so the separators in the info
+  lines, the item kinds ("Leather / Head") and the click hints are slashes now.
+
+1.1.0 never went out (its release failed): this version has its changes too, under 1.1.0 in CHANGELOG.md.
+
 ## 1.1.0
 
 - **Boss places and portraits**: the bosses OpenMap's data has no place for (all of Scarlet

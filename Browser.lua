@@ -99,7 +99,7 @@ local function GroupingEnter(button)
 		local shade = on and 1 or 0.7
 		GameTooltip:AddLine((on and "> " or "   ") .. L[GROUPING_HELP[mode]], shade, shade, shade, true)
 	end
-	GameTooltip:AddLine(L["Every window's lists. Click: the next · Right-click: the one before"], 0.5, 0.5, 0.5, true)
+	GameTooltip:AddLine(L["Every window's lists. Click: the next / Right-click: the one before"], 0.5, 0.5, 0.5, true)
 	GameTooltip:Show()
 end
 

@@ -27,14 +27,17 @@ local ALL = { all = true }
 local ALL_ICON = "Interface\\Icons\\INV_Box_01"
 local TRASH_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 local SHARED_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
+local CHEST_ICON = "Interface\\Icons\\INV_Box_02"
 
--- A boss's picture on its entry: its portrait (a skull where the game draws none); the trash's and
--- the shared loot's an icon of their own.
+-- A boss's picture on its entry: its portrait (a skull where the game draws none); the trash's, the
+-- shared loot's and a chest's (Dire Maul's tribute) an icon of their own.
 local function BossIcon(entry, boss)
 	if boss.trash then
 		entry.icon = TRASH_ICON
 	elseif boss.shared then
 		entry.icon = SHARED_ICON
+	elseif boss.chest then
+		entry.icon = CHEST_ICON
 	else
 		entry.portrait, entry.icon = boss.look, Widgets.SKULL
 	end
@@ -68,7 +71,9 @@ local function BossNote(boss)
 	elseif boss.trash then
 		return L["Items only this dungeon's other creatures drop"], GREY
 	elseif boss.shared then
-		return L["Items most of this dungeon's bosses can drop"], GREY
+		return L["Items several of this dungeon's bosses can drop, or its bosses and other creatures"], GREY
+	elseif boss.inShared and #boss.loot == 0 then
+		return L["All its loot is in the Shared loot."], GREY
 	elseif boss.seen and boss.seen > 0 then
 		return L["Chances seen over %d loot windows in WoW Forever"]:format(boss.seen), { 0.5, 0.9, 0.5 }
 	elseif boss.ownSeen then
@@ -207,7 +212,7 @@ function Methods:SetInstance(inst, keepScroll)
 		end
 		parts[#parts + 1] = inst.raid and L["Raid"] or L["Dungeon"]
 	end
-	self.info:SetText(table.concat(parts, "  ·  "))
+	self.info:SetText(table.concat(parts, "  /  "))
 	if self.map then
 		self.map:SetInstance(inst, function(boss)
 			self:FocusBoss(boss)
@@ -353,6 +358,7 @@ function Methods:BossEntries()
 			onClick = function(entry, button)
 				if button == "RightButton" and self.map then
 					self:SetTab("map")
+					self.map:ShowBoss(entry.boss)
 					return
 				end
 				self:Choose(entry.boss)
@@ -397,9 +403,10 @@ function Methods:GridEntries()
 			sub = "|cff" .. ("%02x%02x%02x"):format(color[1] * 255, color[2] * 255, color[3] * 255) .. note .. "|r",
 			height = 40,
 			onEnter = BossEnter,
-			onClick = function(_, button)
+			onClick = function(entry, button)
 				if button == "RightButton" and self.map then
 					self:SetTab("map")
+					self.map:ShowBoss(entry.boss)
 				end
 			end,
 		}, boss)
@@ -415,7 +422,8 @@ function Methods:GridEntries()
 		end
 	end
 	if #items == 0 then
-		entries[#entries + 1] = { kind = "text", font = "GameFontDisable", text = any and L["Nothing here matches."] or L["No loot seen yet."] }
+		local none = chosen ~= ALL and chosen.inShared and L["All its loot is in the Shared loot."] or L["No loot seen yet."]
+		entries[#entries + 1] = { kind = "text", font = "GameFontDisable", text = any and L["Nothing here matches."] or none }
 		return entries
 	end
 	return Views.GroupedEntries(items, entries)
@@ -463,7 +471,8 @@ function Methods:FoldedEntries()
 				end,
 			}, boss)
 			if #items == 0 then
-				entries[#entries + 1] = { kind = "text", text = L["No loot seen yet."], font = "GameFontDisable", indent = 1 }
+				local none = boss.inShared and #boss.loot == 0 and L["All its loot is in the Shared loot."] or L["No loot seen yet."]
+				entries[#entries + 1] = { kind = "text", text = none, font = "GameFontDisable", indent = 1 }
 			elseif not folded then
 				local loot = {}
 				for _, i in ipairs(items) do

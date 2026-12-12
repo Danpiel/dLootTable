@@ -1,24 +1,47 @@
 #!/usr/bin/env bash
 # Downloads the data sources tools/build_data.py reads into one folder (default: ./cache):
 #
-#   forever-db/   forever-db's data release (quests, NPCs, objects, spawns): GPL-3.0
+#   forever-db/   forever-db's data release (quests, NPCs, objects, spawns): GPL-3.0. Its newest
+#                 data-v* release, unless the second argument names one.
 #   eg-link/      EG Link's output for WoW Forever, only the datasets used: CC BY 4.0
 #   pfquest/      pfQuest's items.lua and refloot.lua (classic loot tables): MIT
 #   openmap/      OpenMap's dungeon maps and boss places for WoW Forever: MIT. From the branch in
 #                 OPENMAP_REF (default feat/boss-markers, which has the boss places; main once
 #                 they're merged): the wings of a dungeon go by them, so a build from another
 #                 branch puts bosses in other wings.
+#   att/          AllTheThings' database for WoW Forever, only its dungeons and raids: MIT. What the
+#                 bosses drop where no one has seen them die yet (the new raids).
+#   questie/      QuestieDB's WoW Forever item traces (foreverItemTraces.lua): which creatures and
+#                 objects Questie's players saw each item drop from. No licence: build_data.py reads
+#                 only those facts, credited; QUESTIE=0 skips it (build_data.py --no-questie).
 #
 # The game's own tables (DB2) come from wago.tools; build_data.py downloads those itself into
-# <cache>/db2 the first time. Needs git, curl and python3 (gh for forever-db's release).
+# <cache>/db2 the first time, for the newest client build wago.tools has. Needs git, curl and python3
+# (gh for forever-db's release).
 #
 #   tools/fetch_sources.sh [cache] [forever-db release tag]
 set -euo pipefail
 
 cache=${1:-cache}
-fdb_tag=${2:-data-v2026.12.1}
+# (the newest data release; offline, or when gh can't list them, the one the data was last checked on)
+fdb_tag=${2:-}
+if [[ -z $fdb_tag ]]; then
+	fdb_tag=$(gh release list -R fitzforge/polestar --limit 100 --json tagName \
+		--jq '[.[].tagName | select(startswith("data-v"))][0] // empty' 2>/dev/null || true)
+	fdb_tag=${fdb_tag:-data-v2026.12.1}
+fi
 mkdir -p "$cache"
 cache=$(cd "$cache" && pwd)
+
+# A checkout made by an earlier run, brought to its source's newest commit: fetched and checked out as
+# it is, not pulled (EG Link rewrites its history, and a pull then refuses). Offline, it stays as it was.
+update() {
+	if git -C "$1" fetch -q --depth 1 origin "$2"; then
+		git -C "$1" reset -q --hard FETCH_HEAD
+	else
+		echo "warning: couldn't fetch $1, using it as it was" >&2
+	fi
+}
 
 echo "forever-db $fdb_tag"
 rm -rf "$cache/forever-db" "$cache/forever-db.zip.d"
@@ -38,7 +61,7 @@ git -C "$cache/eg-link" sparse-checkout set --no-cone \
 	'/data/*/*/npcs.json' '/data/*/*/creatures.json' \
 	'/data/*/*/quests.enUS.json' '/data/*/*/item_hotfixes.enUS.json' '/data/*/*/object_details.enUS.json' \
 	'/data/*/*/creature_details.enUS.json'
-git -C "$cache/eg-link" pull -q --depth 1 || true
+update "$cache/eg-link" HEAD
 
 echo "pfQuest"
 mkdir -p "$cache/pfquest"
@@ -53,7 +76,23 @@ if [[ ! -d $cache/openmap/.git ]]; then
 	git clone -q --depth 1 --filter=blob:none --sparse --branch "$openmap_ref" https://github.com/Danpiel/openmap.git "$cache/openmap"
 fi
 git -C "$cache/openmap" sparse-checkout set --no-cone '/LICENSE*' '/OpenMap/Data/Forever/*'
-git -C "$cache/openmap" pull -q --depth 1 || true
+update "$cache/openmap" "$openmap_ref"
+
+echo "AllTheThings"
+if [[ ! -d $cache/att/.git ]]; then
+	git clone -q --depth 1 --filter=blob:none --sparse https://github.com/ATTWoWAddon/AllTheThings.git "$cache/att"
+fi
+git -C "$cache/att" sparse-checkout set --no-cone '/LICENSE*' '/.contrib/.db/forever/dungeons & raids/*'
+update "$cache/att" HEAD
+
+if [[ ${QUESTIE:-1} != 0 ]]; then
+	echo "QuestieDB (WoW Forever's item traces)"
+	mkdir -p "$cache/questie"
+	curl -fsSL -A "dLootTable data build" -o "$cache/questie/foreverItemTraces.lua.new" \
+		"https://raw.githubusercontent.com/Questie/QuestieDB/master/src/corrections/Forever/traces/foreverItemTraces.lua" \
+		&& mv "$cache/questie/foreverItemTraces.lua.new" "$cache/questie/foreverItemTraces.lua" \
+		|| echo "warning: couldn't fetch QuestieDB's traces, using them as they were" >&2
+fi
 
 echo
 echo "Now: python3 tools/build_data.py --cache \"$cache\""

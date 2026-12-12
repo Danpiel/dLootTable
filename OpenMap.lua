@@ -458,9 +458,7 @@ local function OurPin(page, n)
 		pin.ring:SetVertexColor(0, 0, 0, 0.7)
 		pin.icon = pin:CreateTexture(nil, "ARTWORK")
 		pin.icon:SetAllPoints()
-		if pin.icon.SetMask then
-			pcall(pin.icon.SetMask, pin.icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
-		end
+		Widgets.Round(pin.icon)
 		pin.num = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		pin.num:SetPoint("CENTER", pin, "BOTTOMRIGHT", -2, 3)
 		pin:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")

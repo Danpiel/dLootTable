@@ -6,7 +6,8 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
 ## Data sources
 
 - **EG Link.** Loot windows, drops and drop chances seen in WoW Forever, creatures' places,
-  encounters (and where they were fought: the places of the bosses OpenMap has none for), vendors,
+  encounters (and where they were fought: the places of the bosses OpenMap has none for; the bosses
+  the client's tables don't have yet), vendors,
   trainers and creatures' looks (the bosses' portraits): EG Link output: World of Warcraft: Forever
   (https://github.com/JIVESCORP/eg-link-output-wowf). Data from Efficient Games
   (https://efficient.games), licensed under CC BY 4.0
@@ -67,9 +68,45 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
       OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
       SOFTWARE.
 
-- **The game client's tables** (DB2, build 1.60.1.71346), read through wago.tools: dungeons,
-  encounters, items, professions and recipes, factions, holidays, and the names of all of them in
-  the game's ten languages (`Data/Names`). Where in the world each dungeon floor's picture lies
+- **AllTheThings** (https://github.com/ATTWoWAddon/AllTheThings), its database for WoW Forever
+  (`.contrib/.db/forever`, dungeons and raids): the items listed under the bosses of WoW Forever's
+  own content (the new raids, the new dungeons) and the creatures it names for them, for the bosses
+  no classic table has; shown without a chance until WoW Forever's are seen. MIT licence:
+
+      MIT License
+
+      Copyright (c) 2026 AllTheThings WoW Addon
+
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+
+- **QuestieDB** (https://github.com/Questie/QuestieDB), its WoW Forever item traces
+  (`src/corrections/Forever/traces/foreverItemTraces.lua`, made by QuestieTrace from its players'
+  sessions): which creatures and objects players saw each item drop from. Only those facts are used
+  (that a creature dropped an item; no counts, code or text): WoW Forever's own items on the bosses
+  and rares that dropped them, shown without a chance, and the dungeon loot its trash shares with
+  them. QuestieDB has no licence file and its maintainers ask that it be treated as all rights
+  reserved (https://github.com/Questie/Questie/issues/4447), so nothing of its files is copied, it
+  is credited here, and it comes out if they ask: `tools/build_data.py --no-questie`.
+
+- **The game client's tables** (DB2, WoW Forever's newest build; the data's files name theirs),
+  read through wago.tools: dungeons, encounters, items, professions and recipes, factions,
+  holidays, and the names of all of them in the game's ten languages (`Data/Names`). Where in the world each dungeon floor's picture lies
   (`UiMapAssignment`, which WoW Forever's client lacks for dungeons): MoP Classic's tables (build
   5.5.4.71317), which frame the same pictures.
 
@@ -79,5 +116,8 @@ World of Warcraft and Blizzard Entertainment are trademarks or registered tradem
 Entertainment, Inc. in the U.S. and/or other countries. dLootTable is not made, endorsed or
 supported by Blizzard Entertainment. Names, ids and numbers describe the game for players; the
 game's own text (names and titles) is Blizzard's, and neither this addon's licence nor its sources'
-cover it. No game assets are included: the pictures the addon shows are the game's own, drawn from
-the client.
+cover it. The pictures of the dungeons' floors in `Media/Maps` are Blizzard's maps from the game's
+files (the classic clients' world map tiles, fetched through wago.tools and made smaller by
+`tools/build_maps.py`), there because WoW Forever's client can't draw them: they are Blizzard
+Entertainment's, and neither this addon's licence nor its sources' cover them. Every other picture
+the addon shows is drawn from the client.

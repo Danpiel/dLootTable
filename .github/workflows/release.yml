@@ -9,7 +9,10 @@
 # CurseForge needs two things: the project ID in "## X-Curse-Project-ID" of dLootTable.toc and an
 # API token of the project's author in the repository secret CF_API_KEY
 # (gh secret set CF_API_KEY --repo Danpiel/dLootTable). Without either of them the packager skips
-# CurseForge and the run only makes the GitHub release.
+# CurseForge and the run only makes the GitHub release. A token CurseForge refuses doesn't take the
+# GitHub release down with it (the packager drops every upload when one fails): the run makes the
+# GitHub release without CurseForge and then fails, saying so. With the token set right, run it
+# again on the tag (gh workflow run release.yml --ref v<version>) for CurseForge.
 name: Release
 
 on:
@@ -61,6 +64,24 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Check the CurseForge token
+        id: cf
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+        run: |
+          if [[ -z $CF_API_KEY ]]; then
+            echo "use=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Api-Token: $CF_API_KEY" https://wow.curseforge.com/api/game/versions || true)
+          if [[ $code == 200 ]]; then
+            echo "use=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::CurseForge refused the CF_API_KEY token (HTTP $code): the GitHub release only"
+            echo "use=false" >> "$GITHUB_OUTPUT"
+            echo "refused=$code" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run the tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
@@ -76,7 +97,7 @@ jobs:
           args: -u -n "dLootTable-${{ steps.version.outputs.version }}:dLootTable-${{ steps.version.outputs.version }}"
           pandoc: false
         env:
-          CF_API_TOKEN: ${{ secrets.CF_API_KEY }}
+          CF_API_TOKEN: ${{ steps.cf.outputs.use == 'true' && secrets.CF_API_KEY || '' }}
           GH_API_TOKEN: ${{ github.token }}
 
       - name: Title the GitHub release
@@ -90,3 +111,11 @@ jobs:
             echo "**Install:** unpack \`dLootTable-$VERSION.zip\` into \`World of Warcraft\\_forever_\\Interface\\AddOns\` (\`_classic_beta_\` for Forever installed from Battle.net); the folder must be called \`dLootTable\`."
           } > github-notes.md
           gh release edit "$GITHUB_REF_NAME" --title "$VERSION" --notes-file github-notes.md
+
+      - name: Say CurseForge got nothing
+        if: steps.cf.outputs.refused != ''
+        env:
+          CODE: ${{ steps.cf.outputs.refused }}
+        run: |
+          echo "::error::CurseForge refused the CF_API_KEY token (HTTP $CODE), so it got no file. Set an API token of the project author (CurseForge account settings, API tokens; not a CurseForge for Studios key) with gh secret set CF_API_KEY --repo $GITHUB_REPOSITORY, then: gh workflow run release.yml --ref $GITHUB_REF_NAME"
+          exit 1

@@ -117,9 +117,9 @@ local function ReagentEnter(entry, row)
 	if entry.made then
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(L["Made by %s (%d)"]:format(ns.SkillName(entry.made.prof), entry.made.recipe.k or 0), 1, 1, 1)
-		GameTooltip:AddLine(L["Click: its recipe · Shift-click: link it"], 0.5, 0.5, 0.5, true)
+		GameTooltip:AddLine(L["Click: its recipe / Shift-click: link it"], 0.5, 0.5, 0.5, true)
 	else
-		GameTooltip:AddLine(L["Shift-click: link it · Ctrl-click: try it on"], 0.5, 0.5, 0.5)
+		GameTooltip:AddLine(L["Shift-click: link it / Ctrl-click: try it on"], 0.5, 0.5, 0.5)
 	end
 	GameTooltip:Show()
 end
@@ -157,7 +157,7 @@ local function Reagents(recipe, entries)
 			onClick = ReagentClick,
 		}
 		if price then
-			entry.sub = L["%d × %s · %s"]:format(count, Money(price), ns.Prices.SourceText(kind, from, age))
+			entry.sub = L["%d × %s / %s"]:format(count, Money(price), ns.Prices.SourceText(kind, from, age))
 			entry.right = Money(price * count)
 			total = total + price * count
 		else
@@ -312,6 +312,6 @@ function Views.RecipePage(recipe, prof, back)
 	Learning(recipe, prof, entries)
 	local info = L["%s (%d)"]:format(ns.SkillName(prof), recipe.k or 0)
 	local addons = ns.Prices.Addons()
-	info = info .. "  ·  " .. (addons and L["Prices: %s"]:format(addons) or L["Prices: vendors only (no Auctionator or MasterCrafter)"])
+	info = info .. "  /  " .. (addons and L["Prices: %s"]:format(addons) or L["Prices: vendors only (no Auctionator or MasterCrafter)"])
 	return Views.SpellName(recipe.s), info, entries
 end

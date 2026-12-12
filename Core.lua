@@ -359,7 +359,7 @@ end
 
 local HANDS = { INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true, INVTYPE_2HWEAPON = true }
 
--- "Leather · Head" / "Daggers · Main Hand" / "Recipe · Tailoring" / "Quest": what kind of item it
+-- "Leather / Head" / "Daggers / Main Hand" / "Recipe / Tailoring" / "Quest": what kind of item it
 -- is, from the client's own tables.
 function ns.ItemKind(id)
 	if not GetItemInfoInstant then
@@ -369,14 +369,14 @@ function ns.ItemKind(id)
 	local slot = equipLoc and equipLoc ~= "" and _G[equipLoc]
 	local hasSub = subType and subType ~= "" and subType ~= itemType
 	if slot and hasSub and classID == 2 then
-		return HANDS[equipLoc] and (subType .. " · " .. slot) or subType
+		return HANDS[equipLoc] and (subType .. " / " .. slot) or subType
 	elseif slot and hasSub and subType ~= _G.MISCELLANEOUS then
-		return subType .. " · " .. slot
+		return subType .. " / " .. slot
 	elseif slot then
 		return slot
 	end
 	if hasSub and classID == 9 then
-		return itemType .. " · " .. subType
+		return itemType .. " / " .. subType
 	elseif hasSub then
 		return subType
 	end

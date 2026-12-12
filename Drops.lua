@@ -126,6 +126,15 @@ function Drops.Merge()
 	Index()
 	local drops = ns.db and ns.db.drops or {}
 	for _, inst in ipairs(ns.Instances) do
+		-- (the wing's shared loot: a boss dropping one of those is the data's, not the player's own find)
+		local shared = {}
+		for _, boss in ipairs(inst.bosses) do
+			if boss.shared then
+				for i = 1, #boss.loot, 2 do
+					shared[boss.loot[i]] = true
+				end
+			end
+		end
 		for _, boss in ipairs(inst.bosses) do
 			if boss.dataLoot then
 				for i = #boss.loot, boss.dataLoot + 1, -1 do
@@ -136,7 +145,7 @@ function Drops.Merge()
 			local rec = not boss.trash and not boss.shared and drops[Key(boss) or false]
 			if rec then
 				boss.dataLoot = boss.dataLoot or #boss.loot
-				local have = {}
+				local have = setmetatable({}, { __index = shared })
 				for i = 1, boss.dataLoot, 2 do
 					have[boss.loot[i]] = true
 				end

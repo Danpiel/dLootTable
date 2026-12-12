@@ -1,8 +1,12 @@
-# Every day: builds the data again from its sources (tools/fetch_sources.sh, tools/build_data.py).
+# Twice a day: builds the data again from its sources (tools/fetch_sources.sh, tools/build_data.py),
+# each at its newest: the newest WoW Forever client build wago.tools has, forever-db's newest data
+# release, and EG Link, AllTheThings, QuestieDB's traces and OpenMap as they are. EG Link puts out
+# its day's data at about 11:30 UTC, so a run follows it, and AllTheThings changes all day, so
+# another runs twelve hours on.
 # When the raids' bosses drop items they didn't in the committed data (seen dropping in WoW Forever,
-# EG Link), it commits the new loot as the next patch version (tools/bump_for_loot.sh), tags it and
-# starts the release on that tag (release.yml). Chances that only moved, the dungeons' loot and the
-# other data files wait for a release made by hand.
+# EG Link, or listed by AllTheThings for the new raids), it commits the new loot as the next patch
+# version (tools/bump_for_loot.sh), tags it and starts the release on that tag (release.yml). Chances
+# that only moved, the dungeons' loot and the other data files wait for a release made by hand.
 #
 # A build that lost a boss or an instance of the committed data (tools/new_loot.lua: its sources
 # aren't the ones the data was built from, OpenMap's branch say) commits nothing and fails the run,
@@ -14,7 +18,7 @@ name: Raid loot
 
 on:
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 0,12 * * *"
   workflow_dispatch:
 
 permissions:
@@ -35,11 +39,18 @@ jobs:
       - name: Install Lua 5.1
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
 
+      - name: Pick the newest client build
+        id: build
+        run: echo "build=$(python3 tools/sources.py newest-build cache)" >> "$GITHUB_OUTPUT"
+
       - name: Keep the game's tables between runs
         uses: actions/cache@v4
         with:
           path: cache/db2
-          key: db2-${{ hashFiles('tools/sources.py') }}
+          key: db2-${{ steps.build.outputs.build }}-${{ hashFiles('tools/sources.py') }}
+          restore-keys: |
+            db2-${{ steps.build.outputs.build }}-
+            db2-
 
       - name: Fetch the sources
         env:
@@ -49,7 +60,10 @@ jobs:
       - name: Build the data
         run: |
           cp Data/Instances.lua "$RUNNER_TEMP/Instances.lua"
-          python3 tools/build_data.py --cache cache
+          python3 tools/build_data.py --cache cache --build "${{ steps.build.outputs.build }}"
+          # (the cache keeps only this build's tables of WoW Forever's client)
+          find cache/db2 -name '*-1.*.csv' ! -name "*-${{ steps.build.outputs.build }}.csv" \
+            ! -name "*-${{ steps.build.outputs.build }}-*.csv" -delete
 
       - name: Look for new raid loot
         id: loot

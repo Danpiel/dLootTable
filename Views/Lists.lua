@@ -383,7 +383,7 @@ local function RecipeEnter(entry, row)
 	end
 	GameTooltip:AddLine(" ")
 	Views.AddRecipeLines(GameTooltip, recipe, entry.prof)
-	GameTooltip:AddLine(L["Click: reagents, prices and where it's learnt · Shift-click: link it · Right-click: waypoint to its recipe"], 0.5, 0.5, 0.5, true)
+	GameTooltip:AddLine(L["Click: reagents, prices and where it's learnt / Shift-click: link it / Right-click: waypoint to its recipe"], 0.5, 0.5, 0.5, true)
 	GameTooltip:Show()
 end
 
@@ -419,7 +419,7 @@ local function RecipeItemEnter(entry, button)
 			GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true)
 		end
 	end
-	GameTooltip:AddLine(L["Shift-click: link it · Right-click: waypoint to where it comes from"], 0.5, 0.5, 0.5, true)
+	GameTooltip:AddLine(L["Shift-click: link it / Right-click: waypoint to where it comes from"], 0.5, 0.5, 0.5, true)
 	GameTooltip:Show()
 end
 
@@ -830,7 +830,7 @@ Providers.factions = {
 		local title = ns.FactionName(faction.id, faction.name)
 		if section then
 			title = title .. " — " .. section.title
-			info = L["%d of %d items"]:format(section.count, #faction.items / 2) .. "  ·  " .. info
+			info = L["%d of %d items"]:format(section.count, #faction.items / 2) .. "  /  " .. info
 		end
 		return title, info, Views.Regroup(entries)
 	end,
@@ -928,7 +928,7 @@ Providers.pvp = {
 				if count == 0 then
 					entries[#entries + 1] = Note(L["Nothing here matches."])
 				end
-				local info = L["Levels %d–%d"]:format(bg.min, bg.max) .. "  ·  " .. L["%s players"]:format(bg.size)
+				local info = L["Levels %d–%d"]:format(bg.min, bg.max) .. "  /  " .. L["%s players"]:format(bg.size)
 				return BattlegroundName(bg), info, Views.Regroup(entries)
 			end
 		end
@@ -1050,7 +1050,7 @@ Providers.events = {
 		end
 		local info = L["%d quests, %d items"]:format(#event.quests, #event.items)
 		if ActiveEvents()[event.id] then
-			info = "|cff40ff40" .. L["On now"] .. "|r  ·  " .. info
+			info = "|cff40ff40" .. L["On now"] .. "|r  /  " .. info
 		end
 		return ns.EventName(event), info, entries, {
 			selected = part,

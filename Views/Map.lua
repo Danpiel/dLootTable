@@ -1,10 +1,13 @@
--- A dungeon's map: Blizzard's own pictures of its floors (each 4 x 3 tiles of 256, the picture the
--- top left 1002 x 668 of them; Data/Maps.lua, from OpenMap's data) with the bosses on them. A boss's
--- pin shows its portrait and, under it, its name; a click on it opens its loot. WoW Forever's own dungeons, which the game
--- has no map of: the maps OpenMap ships (drawn by a player, or built from the minimap's pictures),
--- shown from its folder when it's installed, with who drew them.
+-- A dungeon's map: Blizzard's own pictures of its floors with the bosses on them. A boss's pin shows
+-- its portrait and, under it, its name; a click on it opens its loot. WoW Forever's client draws
+-- Blizzard's floor pictures (each 4 x 3 tiles of 256, the picture the top left 1002 x 668 of them;
+-- Data/Maps.lua, from OpenMap's data) as a green square, so each floor's picture is in the addon's
+-- own folder (Media/Maps, tools/build_maps.py: art, the picture the left 768 x 512 of a 1024 x 512);
+-- the tiles are for a floor without one. WoW Forever's own dungeons, which the game has no map of:
+-- the maps OpenMap ships (drawn by a player, or built from the minimap's pictures), shown from its
+-- folder when it's installed, with who drew them.
 
-local _, ns = ...
+local addonName, ns = ...
 local L = ns.L
 local Skin = ns.Skin
 local Widgets = ns.Widgets
@@ -13,6 +16,8 @@ local MapView = {}
 ns.MapView = MapView
 
 local PIC_W, PIC_H = 1002, 668
+local ART = "Interface\\AddOns\\" .. addonName .. "\\Media\\Maps\\"
+local ART_U, ART_V = 768 / 1024, 512 / 512
 local BAR_H = 26
 local PIN = 30
 
@@ -76,12 +81,8 @@ local function CreatePin(view)
 	pin.ring:SetVertexColor(0, 0, 0, 0.85)
 	pin.portrait = pin:CreateTexture(nil, "ARTWORK")
 	pin.portrait:SetAllPoints()
-	if pin.portrait.SetMask then
-		pcall(pin.portrait.SetMask, pin.portrait, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
-	end
-	if pin.ring.SetMask then
-		pcall(pin.ring.SetMask, pin.ring, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
-	end
+	Widgets.Round(pin.portrait)
+	Widgets.Round(pin.ring)
 	pin.number = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	pin.number:SetPoint("BOTTOMRIGHT", 4, -2)
 	Skin:Font(pin.number)
@@ -142,6 +143,11 @@ function MapView:Create(parent)
 	view:SetScript("OnSizeChanged", function()
 		view:LayoutPage()
 	end)
+	-- (a dungeon chosen while the tab was hidden: laid out when it shows, its size known by then or
+	-- on the next frame)
+	view:SetScript("OnShow", function()
+		view:LayoutPage(true)
+	end)
 	return view
 end
 
@@ -182,6 +188,20 @@ function Methods:SetInstance(inst, onBoss)
 	self:ShowFloor(best)
 end
 
+-- Shows the floor a boss is on (its pin there); false where the map has no place for it.
+function Methods:ShowBoss(boss)
+	local place = self.inst and (ns.BossPlaces[self.inst.map] or {})[boss.name]
+	for i, index in ipairs(self.floors or {}) do
+		if place and place[1] == index then
+			if i ~= self.index then
+				self:ShowFloor(i)
+			end
+			return true
+		end
+	end
+	return false
+end
+
 function Methods:ShowFloor(i)
 	local floors = self.floors
 	local has = #floors > 0
@@ -200,8 +220,16 @@ function Methods:ShowFloor(i)
 	self.index = ((i - 1) % #floors) + 1
 	local floorIndex = floors[self.index]
 	local floor = ns.DungeonMaps[self.inst.map][floorIndex]
+	self.art = floor.art ~= nil
 	for k, tile in ipairs(self.tiles) do
-		tile:SetTexture(floor.tiles[k], nil, nil, "TRILINEAR")
+		if not floor.art then
+			tile:SetTexture(floor.tiles[k], nil, nil, "TRILINEAR")
+		elseif k == 1 then
+			tile:SetTexture(ART .. floor.art, nil, nil, "LINEAR")
+		else
+			tile:SetTexture(nil)
+		end
+		tile:SetShown(not floor.art or k == 1)
 	end
 	self.credit:SetText(floor.openmap and (floor.credit and L["Map by %s, from OpenMap"]:format(floor.credit)
 		or L["Map from OpenMap"]) or "")
@@ -233,12 +261,20 @@ function Methods:ShowFloor(i)
 	self:LayoutPage()
 end
 
-function Methods:LayoutPage()
+-- retry: its size not known yet (just shown), laid out again on the next frame.
+function Methods:LayoutPage(retry)
 	if not self.index or #(self.floors or {}) == 0 then
 		return
 	end
 	local w, h = self:GetWidth(), self:GetHeight() - BAR_H
 	if not w or w <= 0 or not h or h <= 0 then
+		if retry and C_Timer and C_Timer.After then
+			C_Timer.After(0, function()
+				if self:IsVisible() then
+					self:LayoutPage()
+				end
+			end)
+		end
 		return
 	end
 	local s = math.min(w / PIC_W, h / PIC_H)
@@ -246,7 +282,15 @@ function Methods:LayoutPage()
 	self.page:SetSize(pw, ph)
 	self.page:ClearAllPoints()
 	self.page:SetPoint("TOP", self, "TOP", 0, -BAR_H)
-	for i, tile in ipairs(self.tiles) do
+	if self.art then
+		-- (the floor's picture in the addon's folder: the whole page)
+		local tile = self.tiles[1]
+		tile:SetSize(pw, ph)
+		tile:ClearAllPoints()
+		tile:SetPoint("TOPLEFT", self.page, "TOPLEFT")
+		tile:SetTexCoord(0, ART_U, 0, ART_V)
+	end
+	for i, tile in ipairs(self.art and {} or self.tiles) do
 		local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
 		local tw, th = math.min(256, PIC_W - col * 256), math.min(256, PIC_H - row * 256)
 		tile:SetSize(tw * s, th * s)

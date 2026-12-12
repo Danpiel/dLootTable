@@ -76,9 +76,7 @@ local function CreateButton()
 	button.icon:SetSize(18, 18)
 	button.icon:SetPoint("TOPLEFT", 7, -6)
 	button.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-	if button.icon.SetMask then
-		pcall(button.icon.SetMask, button.icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
-	end
+	ns.Widgets.Round(button.icon)
 	local border = button:CreateTexture(nil, "OVERLAY")
 	border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 	border:SetSize(53, 53)

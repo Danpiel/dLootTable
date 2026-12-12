@@ -315,7 +315,7 @@ local function SecondEnter(entry, button)
 			GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true)
 		end
 	end
-	GameTooltip:AddLine(L["Click: the recipe's page (reagents, prices, where it's learnt) · Shift-click: link it"], 0.5, 0.5, 0.5, true)
+	GameTooltip:AddLine(L["Click: the recipe's page (reagents, prices, where it's learnt) / Shift-click: link it"], 0.5, 0.5, 0.5, true)
 	GameTooltip:Show()
 end
 
@@ -654,7 +654,7 @@ local function ItemEnter(entry, row)
 			Views.AddRecipeLines(GameTooltip, how.recipe, how.prof)
 		end
 	end
-	GameTooltip:AddLine(L["Shift-click: link it · Ctrl-click: try it on"], 0.5, 0.5, 0.5)
+	GameTooltip:AddLine(L["Shift-click: link it / Ctrl-click: try it on"], 0.5, 0.5, 0.5)
 	GameTooltip:Show()
 	if IsModifiedClick and IsModifiedClick("DRESSUP") and ShowInspectCursor then
 		ShowInspectCursor()
@@ -676,7 +676,7 @@ local function MinLevelText(level)
 end
 
 -- A cell for an item, as AtlasLoot's and NeedRoll's: its icon, name in its quality's colour, its
--- drop chance on the right; under it what kind of item it is ("Leather · Head"), and under that
+-- drop chance on the right; under it what kind of item it is ("Leather / Head"), and under that
 -- the level it needs, or for a recipe what it creates, or for an item a profession makes, by whom;
 -- at the right end the small icon of the other half (the item the recipe creates, the recipe that
 -- makes the item). extra.compact: two lines (the narrow panels), the recipe's item on the second.
@@ -686,7 +686,7 @@ function Views.ItemEntry(id, chance, extra)
 	local r, g, b = ns.QualityColor(quality)
 	local compact = extra and extra.compact
 	-- (the grid: the slot or category as a gold tag beside the chance, the kind under the name;
-	-- the OpenMap panel has no room for the tag, so "Leather · Head" goes under the name there)
+	-- the OpenMap panel has no room for the tag, so "Leather / Head" goes under the name there)
 	local tag, kind
 	if compact then
 		kind = ns.ItemKind(id)
@@ -865,7 +865,7 @@ function Views.QuestTooltip(id, owner)
 		end
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine(L["Click: its chain · Right-click: waypoint to who gives it"], 0.5, 0.5, 0.5, true)
+	GameTooltip:AddLine(L["Click: its chain / Right-click: waypoint to who gives it"], 0.5, 0.5, 0.5, true)
 	GameTooltip:Show()
 end
 

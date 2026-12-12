@@ -51,6 +51,22 @@ function Widgets.Portrait(texture, look)
 end
 Widgets.SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
 
+local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+
+-- Makes a texture round: a mask texture of its own over it, the game's round portrait mask (as
+-- EllesmereUI and OpenMap do; the texture's own SetMask leaves it square in WoW Forever's client).
+function Widgets.Round(texture)
+	local parent = texture:GetParent()
+	if parent and parent.CreateMaskTexture and texture.AddMaskTexture then
+		local mask = parent:CreateMaskTexture()
+		mask:SetTexture(ROUND_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		mask:SetAllPoints(texture)
+		texture:AddMaskTexture(mask)
+		return true
+	end
+	return texture.SetMask and pcall(texture.SetMask, texture, ROUND_MASK) or false
+end
+
 ------------------------------------------------------------------------
 -- Rows
 ------------------------------------------------------------------------

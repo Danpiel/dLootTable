@@ -957,28 +957,101 @@ for _, inst in ipairs(ns.Instances) do
 end
 local barrow, hyjal = raids[3052], raids[2981]
 Check(barrow and barrow.raid and #barrow.bosses >= 5 and hyjal and hyjal.raid and #hyjal.bosses >= 13, "the new raids from hotfixes")
-local bossOf = {}
+local bossOf, byNpc = {}, {}
 for _, inst in ipairs({ barrow, hyjal }) do
 	for _, boss in ipairs(inst.bosses) do
 		if boss.enc then
 			bossOf[boss.enc] = boss
+		elseif boss.npc then
+			byNpc[boss.npc[1]] = boss
 		end
 	end
 end
-local chill, ameth, bandalar, battalion = bossOf[3491], bossOf[3484], bossOf[3337], bossOf[3339]
+local function has(boss, item)
+	for i = 1, #(boss and boss.loot or {}), 2 do
+		if boss.loot[i] == item then
+			return true
+		end
+	end
+	return false
+end
+local chill, ameth, bandalar, sonya, gloom = bossOf[3491], bossOf[3484], bossOf[3337], bossOf[3490], bossOf[3488]
+-- (what AllTheThings lists for them: no one has seen them die yet)
+Check(has(bandalar, 278202) and #bandalar.loot >= 30, "Bandalar's loot from AllTheThings: Dreampiercer")
+local wildKing = bossOf[3349]
+Check(wildKing and has(wildKing, 278427) and not has(wildKing, 280207), "the items the server refuses left out")
+Check(ameth and ameth.npc and ameth.npc[1] == 259907 and #ameth.loot >= 20, "a hotfixed boss: its creature and loot")
+local khalith = byNpc[259902]
+Check(khalith and not khalith.enc and khalith.name == "Khalith the Dreadspinner" and has(khalith, 278934),
+	"a boss AllTheThings lists that the client's encounters lack")
+Check(#hyjal.bosses == 13 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
+-- a dungeon's common loot in its Shared loot, off each boss (The Shaper's Terrace's rare beasts share one set);
+-- a boss's own loot that another creature of its encounter drops stays on the boss
+do
+	local shared, kingOp, guardians
+	for _, boss in ipairs(raids[3001] and raids[3001].bosses or {}) do
+		if boss.shared then
+			shared = boss
+		elseif boss.name == "King Op" then
+			kingOp = boss
+		end
+	end
+	Check(has(shared, 280026) and kingOp and #kingOp.loot == 0 and kingOp.inShared, "a set several bosses share: in the Shared loot")
+	for _, boss in ipairs(raids[2970] and raids[2970].bosses or {}) do
+		if boss.enc == 3478 then
+			guardians = boss
+		end
+	end
+	Check(has(guardians, 274606), "a boss's own loot, off the trash")
+	local all = {}
+	for _, boss in ipairs(raids[3001] and raids[3001].bosses or {}) do
+		for i = 1, #boss.loot, 2 do
+			Check(not all[boss.loot[i]], "an item listed once in a dungeon: " .. boss.loot[i])
+			all[boss.loot[i]] = true
+		end
+	end
+end
+-- the Shared loot's items on none of the wing's bosses, rares or trash (a chest keeps its own list)
+for _, inst in ipairs(ns.Instances) do
+	local common = {}
+	for _, boss in ipairs(inst.bosses) do
+		if boss.shared then
+			for i = 1, #boss.loot, 2 do
+				common[boss.loot[i]] = true
+			end
+		end
+	end
+	for _, boss in ipairs(inst.bosses) do
+		if not boss.shared and not boss.chest and not inst.world then
+			for i = 1, #boss.loot, 2 do
+				Check(not common[boss.loot[i]], "in the Shared loot and on " .. boss.name .. " too: " .. boss.loot[i])
+			end
+		end
+	end
+end
+-- WoW Forever's own items on classic bosses, as Questie's players saw them drop (no chance known)
+do
+	local ironaya
+	for _, boss in ipairs(raids[70] and raids[70].bosses or {}) do
+		if boss.name == "Ironaya" then
+			ironaya = boss
+		end
+	end
+	Check(has(ironaya, 274484), "Questie's traces: Ironaya's Axe of Inevitable Ruin")
+end
 Check(ns.BossName(chill) == (locale == "ruRU" and "Хладовой" or "Chillhowl"), "a hotfixed boss EG Link named: " .. ns.BossName(chill))
 Check(ns.BossName(bandalar) == (locale == "ruRU" and "Бандалар Страж Пика" or "Creature 249790"),
 	"a boss named only in Russian: the game's name for its creature elsewhere: " .. ns.BossName(bandalar))
-Check(ns.BossName(ameth) == "Аметракс", "without a creature: the hotfix's name")
-Check(#ameth.loot == 0 and not ameth.npc, "no loot seen from it yet")
+Check(ns.BossName(sonya) == "Соня Священная Тьма", "without a creature: the hotfix's name")
+Check(#sonya.loot == 0 and not sonya.npc, "no loot seen from it yet")
 
 local corpse = "Creature-0-1-3052-4-999001-0000A"
-Mock.FireEvent("ENCOUNTER_START", 3484, "Аметракс", 243, 10)
+Mock.FireEvent("ENCOUNTER_START", 3490, "Соня Священная Тьма", 243, 10)
 Mock.bossUnits = { corpse }
 Mock.FireEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
-Mock.FireEvent("ENCOUNTER_END", 3484, "Аметракс", 243, 10, 1)
+Mock.FireEvent("ENCOUNTER_END", 3490, "Соня Священная Тьма", 243, 10, 1)
 Mock.bossUnits = {}
-Check(ns.db.bossNpc[999001] == 3484, "the boss frame's creature learnt for its encounter")
+Check(ns.db.bossNpc[999001] == 3490, "the boss frame's creature learnt for its encounter")
 Mock.loot = {
 	{ item = 280001, quality = 4, sources = { corpse } },
 	{ item = 280002, quality = 3, sources = { corpse } },
@@ -988,31 +1061,31 @@ Mock.loot = {
 Mock.FireEvent("LOOT_OPENED")
 Mock.FireEvent("LOOT_OPENED")   -- (the same corpse again)
 Mock.RunTimers()
-local rec = ns.db.drops[3484]
+local rec = ns.db.drops[3490]
 Check(rec and rec.w == 1 and rec.i[280001] == 1 and rec.i[280002] == 1, "a corpse counts once")
 Check(not ns.db.drops.n12345, "trash isn't a boss")
-Check(#ameth.loot == 4 and ameth.loot[2] == 100 and ameth.own and ameth.own[280001] and ameth.ownSeen == 1, "the boss's loot: what the player saw")
+Check(#sonya.loot == 4 and sonya.loot[2] == 100 and sonya.own and sonya.own[280001] and sonya.ownSeen == 1, "the boss's loot: what the player saw")
 local sources = ns.Views.Sources(280001)
-Check(sources and sources[1].boss == ameth, "the item's source: that boss")
+Check(sources and sources[1].boss == sonya, "the item's source: that boss")
 
 Mock.loot = { { item = 280001, quality = 4, sources = { "Creature-0-1-3052-4-999001-0000F" } } }
 Mock.FireEvent("LOOT_OPENED")
 Mock.RunTimers()
-Check(rec.w == 2 and ameth.loot[1] == 280001 and ameth.loot[2] == 100 and ameth.loot[4] == 50, "chances over the player's windows")
+Check(rec.w == 2 and sonya.loot[1] == 280001 and sonya.loot[2] == 100 and sonya.loot[4] == 50, "chances over the player's windows")
 
 -- a chest a moment after a boss with no creature counts for it; a herb or a late chest doesn't
-Mock.FireEvent("ENCOUNTER_END", 3339, "x", 0, 20, 1)
-Mock.loot = { { item = 280010, quality = 4, sources = { "GameObject-0-1-2981-4-500000-0000C" } } }
+Mock.FireEvent("ENCOUNTER_END", 3488, "x", 0, 10, 1)
+Mock.loot = { { item = 280010, quality = 4, sources = { "GameObject-0-1-3052-4-500000-0000C" } } }
 Mock.FireEvent("LOOT_OPENED")
-Mock.loot = { { item = 2447, quality = 1, sources = { "GameObject-0-1-2981-4-1617-0000D" } } }
+Mock.loot = { { item = 2447, quality = 1, sources = { "GameObject-0-1-3052-4-1617-0000D" } } }
 Mock.FireEvent("LOOT_OPENED")
 Mock.now = Mock.now + 600
-Mock.loot = { { item = 280011, quality = 4, sources = { "GameObject-0-1-2981-4-500001-0000E" } } }
+Mock.loot = { { item = 280011, quality = 4, sources = { "GameObject-0-1-3052-4-500001-0000E" } } }
 Mock.FireEvent("LOOT_OPENED")
 Mock.RunTimers()
-rec = ns.db.drops[3339]
+rec = ns.db.drops[3488]
 Check(rec and rec.w == 1 and rec.i[280010] == 1 and not rec.i[2447] and not rec.i[280011], "a boss's chest, not a herb or a later one")
-Check(battalion.own and battalion.own[280010], "the chest's loot on the boss")
+Check(gloom.own and gloom.own[280010], "the chest's loot on the boss")
 
 -- the views show it: the raid's loot, its own rows and its bosses hovered (each boss chosen in turn)
 local own = 0
@@ -1023,14 +1096,14 @@ for _, boss in ipairs(barrow.bosses) do
 	view:FocusBoss(boss)
 	Check(view:Chosen() == boss and view.tab == "loot", "a boss chosen shows its loot")
 	for _, entry in ipairs(view:LootEntries()) do
-		if entry.own or entry.boss == ameth then
+		if entry.own or entry.boss == sonya then
 			Mock.Call(entry.onEnter, entry, fakeRow)
 			own = own + (entry.own and 1 or 0)
 			GameTooltip:Hide()
 		end
 	end
 end
-Check(own == 2, "the player's own loot in the raid's table, marked as theirs")
+Check(own == 3, "the player's own loot in the raid's table, marked as theirs: " .. own)
 Mock.loot = {}
 
 -- WoW Forever's own dungeons: the maps OpenMap ships, when it's installed, with who drew them
@@ -1052,6 +1125,8 @@ do
 				for _, tile in ipairs(floor.tiles) do
 					Check(type(tile) == "number", "the game's tiles are file IDs")
 				end
+				-- (WoW Forever's client draws them green: the picture is in the addon's folder)
+				Check(floor.art == inst.map .. "_" .. index, "a floor of " .. inst.name .. ": its picture in Media/Maps")
 			end
 		end
 		if has then
@@ -1083,9 +1158,53 @@ do
 	Check((map.credit:GetText() or "") == "", "and credits nobody")
 	map:SetInstance(deadmines)
 	Check(#map.floors > 0 and (map.credit:GetText() or "") == "", "the game's own map: there without OpenMap, nobody credited")
+	local art = ns.DungeonMaps[deadmines.map][map.floors[map.index]].art
+	Check(map.tiles[1]:GetTexture() == "Interface\\AddOns\\dLootTable\\Media\\Maps\\" .. art and map.tiles[1]:IsShown()
+		and not map.tiles[2]:IsShown(), "drawn from its picture in the addon's folder, one texture")
 	Mock.installed.OpenMap = true
 	map:SetInstance(dalaran)
 	Check(#map.floors == 2, "OpenMap back: its map back")
+
+	-- a boss shown on the map: its own floor
+	local west
+	for _, inst in ipairs(ns.Instances) do
+		if inst.map == 429 and #(inst.floors or {}) > 1 then
+			west = west or inst
+		end
+	end
+	map:SetInstance(west)
+	local places = ns.BossPlaces[429]
+	local far
+	for _, boss in ipairs(west.bosses) do
+		local place = places[boss.name]
+		if place and place[1] ~= map.floors[map.index] then
+			far = far or boss
+		end
+	end
+	Check(far ~= nil and map:ShowBoss(far) and map.floors[map.index] == places[far.name][1],
+		"a boss on another floor: the map turns to it")
+	Check(not map:ShowBoss({ name = "Nobody", loot = {} }), "a boss the map has no place for: it stays")
+	local pin = map.pins[1]
+	Check(pin and type(pin.portrait.__mask) == "table" and type(pin.ring.__mask) == "table",
+		"a pin's portrait and ring round, each under a mask texture of its own")
+
+	-- Dire Maul's tribute: a chest after King Gordok, its loot the classic table's
+	local north
+	for _, inst in ipairs(ns.Instances) do
+		if inst.map == 429 and inst.floors and inst.floors[1] == 1 and #inst.floors == 1 then
+			north = inst
+		end
+	end
+	local gordok, tribute
+	for i, boss in ipairs(north and north.bosses or {}) do
+		if boss.chest then
+			tribute = boss
+			gordok = north.bosses[i - 1]
+		end
+	end
+	Check(tribute ~= nil and gordok and gordok.name == "King Gordok" and #tribute.loot >= 20,
+		"the tribute run's chest after King Gordok, with its loot")
+	Check(tribute and ns.BossName(tribute) == ns.L["Tribute run"], "named in the player's language")
 end
 
 ------------------------------------------------------------------------
@@ -1189,7 +1308,7 @@ Check(slotTag == nil and slotKind == "Quest", "a quest item: no tag")
 local tagged = Views.ItemEntry(OfKind(0), 12)
 Check(tagged.tag == "Chest" and tagged.sub == "Cloth", "a cell: the slot as its tag, the kind under the name")
 local narrow = Views.ItemEntry(OfKind(0), 12, { compact = true })
-Check(narrow.tag == nil and narrow.sub == "Cloth · Chest", "narrow: no tag, \"Cloth · Chest\" under the name")
+Check(narrow.tag == nil and narrow.sub == "Cloth / Chest", "narrow: no tag, \"Cloth / Chest\" under the name")
 -- drawn: the tag left of the chance, the name ending before it; a long one cut short
 local longTag = Views.ItemEntry(OfKind(1), 3)
 longTag.tag = string.rep("x", 40)
@@ -1909,7 +2028,7 @@ for i = 1, #chosen.re, 2 do
 	if ns.VendorPrices[id] then
 		Check(row.sub:find(L["vendor"], 1, true), "the vendor's price where it's cheaper")
 	else
-		Check(row.sub == L["%d × %s · %s"]:format(chosen.re[i + 1], Views.MoneyText(auction[id]), L["%s, %d d. ago"]:format("Auctionator", 2)),
+		Check(row.sub == L["%d × %s / %s"]:format(chosen.re[i + 1], Views.MoneyText(auction[id]), L["%s, %d d. ago"]:format("Auctionator", 2)),
 			"Auctionator's price, and how old")
 	end
 end
