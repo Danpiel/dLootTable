@@ -552,6 +552,12 @@ function strsplit(sep, s)
 	return unpack(out)
 end
 
+-- values the game hands over as secrets (in an instance or a fight): Mock.secrets[value] = true
+Mock.secrets = {}
+function issecretvalue(value)
+	return value ~= nil and Mock.secrets[value] == true
+end
+
 -- the boss frames' units and the loot window: Mock.bossUnits = { guid, ... }, Mock.loot = { { item =,
 -- quality =, sources = { guid, ... } }, ... } (item nil: money)
 Mock.bossUnits = {}

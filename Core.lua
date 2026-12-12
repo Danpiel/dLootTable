@@ -173,6 +173,13 @@ function ns.StandingName(standing)
 	return _G["FACTION_STANDING_LABEL" .. tostring(standing)] or tostring(standing)
 end
 
+-- In an instance or a fight the game hands some values over as secrets (a tooltip's text, a unit's
+-- GUID): type() still says "string", but an addon may only show them, never compare, parse or keep
+-- them. True for one of those.
+function ns.Secret(value)
+	return issecretvalue ~= nil and issecretvalue(value) == true
+end
+
 -- A creature's name: the game's own when it has seen the creature (its tooltip), else the data's
 -- English one.
 local npcNames = {}
@@ -190,9 +197,11 @@ function ns.NPCName(id, fallback)
 	if (GetLocale():sub(1, 2) ~= "en" or not ns.NPCs[id]) and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
 		local ok, data = pcall(C_TooltipInfo.GetHyperlink, CreatureLink:format(id))
 		local line = ok and type(data) == "table" and data.lines and data.lines[1]
-		if line and type(line.leftText) == "string" and line.leftText ~= "" then
-			npcNames[id] = line.leftText
-			return line.leftText
+		local text = line and line.leftText
+		-- (a secret name goes unread: the data's stands in, and the tooltip is asked again next time)
+		if type(text) == "string" and not ns.Secret(text) and text ~= "" then
+			npcNames[id] = text
+			return text
 		end
 	end
 	local npc = ns.NPCs[id]

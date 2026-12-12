@@ -44,9 +44,10 @@ local function Key(boss)
 	return boss.enc or (boss.npc and boss.npc[1] and ("n" .. boss.npc[1]))
 end
 
--- "Creature-0-1-2-3-<npc>-<spawn>": the kind and the ID
+-- "Creature-0-1-2-3-<npc>-<spawn>": the kind and the ID (nothing for a secret one: a boss frame's
+-- unit in a fight)
 local function ParseGUID(guid)
-	if type(guid) ~= "string" then
+	if type(guid) ~= "string" or ns.Secret(guid) then
 		return
 	end
 	local kind, _, _, _, _, id = strsplit("-", guid)
@@ -204,9 +205,12 @@ local function LootSlots()
 		local s = { item = item, quality = quality, guids = {} }
 		local sources = GetLootSourceInfo and { GetLootSourceInfo(slot) } or {}
 		for i = 1, #sources, 2 do
-			s.guids[#s.guids + 1] = sources[i]
-			if ParseGUID(sources[i]) == "GameObject" then
-				s.chest = true
+			-- (a secret source can't be a table's key or be read: it is left out)
+			if not ns.Secret(sources[i]) then
+				s.guids[#s.guids + 1] = sources[i]
+				if ParseGUID(sources[i]) == "GameObject" then
+					s.chest = true
+				end
 			end
 		end
 		slots[#slots + 1] = s

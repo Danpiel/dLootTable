@@ -1087,6 +1087,28 @@ Check(ns.BossName(bandalar) == (locale == "ruRU" and "Бандалар Стра�
 Check(ns.BossName(sonya) == "Соня Священная Тьма", "without a creature: the hotfix's name")
 Check(#sonya.loot == 0 and not sonya.npc, "no loot seen from it yet")
 
+-- secret values (in an instance or a fight): a tooltip's name, a boss frame's unit, a loot source
+Mock.secrets["Creature 777001"] = true
+Check(ns.NPCName(777001, "Fallback") == "Fallback", "a secret creature name: the fallback stands in")
+Mock.secrets["Creature 777001"] = nil
+Check(ns.NPCName(777001, "Fallback") == "Creature 777001", "the game's name once it is readable again")
+do
+	local secret = "Creature-0-1-3052-4-777002-0000A"
+	Mock.secrets[secret] = true
+	Mock.FireEvent("ENCOUNTER_START", 3490, "Соня Священная Тьма", 243, 10)
+	Mock.bossUnits = { secret }
+	Mock.FireEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+	Mock.FireEvent("ENCOUNTER_END", 3490, "Соня Священная Тьма", 243, 10, 0)
+	Mock.bossUnits = {}
+	Check(ns.db.bossNpc[777002] == nil, "a secret boss unit isn't learnt")
+	Mock.loot = { { item = 280001, quality = 4, sources = { secret } } }
+	Mock.FireEvent("LOOT_OPENED")
+	Mock.loot = {}
+	Mock.RunTimers()
+	Check(ns.db.looted[secret] == nil and #sonya.loot == 0, "a secret loot source is left out")
+	Mock.secrets[secret] = nil
+end
+
 local corpse = "Creature-0-1-3052-4-999001-0000A"
 Mock.FireEvent("ENCOUNTER_START", 3490, "Соня Священная Тьма", 243, 10)
 Mock.bossUnits = { corpse }
