@@ -1,6 +1,9 @@
 -- A dungeon or raid: its loot by boss, its quests with their chains, and its map. The browser shows
--- it in full; the panel beside OpenMap's dungeon map shows it compact (loot and quests: the map is
--- OpenMap's own there).
+-- it in full, as AtlasLoot and NeedRoll do: its bosses in a column on the left ("All loot" first),
+-- the one chosen's loot on the right in a grid, sorted into quest items, weapons, armour,
+-- accessories, recipes and the rest. The panel beside OpenMap's dungeon map shows it compact (loot
+-- and quests: the map is OpenMap's own there), and OpenMap's own panel bare (the loot alone); both
+-- narrow, the bosses' loot under their names, folding.
 
 local _, ns = ...
 local L = ns.L
@@ -12,6 +15,31 @@ local InstanceView = {}
 ns.InstanceView = InstanceView
 
 local Methods = {}
+
+local BOSS_W = 190
+local TOP = 72
+local GOLD = { 1, 0.82, 0 }
+local GREY = { 0.6, 0.6, 0.6 }
+
+-- (the boss column's first entry: every boss's loot at once)
+local ALL = { all = true }
+
+local ALL_ICON = "Interface\\Icons\\INV_Box_01"
+local TRASH_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+local SHARED_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
+
+-- A boss's picture on its entry: its portrait (a skull where the game draws none); the trash's and
+-- the shared loot's an icon of their own.
+local function BossIcon(entry, boss)
+	if boss.trash then
+		entry.icon = TRASH_ICON
+	elseif boss.shared then
+		entry.icon = SHARED_ICON
+	else
+		entry.portrait, entry.icon = boss.look, Widgets.SKULL
+	end
+	return entry
+end
 
 local function FoldKey(inst, boss)
 	return inst.map .. ":" .. (boss.name or "?")
@@ -33,22 +61,34 @@ local function FoldState(folds, folded)
 	return nil
 end
 
+-- Where a boss's chances come from, in a line.
+local function BossNote(boss)
+	if boss.rare then
+		return L["A rare creature in this dungeon"], GREY
+	elseif boss.trash then
+		return L["Items only this dungeon's other creatures drop"], GREY
+	elseif boss.shared then
+		return L["Items most of this dungeon's bosses can drop"], GREY
+	elseif boss.seen and boss.seen > 0 then
+		return L["Chances seen over %d loot windows in WoW Forever"]:format(boss.seen), { 0.5, 0.9, 0.5 }
+	elseif boss.ownSeen then
+		return L["Loot from your own loot windows: %d"]:format(boss.ownSeen), { 0.5, 0.8, 1 }
+	elseif #boss.loot > 0 then
+		return L["No WoW Forever loot seen yet: the classic loot table's chances (~)"], { 0.7, 0.7, 0.7 }
+	end
+	return L["No loot seen yet: what you loot from it shows here."], { 0.7, 0.7, 0.7 }
+end
+
 local function BossEnter(entry, row)
 	local boss, inst = entry.boss, entry.inst
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 	GameTooltip:AddLine(ns.BossName(boss), 1, 0.82, 0)
-	if boss.rare then
-		GameTooltip:AddLine(L["A rare creature in this dungeon"], 0.8, 0.8, 0.8)
-	elseif boss.trash then
-		GameTooltip:AddLine(L["Items only this dungeon's other creatures drop"], 0.8, 0.8, 0.8, true)
-	elseif boss.shared then
-		GameTooltip:AddLine(L["Items most of this dungeon's bosses can drop"], 0.8, 0.8, 0.8, true)
+	local note, color = BossNote(boss)
+	if boss.rare and boss.seen and boss.seen > 0 then
+		GameTooltip:AddLine(note, color[1], color[2], color[3], true)
+		note, color = L["Chances seen over %d loot windows in WoW Forever"]:format(boss.seen), { 0.5, 0.9, 0.5 }
 	end
-	if boss.seen and boss.seen > 0 then
-		GameTooltip:AddLine(L["Chances seen over %d loot windows in WoW Forever"]:format(boss.seen), 0.5, 0.9, 0.5, true)
-	elseif not boss.trash and not boss.shared then
-		GameTooltip:AddLine(L["No WoW Forever loot seen yet: the classic loot table's chances (~)"], 0.7, 0.7, 0.7, true)
-	end
+	GameTooltip:AddLine(note, color[1], color[2], color[3], true)
 	local place = ns.BossPlaces[inst.map] and ns.BossPlaces[inst.map][boss.name]
 	if place and not entry.compact then
 		GameTooltip:AddLine(L["Right-click: show it on the map"], 0.5, 0.5, 0.5)
@@ -56,12 +96,32 @@ local function BossEnter(entry, row)
 	GameTooltip:Show()
 end
 
-function InstanceView:Create(parent, compact)
+-- How many of a boss's items the quality filter shows.
+local function Count(boss, seen)
+	local count = 0
+	for i = 1, #boss.loot, 2 do
+		local id = boss.loot[i]
+		if (not seen or not seen[id]) and Views.ItemShown(id, "") then
+			count = count + 1
+			if seen then
+				seen[id] = true
+			end
+		end
+	end
+	return count
+end
+
+-- compact: the panel beside OpenMap's map (no Map tab); bare: inside OpenMap's own panel, under
+-- its title and tabs: the loot list alone.
+function InstanceView:Create(parent, compact, bare)
 	local view = CreateFrame("Frame", nil, parent)
 	Mixin(view, Methods)
-	view.compact = compact
+	view.compact = compact or bare
+	view.bare = bare
+	compact = view.compact
 	view.filter = ""
 	view.openQuests = {}
+	view.chosen = {}
 
 	view.title = view:CreateFontString(nil, "OVERLAY", compact and "GameFontNormal" or "GameFontNormalLarge")
 	view.title:SetPoint("TOPLEFT", 6, -6)
@@ -83,17 +143,36 @@ function InstanceView:Create(parent, compact)
 	view.tabs = Widgets.Tabs(view, defs, function(key)
 		view:SetTab(key)
 	end)
-	view.tabs[1]:SetPoint("TOPLEFT", view, "TOPLEFT", 4, -44)
+	-- (on their bottom edge, just above the list: the game's tabs are taller than the flat ones)
+	view.tabs[1]:SetPoint("BOTTOMLEFT", view, "TOPLEFT", 4, -(TOP - 2))
+
+	if not compact then
+		-- the bosses, a column left of the loot, a thin line between
+		view.bosses = Widgets.List(view)
+		view.bosses:SetPoint("TOPLEFT", 0, -TOP)
+		view.bosses:SetPoint("BOTTOMRIGHT", view, "BOTTOMLEFT", BOSS_W, 2)
+		view.divider = view:CreateTexture(nil, "ARTWORK")
+		view.divider:SetColorTexture(1, 1, 1, 0.08)
+		view.divider:SetWidth(1)
+		view.divider:SetPoint("TOPLEFT", BOSS_W + Widgets.BAR_ROOM + 3, -TOP)
+		view.divider:SetPoint("BOTTOMLEFT", BOSS_W + Widgets.BAR_ROOM + 3, 2)
+	end
 
 	view.list = Widgets.List(view)
-	view.list:SetPoint("TOPLEFT", 0, -72)
-	view.list:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 2)
 
 	if not compact then
 		view.map = ns.MapView:Create(view)
-		view.map:SetPoint("TOPLEFT", 0, -72)
+		view.map:SetPoint("TOPLEFT", 0, -TOP)
 		view.map:SetPoint("BOTTOMRIGHT", 0, 2)
 		view.map:Hide()
+	end
+
+	if bare then
+		view.title:Hide()
+		view.info:Hide()
+		for _, tab in ipairs(view.tabs) do
+			tab:Hide()
+		end
 	end
 
 	ns.On("Changed", function()
@@ -101,7 +180,7 @@ function InstanceView:Create(parent, compact)
 			view:Refresh(true)
 		end
 	end)
-	view:SetTab(compact and ns.db.dockTab or ns.db.instanceTab)
+	view:SetTab(bare and "loot" or compact and ns.db.dockTab or ns.db.instanceTab)
 	return view
 end
 
@@ -137,6 +216,24 @@ function Methods:SetInstance(inst, keepScroll)
 	self:Refresh(keepScroll)
 end
 
+-- The list where it goes for the tab: right of the bosses on the Loot tab, else all the width.
+function Methods:PlaceList()
+	local list = self.list
+	list:ClearAllPoints()
+	if self.bare then
+		list:SetPoint("TOPLEFT", 0, 0)
+		list:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 0)
+		return
+	end
+	local beside = self.bosses and self.tab == "loot"
+	list:SetPoint("TOPLEFT", beside and (BOSS_W + Widgets.BAR_ROOM + 8) or 0, -TOP)
+	list:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 2)
+	if self.bosses then
+		self.bosses:SetShown(beside)
+		self.divider:SetShown(beside)
+	end
+end
+
 function Methods:SetTab(key)
 	if key == "map" and not self.map then
 		key = "loot"
@@ -145,17 +242,24 @@ function Methods:SetTab(key)
 		key = "loot"
 	end
 	self.tab = key
-	if self.compact then
+	if self.bare then
+		-- (no tab of its own to remember: OpenMap's panel chose it)
+	elseif self.compact then
 		ns.db.dockTab = key
 	else
 		ns.db.instanceTab = key
 	end
 	self.tabs.Select(key)
+	self:PlaceList()
 	self.list:SetShown(key ~= "map")
+	if key == "map" and self.bosses then
+		self.bosses:SetShown(false)
+		self.divider:SetShown(false)
+	end
 	if self.map then
 		self.map:SetShown(key == "map")
 	end
-	self:Refresh()
+	self:Refresh(false, true)
 end
 
 function Methods:SetFilter(text)
@@ -163,8 +267,43 @@ function Methods:SetFilter(text)
 	self:Refresh()
 end
 
--- Opens a boss's loot, unfolded, at the top.
+-- The boss whose loot the full view shows (ALL: every boss's): the one chosen in this dungeon, else
+-- its first boss.
+function Methods:Chosen()
+	local inst = self.inst
+	local chosen = self.chosen[inst]
+	if chosen == ALL then
+		return ALL
+	end
+	for _, boss in ipairs(inst.bosses) do
+		if boss == chosen then
+			return boss
+		end
+	end
+	for _, boss in ipairs(inst.bosses) do
+		if not boss.trash and not boss.shared then
+			return boss
+		end
+	end
+	return inst.bosses[1] or ALL
+end
+
+function Methods:Choose(boss)
+	self.chosen[self.inst] = boss
+	self:Refresh(false, true)
+end
+
+-- Opens a boss's loot: chosen in the full view, unfolded at the top in the narrow ones.
 function Methods:FocusBoss(boss)
+	if not self.compact then
+		self.chosen[self.inst] = boss
+		if self.tab ~= "loot" then
+			self:SetTab("loot")
+		else
+			self:Refresh(false, true)
+		end
+		return
+	end
 	ns.db.collapsed[FoldKey(self.inst, boss)] = false
 	if self.tab ~= "loot" then
 		self:SetTab("loot")
@@ -176,7 +315,114 @@ function Methods:FocusBoss(boss)
 	end)
 end
 
-function Methods:LootEntries()
+-- The boss column: "All loot", then each boss with how many items it shows.
+function Methods:BossEntries()
+	local inst = self.inst
+	local chosen = self:Chosen()
+	local seen = {}
+	local total = 0
+	for _, boss in ipairs(inst.bosses) do
+		total = total + Count(boss, seen)
+	end
+	local entries = {
+		{
+			text = L["All loot"],
+			icon = ALL_ICON,
+			textColor = GOLD,
+			right = total > 0 and tostring(total) or nil,
+			selected = chosen == ALL,
+			onClick = function()
+				self:Choose(ALL)
+			end,
+		},
+	}
+	for _, boss in ipairs(inst.bosses) do
+		local count = Count(boss)
+		local name = ns.BossName(boss)
+		if boss.rare then
+			name = name .. "  |cff9d9d9d" .. L["rare"] .. "|r"
+		end
+		entries[#entries + 1] = BossIcon({
+			boss = boss,
+			inst = inst,
+			text = name,
+			textColor = (boss.trash or boss.shared or count == 0) and GREY or nil,
+			right = count > 0 and tostring(count) or nil,
+			selected = chosen == boss,
+			onEnter = BossEnter,
+			onClick = function(entry, button)
+				if button == "RightButton" and self.map then
+					self:SetTab("map")
+					return
+				end
+				self:Choose(entry.boss)
+			end,
+		}, boss)
+	end
+	return entries
+end
+
+-- The full view's loot: the chosen boss's (or every boss's), sorted into groups, in a grid.
+function Methods:GridEntries()
+	local inst, filter = self.inst, self.filter
+	local chosen = self:Chosen()
+	local entries, items = {}, {}
+	local any = false
+	if chosen == ALL then
+		entries[1] = { text = L["All loot"], icon = ALL_ICON, textColor = GOLD, font = "GameFontNormalLarge", sub = ns.InstanceName(inst), height = 40 }
+		local seen = {}
+		for _, boss in ipairs(inst.bosses) do
+			for i = 1, #boss.loot, 2 do
+				local id = boss.loot[i]
+				any = true
+				if not seen[id] and Views.ItemShown(id, filter) then
+					seen[id] = true
+					items[#items + 1] = { id, boss.loot[i + 1], {
+						sub2 = ns.BossName(boss),
+						seen = boss.seen,
+						own = boss.own and boss.own[id] and boss.ownSeen or nil,
+					} }
+				end
+			end
+		end
+	else
+		local boss = chosen
+		local note, color = BossNote(boss)
+		entries[1] = BossIcon({
+			boss = boss,
+			inst = inst,
+			text = ns.BossName(boss),
+			textColor = GOLD,
+			font = "GameFontNormalLarge",
+			sub = "|cff" .. ("%02x%02x%02x"):format(color[1] * 255, color[2] * 255, color[3] * 255) .. note .. "|r",
+			height = 40,
+			onEnter = BossEnter,
+			onClick = function(_, button)
+				if button == "RightButton" and self.map then
+					self:SetTab("map")
+				end
+			end,
+		}, boss)
+		for i = 1, #boss.loot, 2 do
+			local id = boss.loot[i]
+			any = true
+			if Views.ItemShown(id, filter) then
+				items[#items + 1] = { id, boss.loot[i + 1], {
+					seen = boss.seen,
+					own = boss.own and boss.own[id] and boss.ownSeen or nil,
+				} }
+			end
+		end
+	end
+	if #items == 0 then
+		entries[#entries + 1] = { kind = "text", font = "GameFontDisable", text = any and L["Nothing here matches."] or L["No loot seen yet."] }
+		return entries
+	end
+	return Views.GroupedEntries(items, entries)
+end
+
+-- The narrow views' loot: each boss's under its name, folding.
+function Methods:FoldedEntries()
 	local inst, filter = self.inst, self.filter
 	local entries = {}
 	local refresh = function()
@@ -201,7 +447,7 @@ function Methods:LootEntries()
 			if boss.rare then
 				name = name .. "  |cff9d9d9d" .. L["rare"] .. "|r"
 			end
-			entries[#entries + 1] = {
+			entries[#entries + 1] = BossIcon({
 				kind = "header",
 				boss = boss,
 				inst = inst,
@@ -210,21 +456,27 @@ function Methods:LootEntries()
 				right = #items > 0 and tostring(#items) or nil,
 				folded = FoldState(#items > 0, folded),
 				onEnter = BossEnter,
-				onClick = function(entry, button)
-					if button == "RightButton" and self.map then
-						self:SetTab("map")
-						return
-					end
+				onClick = function(entry)
 					local key = FoldKey(inst, entry.boss)
 					ns.db.collapsed[key] = not Folded(inst, entry.boss)
 					refresh()
 				end,
-			}
+			}, boss)
 			if #items == 0 then
 				entries[#entries + 1] = { kind = "text", text = L["No loot seen yet."], font = "GameFontDisable", indent = 1 }
 			elseif not folded then
+				local loot = {}
 				for _, i in ipairs(items) do
-					entries[#entries + 1] = Views.ItemEntry(boss.loot[i], boss.loot[i + 1], { seen = boss.seen })
+					local id = boss.loot[i]
+					loot[#loot + 1] = Views.ItemEntry(id, boss.loot[i + 1], {
+						compact = true,
+						seen = boss.seen,
+						own = boss.own and boss.own[id] and boss.ownSeen or nil,
+					})
+				end
+				-- (the window's grouping: the boss's loot in its groups, their names as small lines)
+				for _, entry in ipairs(Views.Regroup(loot, nil, true)) do
+					entries[#entries + 1] = entry
 				end
 			end
 		end
@@ -233,6 +485,13 @@ function Methods:LootEntries()
 		entries[1] = { kind = "text", text = L["Nothing here matches."], font = "GameFontDisable" }
 	end
 	return entries
+end
+
+function Methods:LootEntries()
+	if self.compact then
+		return self:FoldedEntries()
+	end
+	return self:GridEntries()
 end
 
 function Methods:QuestEntries()
@@ -249,12 +508,17 @@ function Methods:QuestEntries()
 	return entries
 end
 
-function Methods:Refresh(keepScroll)
+-- Draws the tab again; keepScroll: the list where it was (a refresh of the same thing),
+-- keepBosses: the boss column where it was (another boss chosen, another tab).
+function Methods:Refresh(keepScroll, keepBosses)
 	if not self.inst then
 		return
 	end
 	if self.tab == "map" then
 		return
+	end
+	if self.tab == "loot" and self.bosses then
+		self.bosses:SetEntries(self:BossEntries(), keepScroll or keepBosses)
 	end
 	local entries = self.tab == "quests" and self:QuestEntries() or self:LootEntries()
 	self.list:SetEntries(entries, keepScroll)

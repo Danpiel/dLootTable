@@ -1,0 +1,162 @@
+{
+ "DungeonEncounter": {
+  "ruRU": [
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3337,
+    "MapID": 2981,
+    "Name_lang": "Бандалар Страж Пика",
+    "OrderIndex": 0
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3338,
+    "MapID": 2981,
+    "Name_lang": "Старый мглистый скрытень",
+    "OrderIndex": 1000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3339,
+    "MapID": 2981,
+    "Name_lang": "Затерянный во времени батальон",
+    "OrderIndex": 2000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3340,
+    "MapID": 2981,
+    "Name_lang": "Сильвестра и Гиблошторм",
+    "OrderIndex": 3000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3341,
+    "MapID": 2981,
+    "Name_lang": "Жрица Затмения",
+    "OrderIndex": 4000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1156,
+    "ID": 3342,
+    "MapID": 2981,
+    "Name_lang": "Восстановление Ала'ро",
+    "OrderIndex": 5000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3343,
+    "MapID": 2981,
+    "Name_lang": "Следопыт Штиль",
+    "OrderIndex": 6000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3344,
+    "MapID": 2981,
+    "Name_lang": "Древо Гниения",
+    "OrderIndex": 7000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3345,
+    "MapID": 2981,
+    "Name_lang": "Гаралис Пучинный",
+    "OrderIndex": 8000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3346,
+    "MapID": 2981,
+    "Name_lang": "Катрис Одержимая",
+    "OrderIndex": 9000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3347,
+    "MapID": 2981,
+    "Name_lang": "Совет Шипов",
+    "OrderIndex": 10000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3348,
+    "MapID": 2981,
+    "Name_lang": "Нифий Грань Сна",
+    "OrderIndex": 11000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3349,
+    "MapID": 2981,
+    "Name_lang": "Дикий Король",
+    "OrderIndex": 12000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3484,
+    "MapID": 3052,
+    "Name_lang": "Аметракс",
+    "OrderIndex": 1000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3486,
+    "MapID": 3052,
+    "Name_lang": "Старейшина Чащекоготь",
+    "OrderIndex": 1750
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1092,
+    "ID": 3488,
+    "MapID": 3052,
+    "Name_lang": "Мраконот",
+    "OrderIndex": 9000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3490,
+    "MapID": 3052,
+    "Name_lang": "Соня Священная Тьма",
+    "OrderIndex": 7000
+   },
+   {
+    "DifficultyID": 0,
+    "Flags": 1028,
+    "ID": 3491,
+    "MapID": 3052,
+    "Name_lang": "Хладовой",
+    "OrderIndex": -1000
+   }
+  ]
+ },
+ "creatures": {
+  "ruRU": {
+   "249790": "Бандалар Страж Пика",
+   "250070": "Старый мглистый скрытень",
+   "250075": "Гаралис Пучинный",
+   "250076": "Древо Гниения",
+   "250077": "Катрис",
+   "250078": "Нифий Грань Сна",
+   "256409": "Дикий Король",
+   "257638": "Сильвестра Сумрачная Песня"
+  }
+ }
+}

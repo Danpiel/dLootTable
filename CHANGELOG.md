@@ -1,5 +1,93 @@
 # dLootTable changelog
 
+## 1.1.0
+
+- **Boss places and portraits**: the bosses OpenMap's data has no place for (all of Scarlet
+  Monastery's, about 40 more) are on the map where players began fighting them (EG Link's combat
+  logs, on the floor pictures as MoP Classic's map tables frame them: WoW Forever's client has the
+  pictures but not where they lie). Every boss has its portrait (its look in the game's creature
+  cache, through EG Link): on its map pin, with its name in your language under it, in the boss
+  column, over its loot and on its header in the narrow lists.
+- **OpenMap's boss pins**: a click on a boss's pin on OpenMap's dungeon map opens that boss's loot
+  in dLootTable's list (the panel beside the map, else OpenMap's Loot tab, brought up), the pin's
+  tooltip names the boss in your language with its best drops, and a skull on it becomes the
+  boss's portrait. Bosses OpenMap pins nowhere (Scarlet Monastery's) get pins of dLootTable's on its
+  map.
+- **A Settings tab**: every setting in a tab of its own, in sections; EllesmereUI's (the flat look)
+  and OpenMap's only while that addon is installed. The window's bottom keeps the quality filter
+  and the grouping; the minimap button's right-click opens the tab.
+- **Your own loot**: the addon remembers what dropped in your loot windows from bosses (and from
+  the chest after a boss without a body). Items the data lacks join the boss with a chance from
+  your windows, marked in the tooltip, so the new raids' tables fill as you go.
+- **Hyjal Summit and The Barrow Deeps**: the new raids whose bosses come by the client's hotfixes
+  are listed, with their bosses.
+- **Minimap button**: a click opens or closes the window, a right-click its settings, a drag moves
+  it round the minimap's edge; through LibDBIcon when another addon brought it. `/dlt minimap`.
+- **OpenMap's Loot tab**: while OpenMap's dungeon panel shows its Loot tab, dLootTable's table of
+  that dungeon or wing stands in its list's place (`/dlt openmap`). The panel beside the map is off
+  by default now (`/dlt dock`) and follows the wing shown in a dungeon of wings.
+- **Flat look**: with EllesmereUI installed the window takes its accent, panel colour and font and
+  follows its theme (`/dlt flat` switches); the lists have slim scroll bars of their own.
+- **Search** finds any part of a name, in any case (Cyrillic too), ё as е, Latin letters without
+  their accents and words in any order, from two letters; item names the game hasn't loaded yet are
+  asked for in the background and the results fill in.
+- **New raid loot every day**: when players see raid bosses drop items the data lacks, a release
+  with them comes out by itself.
+- **Maps of WoW Forever's own dungeons**: Hall of Thanes, Ruins of Lordaeron, Excavation Site:
+  Wetlands, City of Dalaran, The Drowned City, Krol'dok Stronghold, Blackmaw Hold and The Shaper's
+  Terrace had no map. They now show the maps OpenMap ships (drawn by players, credited under the
+  map, or built from the minimap's pictures), when OpenMap is installed; without it the page says
+  OpenMap has one. Alcaz Prison, Hyjal Summit, Naxxramas and The Barrow Deeps have no map anywhere.
+- **Dungeons for your level in sight**: the dungeon and raid lists, already in order of level,
+  colour each one's levels by yours (green yours, orange a few short, red far short, grey past) and
+  open scrolled to the first one for your level; with nothing chosen yet, that one opens.
+- **Armour kinds in columns**: on a profession's slot page with armour of two or three kinds,
+  each kind goes down its own column (Leatherworking: leather first, mail second; Blacksmithing:
+  mail and plate), the rest under them.
+- **Grouping for every window**: a button beside the quality filter (and `/dlt group`) groups
+  every window's lists as they are, by the level an item needs, by skill (a recipe's skill, gear's
+  weapon skill or kind of armour, a recipe item's profession) or by your class (for your class, it
+  can wear it, not for your class, other). The items' levels and class restrictions ship with the
+  data.
+- **Holidays in tabs**: a holiday's quests and items are tabs of their own, and the holiday on now
+  (the game's calendar) is first, in green, marked "on now".
+- **Every client language**: the addon's own text in German, Spanish (Spain and Latin America),
+  French, Italian, Korean, Brazilian Portuguese, Simplified and Traditional Chinese, besides English
+  and Russian.
+- **Professions and factions in sub-sections**: under each profession and each faction in the
+  window's list, a sub-section for each slot or category of what it makes or sells, with how many:
+  armour by slot in the character window's order, then weapons, bags, materials, consumables,
+  recipes (a faction's, by profession) and the rest. Each sub-section is a page of its own (the
+  recipes under their skill ranks, the faction's items under their standings), in place of one long
+  list with every slot mixed. Enchantments go under the slot they're for. A click on a profession or
+  faction unfolds it at its first sub-section; the search and the recipe icons open the sub-section
+  the recipe or item is in. On a slot's page the gold tag shows the armour's or weapon's kind
+  (Leather, Mail, Daggers) instead of the slot again.
+- **Every profession's recipes in groups**: a sub-section's page groups its recipes under what the
+  item is made for. Armour and weapons go under their biggest stats: stamina only when there's
+  nothing else, and a stat under half the biggest makes no group. What they do when worn or on a
+  hit counts too. Potions, elixirs, oils, armour kits and enchantments go under what they raise
+  (Strength, Intellect, fire spell power, fire resistance, mana regeneration...). A meal goes under
+  its Well Fed buff, not its eating, and bags go by their slots. A recipe made for two things is
+  under both, and the ones made for nothing are under Other. A page that would be one group
+  (reagents, bars, ammunition) goes by skill rank, as before. The recipe's page lists everything the
+  item raises.
+- **Sets**: Blacksmithing, Leatherworking and Tailoring have a Sets sub-section first. Each set
+  (Imperial Plate, Black Dragon Mail, Stormcloth Regalia...) is under its name, its pieces from head
+  to feet. A piece's recipe page says which set it's of.
+- **The skill to learn a recipe** now comes from its recipe item or its trainer. This build's client
+  tables give 1 for nearly every recipe, so the skill ranks put them all under Apprentice.
+- **A recipe's own page**: a click on a recipe opens it: what it makes, the reagents with their
+  prices (the auction house's from Auctionator, else MasterCrafter Forever; vendors' from the data,
+  the cheaper of the two) and their sum, what the item fetches and the profit, and how the recipe is
+  learnt, every source a waypoint away. A crafted reagent opens its own recipe; Back returns to the
+  list at the recipe.
+- **Every recipe item and where it comes from**: the data now finds the recipe item of 1718 recipes
+  (WoW Forever's recipes teach their craft another way, which the data missed), and for 1145 of
+  them where it comes from: vendors, quests (shipped with the data), the creatures and chests that
+  drop it, and for a world drop how many creatures drop it in all. Trainers' recipes and the ones
+  learnt with the skill are told apart.
+
 ## 1.0.0
 
 First release, for **WoW: Forever** (Interface 16001).

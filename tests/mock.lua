@@ -476,6 +476,9 @@ end
 function CreateFrame(kind, name, parent, template)
 	local frame = Mock.Widget(kind, name, parent)
 	frame.__template = template
+	if template == "MinimalTabTemplate" then
+		frame:SetHeight(37)   -- (the game's: its art and its label along the bottom)
+	end
 	return frame
 end
 
@@ -485,6 +488,11 @@ GameTooltip = Mock.Widget("GameTooltip", "GameTooltip", UIParent)
 GameTooltip.__shown = false
 ItemRefTooltip = Mock.Widget("GameTooltip", "ItemRefTooltip", UIParent)
 ItemRefTooltip.__shown = false
+Minimap = Mock.Widget("Frame", "Minimap", UIParent)
+Minimap:SetSize(140, 140)
+function GetMinimapShape()
+	return Mock.minimapShape or "ROUND"
+end
 DEFAULT_CHAT_FRAME = {
 	AddMessage = function(_, text)
 		table.insert(Mock.messages, text)
@@ -531,6 +539,46 @@ function GetTime()
 end
 function debugprofilestop()
 	return os.clock() * 1000
+end
+Mock.now = 1800000000
+function time()
+	return Mock.now
+end
+function strsplit(sep, s)
+	local out = {}
+	for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do
+		out[#out + 1] = part
+	end
+	return unpack(out)
+end
+
+-- the boss frames' units and the loot window: Mock.bossUnits = { guid, ... }, Mock.loot = { { item =,
+-- quality =, sources = { guid, ... } }, ... } (item nil: money)
+Mock.bossUnits = {}
+Mock.loot = {}
+function UnitGUID(unit)
+	local i = tonumber(unit:match("^boss(%d+)$") or "")
+	return i and Mock.bossUnits[i]
+end
+function GetNumLootItems()
+	return #Mock.loot
+end
+function GetLootSlotLink(slot)
+	local s = Mock.loot[slot]
+	return s and s.item and ("|cffa335ee|Hitem:%d::::::::60:::::|h[x]|h|r"):format(s.item)
+end
+function GetLootSlotInfo(slot)
+	local s = Mock.loot[slot]
+	return 134400, "x", 1, nil, s and s.quality or 1
+end
+function GetLootSourceInfo(slot)
+	local s = Mock.loot[slot]
+	local out = {}
+	for _, guid in ipairs(s and s.sources or {}) do
+		out[#out + 1] = guid
+		out[#out + 1] = 1
+	end
+	return unpack(out)
 end
 
 bit = {
@@ -590,18 +638,31 @@ ShowInspectCursor = noop
 function GameTooltip_Hide()
 	GameTooltip:Hide()
 end
-SetPortraitTextureFromCreatureDisplayID = noop
+-- (a texture keeps what it was given: a file, or a creature's portrait as "portrait:<look>")
+function Widget:SetTexture(texture)
+	self.__texture = texture
+end
+function Widget:GetTexture()
+	return self.__texture
+end
+function SetPortraitTextureFromCreatureDisplayID(texture, look)
+	texture.__texture = "portrait:" .. look
+end
 function GetQuestDifficultyColor()
 	return { r = 1, g = 0.8, b = 0 }
 end
 function UnitFactionGroup()
 	return "Alliance", "Alliance"
 end
+-- (a test's own class: Mock.class = { name, file, ID })
 function UnitClass()
+	if Mock.class then
+		return unpack(Mock.class)
+	end
 	return "Warrior", "WARRIOR", 1
 end
 function UnitLevel()
-	return 40
+	return Mock.level or 40
 end
 function UnitRace()
 	return "Human", "Human", 1
@@ -643,9 +704,41 @@ function Mock.RunTimers()
 	end
 end
 
+-- the calendar: today (12 December 2026) and its holidays (Mock.holidays = { "Darkmoon Faire", ... }),
+-- the calendar turned Mock.calendarShift months from today
+C_DateAndTime = Namespace({
+	GetCurrentCalendarTime = function()
+		return { year = 2026, month = 12, monthDay = 12, weekday = 7, hour = 12, minute = 0 }
+	end,
+})
+C_Calendar = Namespace({
+	OpenCalendar = function()
+		Mock.calendarOpened = (Mock.calendarOpened or 0) + 1
+	end,
+	GetMonthInfo = function(offset)
+		local m = 12 + (Mock.calendarShift or 0) + (offset or 0) - 1
+		return { month = m % 12 + 1, year = 2026 + math.floor(m / 12), numDays = 31, firstWeekday = 3 }
+	end,
+	GetNumDayEvents = function(offset, day)
+		if offset ~= -(Mock.calendarShift or 0) or day ~= 12 then
+			return 0
+		end
+		return #(Mock.holidays or {})
+	end,
+	GetDayEvent = function(offset, day, i)
+		local title = offset == -(Mock.calendarShift or 0) and day == 12 and (Mock.holidays or {})[i]
+		return title and { title = title, calendarType = "HOLIDAY" } or nil
+	end,
+})
+
+-- (the addons in the AddOns folder, on or not)
+Mock.installed = { dLootTable = true, OpenMap = true }
 C_AddOns = Namespace({
 	GetAddOnMetadata = function(_, field)
 		return field == "Version" and "1.0.0" or nil
+	end,
+	DoesAddOnExist = function(name)
+		return Mock.installed[name] == true
 	end,
 })
 
@@ -663,8 +756,43 @@ C_Item = Namespace({
 		local name = "Item " .. id
 		return name, "|cffffffff|Hitem:" .. id .. "::::::::60:::::|h[" .. name .. "]|h|r", ItemQuality(id), 30, 25, "Armor", "Cloth", 1, "INVTYPE_CHEST", 134400, 100
 	end,
+	-- (every kind of item the loot groups sort, by the ID: weapons, quest items, rings, recipes, cloth,
+	-- chest armour)
 	GetItemInfoInstant = function(id)
+		id = tonumber(id) or 0
+		-- (a test's own armour: Mock.armour[id] = its subclass, 1 cloth to 4 plate, 6 a shield .. 9 a
+		-- totem; 0 not armour; or { subclass, where it's worn })
+		local armour = Mock.armour and Mock.armour[id]
+		local worn = "INVTYPE_CHEST"
+		if type(armour) == "table" then
+			armour, worn = armour[1], armour[2]
+		end
+		if armour == 0 then
+			return id, "Miscellaneous", "Junk", "", 134400, 15, 0
+		elseif armour then
+			local names = { "Cloth", "Leather", "Mail", "Plate", "Cosmetic", "Shields", "Librams", "Idols", "Totems" }
+			return id, "Armor", names[armour], worn, 134400, 4, armour
+		end
+		local kind = id % 7
+		if kind == 1 then
+			return id, "Weapon", "Daggers", "INVTYPE_WEAPONMAINHAND", 134400, 2, 15
+		elseif kind == 2 then
+			return id, "Quest", "Quest", "", 134400, 12, 0
+		elseif kind == 3 then
+			return id, "Armor", "Miscellaneous", "INVTYPE_FINGER", 134400, 4, 0
+		elseif kind == 4 then
+			return id, "Recipe", "Tailoring", "", 134400, 9, 2
+		elseif kind == 5 then
+			return id, "Trade Goods", "Cloth", "", 134400, 7, 5
+		end
 		return id, "Armor", "Cloth", "INVTYPE_CHEST", 134400, 4, 1
+	end,
+	-- (a subclass's name: only Cloth's, the others' from the items themselves)
+	GetItemSubClassInfo = function(classID, subClassID)
+		if classID == 7 and subClassID == 5 then
+			return "Cloth", false
+		end
+		return nil
 	end,
 	GetItemIconByID = function()
 		return 134400
@@ -672,8 +800,15 @@ C_Item = Namespace({
 	IsItemDataCachedByID = function(id)
 		return Mock.itemsLoaded or id % 3 ~= 0
 	end,
-	RequestLoadItemDataByID = noop,
+	RequestLoadItemDataByID = function(id)
+		Mock.itemRequests = Mock.itemRequests or {}
+		Mock.itemRequests[#Mock.itemRequests + 1] = id
+	end,
 })
+ITEM_MIN_LEVEL = "Requires Level %d"
+INVTYPE_CHEST = "Chest"
+INVTYPE_FINGER = "Finger"
+INVTYPE_WEAPONMAINHAND = "Main Hand"
 
 C_QuestLog = Namespace({
 	IsQuestFlaggedCompleted = function(id)
@@ -774,6 +909,38 @@ function Mock.EllesmereUI()
 			return ""
 		end,
 	}
+end
+
+-- LibStub with LibDataBroker and LibDBIcon (brought by other addons): what they were given.
+function Mock.LibDBIcon()
+	local libs = {}
+	local icon = { buttons = {} }
+	Mock.dbicon = icon
+	libs["LibDataBroker-1.1"] = {
+		NewDataObject = function(_, name, object)
+			icon.object = object
+			return object
+		end,
+	}
+	libs["LibDBIcon-1.0"] = icon
+	function icon:Register(name, object, db)
+		assert(type(name) == "string" and type(object) == "table" and type(db) == "table")
+		self.buttons[name] = { object = object, db = db, shown = not db.hide }
+	end
+	function icon:Show(name)
+		self.buttons[name].shown = true
+	end
+	function icon:Hide(name)
+		self.buttons[name].shown = false
+	end
+	LibStub = setmetatable({}, {
+		__call = function(_, major, silent)
+			if not libs[major] and not silent then
+				error("no " .. major)
+			end
+			return libs[major]
+		end,
+	})
 end
 
 -- OpenMap: its API, the world map and its own dungeon view showing `inst`.

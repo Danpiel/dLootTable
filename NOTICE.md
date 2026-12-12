@@ -6,7 +6,8 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
 ## Data sources
 
 - **EG Link.** Loot windows, drops and drop chances seen in WoW Forever, creatures' places,
-  encounters, vendors and trainers: EG Link output: World of Warcraft: Forever
+  encounters (and where they were fought: the places of the bosses OpenMap has none for), vendors,
+  trainers and creatures' looks (the bosses' portraits): EG Link output: World of Warcraft: Forever
   (https://github.com/JIVESCORP/eg-link-output-wowf). Data from Efficient Games
   (https://efficient.games), licensed under CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Changes: counts summed across client builds,
@@ -68,7 +69,9 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
 
 - **The game client's tables** (DB2, build 1.60.1.71346), read through wago.tools: dungeons,
   encounters, items, professions and recipes, factions, holidays, and the names of all of them in
-  the game's ten languages (`Data/Names`).
+  the game's ten languages (`Data/Names`). Where in the world each dungeon floor's picture lies
+  (`UiMapAssignment`, which WoW Forever's client lacks for dungeons): MoP Classic's tables (build
+  5.5.4.71317), which frame the same pictures.
 
 ## Disclaimer
 

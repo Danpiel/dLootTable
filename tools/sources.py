@@ -5,9 +5,10 @@
 #   Wago(cache)         the game client's tables (DB2) as CSV, for the build in BUILD
 #   ForeverDB(folder)   Polestar's forever-db: quests, their links, NPCs, spawns (GPL-3.0)
 #   EGLink(folder)      Efficient Games' EG Link output: observed loot, encounters, vendors,
-#                       trainers and the server's quest records (CC BY 4.0)
+#                       trainers, the server's quest records and creatures' looks (CC BY 4.0)
 #   PfQuest(folder)     pfQuest's vanilla database: drop chances from VMaNGOS (MIT; the values GPL)
 #   OpenMapData(folder) OpenMap's dungeon map tiles and boss places (MIT)
+#   map_frames(cache)   where each dungeon floor's picture lies in the world (the game's tables)
 import collections
 import csv
 import glob
@@ -18,6 +19,9 @@ import time
 import urllib.request
 
 BUILD = "1.60.1.71346"
+# (WoW Forever's client has the dungeons' floor pictures but not where in the world they lie; MoP
+# Classic's tables still frame the same pictures, the client OpenMap takes its dungeon tiles from)
+FRAMES_BUILD = "5.5.4.71317"
 LOCALES = ["deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"]
 
 
@@ -86,6 +90,53 @@ class EGLink:
             with open(path, encoding="utf-8") as f:
                 yield json.load(f)
 
+    def displays(self):
+        """creature -> its CreatureDisplayInfo ID (the likeliest of its looks), as the game's cache had it"""
+        out = {}
+        for data in self.load("creature_details.enUS"):
+            for npc, c in data.get("creatures", {}).items():
+                looks = [d for d in c.get("displays") or [] if d.get("displayId")]
+                if looks:
+                    out[int(npc)] = max(looks, key=lambda d: d.get("probability") or 0)["displayId"]
+        return out
+
+
+def map_frames(cache):
+    """(instance map, its floor picture's first tile file ID) -> [(minX, minY, maxX, maxY, u0, v0, u1, v1)]:
+    the world yards a floor's picture covers (x north, y west) and where on it (0..1) they go"""
+    w = Wago(cache, build=FRAMES_BUILD)
+    first = {}
+    for t in w.rows("UiMapArtTile"):
+        if t["RowIndex"] == "0" and t["ColIndex"] == "0" and t["LayerIndex"] == "0":
+            first[t["UiMapArtID"]] = int(t["FileDataID"])
+    art = {}
+    for a in w.rows("UiMapXMapArt"):
+        if a["UiMapArtID"] in first:
+            art.setdefault(int(a["UiMapID"]), first[a["UiMapArtID"]])
+    out = collections.defaultdict(list)
+    for r in w.rows("UiMapAssignment"):
+        ui = [float(r[k]) for k in ("UiMin_0", "UiMin_1", "UiMax_0", "UiMax_1")]
+        reg = [float(r["Region_%d" % i]) for i in (0, 1, 3, 4)]
+        um = int(r["UiMapID"])
+        # (a row that frames a whole continent round the dungeon, or reaches past the picture, isn't
+        # its floor's)
+        if um not in art or min(ui) < 0 or max(ui) > 1 or ui[2] <= ui[0] or ui[3] <= ui[1] \
+                or reg[2] <= reg[0] or reg[3] <= reg[1] or reg[2] - reg[0] >= 10000:
+            continue
+        frame = tuple(reg + ui)
+        key = (int(r["MapID"]), art[um])
+        if frame not in out[key]:
+            out[key].append(frame)
+    return out
+
+
+def on_frame(frame, x, y):
+    """world yards -> (x, y) 0..1 across the floor's picture, or None off it"""
+    min_x, min_y, max_x, max_y, u0, v0, u1, v1 = frame
+    if not (min_x <= x <= max_x and min_y <= y <= max_y):
+        return None
+    return u0 + (u1 - u0) * (max_y - y) / (max_y - min_y), v0 + (v1 - v0) * (max_x - x) / (max_x - min_x)
+
 
 # (an entry with nothing in it is "  [17] = {}," on one line: only the multi-line ones match)
 LUA_ENTRY = re.compile(r"^  \[(\d+)\] = \{\n(.*?)^  \},?$", re.S | re.M)
@@ -135,6 +186,10 @@ class PfQuest:
         return self.items.get(item, {}).get("U", {})
 
 
+# (where OpenMap keeps its textures for WoW Forever: its own dungeons' maps are there)
+OPENMAP_TEXTURES = "Interface\\AddOns\\OpenMap\\Media\\Textures\\Forever\\"
+
+
 class OpenMapData:
     """OpenMap's Data/Forever: Blizzard's map tiles per dungeon floor, and where bosses are on them."""
 
@@ -146,6 +201,9 @@ class OpenMapData:
             return f.read()
 
     def dungeon_maps(self):
+        """map -> its floors: Blizzard's maps (tiles: file IDs), else for WoW Forever's own dungeons the
+        ones OpenMap ships, drawn by players or built from the minimap's pictures (tiles: paths to
+        OpenMap's textures, openmap set; credit: who drew it), in the order OpenMap shows them"""
         text = self._text("DungeonMaps.lua")
         out = {}
         for m in re.finditer(r"^\t\[(\d+)\] = \{[^\n]*\n(.*?)^\t\},", text, re.S | re.M):
@@ -156,6 +214,29 @@ class OpenMapData:
                 wing = re.search(r'wing = "((?:[^"\\]|\\.)*)"', f.group(2))
                 floors.append({"tiles": tiles, "name": name and name.group(1), "wing": wing and wing.group(1)})
             out[int(m.group(1))] = floors
+        for file, folder in (("DungeonDrawn.lua", "MapDungeonDrawn"), ("DungeonMinimap.lua", "MapDungeonMinimap")):
+            for mid, floors in self._own_maps(file, folder).items():
+                out.setdefault(mid, floors)
+        return out
+
+    def _own_maps(self, file, folder):
+        path = os.path.join(self.dir, file)
+        if not os.path.exists(path):
+            return {}
+        text = self._text(file)
+        out = {}
+        for m in re.finditer(r"^\t\[(\d+)\] = \{[^\n]*\n(.*?)^\t\},", text, re.S | re.M):
+            floors = []
+            for f in re.finditer(r"^\t\t\{(.*)\},?$", m.group(2), re.M):
+                tiles = re.findall(r'P \.\. "([^"]+)"', f.group(1))
+                if len(tiles) != 12:
+                    continue
+                name = re.search(r'\bname = "((?:[^"\\]|\\.)*)"', f.group(1))
+                credit = re.search(r'\bcredit = "((?:[^"\\]|\\.)*)"', f.group(1))
+                floors.append({"tiles": [OPENMAP_TEXTURES + folder + "\\" + t for t in tiles], "name": name and name.group(1),
+                               "wing": None, "credit": credit and credit.group(1), "openmap": True})
+            if floors:
+                out[int(m.group(1))] = floors
         return out
 
     def boss_places(self):

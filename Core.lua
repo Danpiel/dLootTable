@@ -16,7 +16,9 @@ local DEFAULTS = {
 	tab = "dungeons",       -- the browser's tab
 	selected = {},          -- per tab: the key of what it shows
 	minQuality = 0,         -- items below it are left out of lists
-	dock = true,            -- the loot panel beside OpenMap's dungeon maps
+	dock = false,           -- the loot panel beside OpenMap's dungeon maps
+	inOpenMap = true,       -- the loot table in OpenMap's dungeon panel, its Loot tab
+	minimap = { hide = false, minimapPos = 215 },   -- the button on the minimap's edge (LibDBIcon's keys)
 	tooltip = true,         -- drop sources in item tooltips
 	otherFaction = false,   -- quests of the other faction
 	otherClasses = false,   -- quests of other classes
@@ -119,7 +121,9 @@ function ns.BossName(boss)
 	if name then
 		return name
 	end
-	if not boss.enc and boss.npc then
+	-- (a boss without an encounter, or one whose name the data has only in another language, a
+	-- hotfix's: its creature's name, as the game gives it)
+	if boss.npc and (not boss.enc or boss.lang and boss.lang ~= GetLocale()) then
 		return ns.NPCName(boss.npc[1], boss.name)
 	end
 	return L[boss.name]
@@ -182,7 +186,8 @@ function ns.NPCName(id, fallback)
 	if name then
 		return name
 	end
-	if GetLocale():sub(1, 2) ~= "en" and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+	-- (in English the data's names will do, where it has the creature)
+	if (GetLocale():sub(1, 2) ~= "en" or not ns.NPCs[id]) and C_TooltipInfo and C_TooltipInfo.GetHyperlink then
 		local ok, data = pcall(C_TooltipInfo.GetHyperlink, CreatureLink:format(id))
 		local line = ok and type(data) == "table" and data.lines and data.lines[1]
 		if line and type(line.leftText) == "string" and line.leftText ~= "" then
@@ -230,11 +235,16 @@ local GetItemIconByID = Item.GetItemIconByID or _G.GetItemIconByID
 local RequestLoadItem = Item.RequestLoadItemDataByID
 
 local requested = {}
+-- (the names' warm-up below: false, an item it has still to ask for; true, asked)
+local warming, warmed = {}, false
 
 local function Request(id)
 	if RequestLoadItem and not requested[id] then
 		requested[id] = true
 		pcall(RequestLoadItem, id)
+		if warming[id] == false then
+			warming[id] = true   -- (asked now: the warm-up leaves it)
+		end
 	end
 end
 
@@ -251,6 +261,55 @@ end
 
 function ns.ItemName(id)
 	return (ns.Item(id))
+end
+
+-- Every item the data lists asked of the game in the background, a few dozen a moment, so the
+-- search finds them by their names in the player's language (it knows only the English ones of
+-- items the game hasn't sent); "ItemNames" a moment after a batch of them arrived. Once a session,
+-- on the first search.
+local IsCached = Item.IsItemDataCachedByID
+local namesPending = false
+
+local function NamesArrived()
+	if namesPending then
+		return
+	end
+	namesPending = true
+	C_Timer.After(0.5, function()
+		namesPending = false
+		ns.Fire("ItemNames")
+	end)
+end
+
+function ns.WarmItemNames()
+	if warmed or not RequestLoadItem then
+		return
+	end
+	warmed = true
+	local ids = {}
+	for id in pairs(ns.ItemQuality) do
+		if not (IsCached and IsCached(id)) then
+			ids[#ids + 1] = id
+			warming[id] = false
+		end
+	end
+	table.sort(ids)
+	local at = 0
+	local ticker
+	ticker = C_Timer.NewTicker(0.05, function()
+		for _ = 1, 40 do
+			at = at + 1
+			local id = ids[at]
+			if not id then
+				ticker:Cancel()
+				return
+			end
+			if warming[id] == false then
+				warming[id] = true
+				pcall(RequestLoadItem, id)
+			end
+		end
+	end)
 end
 
 function ns.Quality(id)
@@ -273,24 +332,81 @@ function ns.ItemText(id)
 	return (hex or "|cffffffff") .. name .. "|r"
 end
 
--- "Plate, Chest" / "Recipe" / "Quest": what kind of item it is, from the client's own tables.
+-- The item's class, subclass and slot (INVTYPE_HEAD), from the client's own tables: nil when the
+-- client doesn't know it.
+function ns.ItemClass(id)
+	if not GetItemInfoInstant then
+		return nil
+	end
+	local _, _, _, equipLoc, _, classID, subClassID = GetItemInfoInstant(id)
+	return classID, subClassID, equipLoc
+end
+
+-- The name of its subclass, as the game gives it ("Daggers", "Leather").
+function ns.ItemSubName(id)
+	if not GetItemInfoInstant then
+		return nil
+	end
+	local _, _, subType = GetItemInfoInstant(id)
+	return subType ~= "" and subType or nil
+end
+
+-- The level the item needs, when the game has it and it's above 1.
+function ns.ItemMinLevel(id)
+	local _, _, _, _, level = GetItemInfo(id)
+	return level and level > 1 and level or nil
+end
+
+local HANDS = { INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true, INVTYPE_2HWEAPON = true }
+
+-- "Leather · Head" / "Daggers · Main Hand" / "Recipe · Tailoring" / "Quest": what kind of item it
+-- is, from the client's own tables.
 function ns.ItemKind(id)
 	if not GetItemInfoInstant then
 		return nil
 	end
 	local _, itemType, subType, equipLoc, _, classID = GetItemInfoInstant(id)
 	local slot = equipLoc and equipLoc ~= "" and _G[equipLoc]
-	if slot and subType and subType ~= "" and classID == 2 then
-		return subType
-	elseif slot and subType and subType ~= "" and subType ~= _G.MISCELLANEOUS then
-		return slot .. ", " .. subType
+	local hasSub = subType and subType ~= "" and subType ~= itemType
+	if slot and hasSub and classID == 2 then
+		return HANDS[equipLoc] and (subType .. " · " .. slot) or subType
+	elseif slot and hasSub and subType ~= _G.MISCELLANEOUS then
+		return subType .. " · " .. slot
 	elseif slot then
 		return slot
 	end
-	if subType and subType ~= "" and subType ~= itemType then
+	if hasSub and classID == 9 then
+		return itemType .. " · " .. subType
+	elseif hasSub then
 		return subType
 	end
 	return itemType
+end
+
+-- What the item is, in two parts for the loot grid: its tag, the slot it's worn in ("Head",
+-- "Main Hand") or, when it isn't worn, its category as the professions sort them ("Potion",
+-- "Cloth", a recipe's "Tailoring"); and its kind under its name ("Leather", "Daggers", "Consumable").
+-- nil, nil when the client doesn't know the item.
+function ns.ItemSlot(id)
+	if not GetItemInfoInstant then
+		return nil, nil
+	end
+	local _, itemType, subType, equipLoc, _, classID = GetItemInfoInstant(id)
+	local slot = equipLoc and equipLoc ~= "" and _G[equipLoc]
+	if slot == "" then
+		slot = nil
+	end
+	local hasSub = subType and subType ~= "" and subType ~= itemType
+	if slot then
+		if hasSub and subType ~= _G.MISCELLANEOUS and subType ~= slot then
+			return slot, subType
+		end
+		return slot, itemType
+	end
+	if hasSub then
+		return subType, itemType
+	end
+	return nil, itemType
 end
 
 -- Chance as players see it: "12%", "~12%" for the classic table's figure, nil when not known.
@@ -539,8 +655,26 @@ SlashCmdList.DLOOTTABLE = function(message)
 	local command = strtrim((message or ""):lower())
 	if command == "dock" then
 		SetFlag("dock", L["Loot beside OpenMap's dungeon maps"])
+	elseif command == "openmap" then
+		SetFlag("inOpenMap", L["Loot table in OpenMap's Loot tab"])
+	elseif command == "minimap" then
+		ns.SetMinimapButton(ns.db.minimap.hide)
 	elseif command == "tooltip" then
 		SetFlag("tooltip", L["Drop sources in item tooltips"])
+	elseif command:match("^group") then
+		-- (the windows' grouping: one named, else the next)
+		local mode = command:match("^group%s+(%a+)$")
+		local known = false
+		for _, m in ipairs(ns.Views.GROUPINGS) do
+			known = known or m == mode
+		end
+		if known then
+			ns.db.groupBy = mode
+			ns.Fire("Changed")
+		elseif ns.Browser and ns.Browser.StepGrouping then
+			ns.Browser:StepGrouping(1)
+		end
+		ns.Print(("%s: %s"):format(L["Grouping"], ns.Views.Grouping()))
 	elseif command == "flat" then
 		ns.Skin:SetFlat(not ns.Skin:Flat())
 		ns.Print(("%s: %s"):format(L["Flat look (EllesmereUI's colours when it's installed)"], ns.Skin:Flat() and L["on"] or L["off"]))
@@ -550,9 +684,12 @@ SlashCmdList.DLOOTTABLE = function(message)
 		ns.Print(L["The window is back in the middle of the screen."])
 	elseif command == "help" or command == "?" then
 		ns.Print("/dlt — " .. L["open or close"])
+		ns.Print("/dlt openmap — " .. L["Loot table in OpenMap's Loot tab"])
 		ns.Print("/dlt dock — " .. L["Loot beside OpenMap's dungeon maps"])
+		ns.Print("/dlt minimap — " .. L["Button on the minimap"])
 		ns.Print("/dlt tooltip — " .. L["Drop sources in item tooltips"])
 		ns.Print("/dlt flat — " .. L["Flat look (EllesmereUI's colours when it's installed)"])
+		ns.Print("/dlt group [default | level | skill | class] — " .. L["how every window's lists are grouped"])
 		ns.Print("/dlt reset — " .. L["put the window back in the middle"])
 	elseif command ~= "" then
 		-- anything else: search for it
@@ -578,11 +715,29 @@ events:RegisterEvent("QUEST_TURNED_IN")
 events:RegisterEvent("QUEST_ACCEPTED")
 events:RegisterEvent("QUEST_REMOVED")
 events:RegisterEvent("UPDATE_FACTION")
+events:RegisterEvent("PLAYER_LEVEL_UP")
+-- (the calendar's holidays arrived: the one on now marked in the Holidays tab)
+pcall(events.RegisterEvent, events, "CALENDAR_UPDATE_EVENT_LIST")
 events:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ADDON_LOADED" then
 		if arg1 == addonName then
 			dLootTableDB = type(dLootTableDB) == "table" and dLootTableDB or {}
 			CopyDefaults(dLootTableDB, DEFAULTS)
+			if (dLootTableDB.settingsVersion or 1) < 2 then
+				-- (1.1: the loot table moved into OpenMap's own panel, its Loot tab; the panel beside
+				-- the map, on by default before, is off unless switched on again)
+				dLootTableDB.dock = false
+				dLootTableDB.settingsVersion = 2
+			end
+			if dLootTableDB.settingsVersion < 3 then
+				-- (1.1: the loot in a grid beside the bosses; a window kept narrower than that grid
+				-- needs made as wide as the new one opens)
+				local window = dLootTableDB.window
+				if type(window) == "table" and window.w and window.w < (ns.BROWSER_WIDTH or 1000) then
+					window.w = ns.BROWSER_WIDTH or 1000
+				end
+				dLootTableDB.settingsVersion = 3
+			end
 			ns.db = dLootTableDB
 			ns.Fire("Loaded")
 		end
@@ -591,6 +746,10 @@ events:SetScript("OnEvent", function(_, event, arg1)
 	elseif event == "GET_ITEM_INFO_RECEIVED" then
 		if arg1 and requested[arg1] then
 			ns.SoonRefresh()
+		end
+		if arg1 and warming[arg1] then
+			warming[arg1] = nil
+			NamesArrived()
 		end
 	elseif event == "QUEST_DATA_LOAD_RESULT" then
 		if arg1 and questRequested[arg1] then

@@ -378,9 +378,22 @@ end
 
 -- A tab (MinimalTabTemplate, or a button where the client has none): flat, a plate whose chosen
 -- one is lighter, with the accent underneath and white text.
+-- MinimalTabTemplate is 37 high with its art and its label along the bottom (the label 4 up, 6 when
+-- chosen): flat, the plate is FLAT_TAB_H high round that label, the game's height back with its
+-- look. The tabs stand on their bottom edge (Widgets.Tabs), so the height grows upwards.
+local FLAT_TAB_H = 22
 function Kinds.Tab(tab, d, flat)
 	Art(tab, d)
 	Plate(tab, d)
+	if flat then
+		if not d.height then
+			d.height = tab:GetHeight()
+		end
+		tab:SetHeight(FLAT_TAB_H)
+	elseif d.height then
+		tab:SetHeight(d.height)
+		d.height = nil
+	end
 	if not d.line then
 		d.line = Solid(tab, "ARTWORK", 7)
 		d.line:SetPoint("BOTTOMLEFT", 1, 1)

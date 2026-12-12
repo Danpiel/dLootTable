@@ -4,7 +4,10 @@
 #   forever-db/   forever-db's data release (quests, NPCs, objects, spawns): GPL-3.0
 #   eg-link/      EG Link's output for WoW Forever, only the datasets used: CC BY 4.0
 #   pfquest/      pfQuest's items.lua and refloot.lua (classic loot tables): MIT
-#   openmap/      OpenMap's dungeon maps and boss places for WoW Forever: MIT
+#   openmap/      OpenMap's dungeon maps and boss places for WoW Forever: MIT. From the branch in
+#                 OPENMAP_REF (default feat/boss-markers, which has the boss places; main once
+#                 they're merged): the wings of a dungeon go by them, so a build from another
+#                 branch puts bosses in other wings.
 #
 # The game's own tables (DB2) come from wago.tools; build_data.py downloads those itself into
 # <cache>/db2 the first time. Needs git, curl and python3 (gh for forever-db's release).
@@ -33,7 +36,8 @@ git -C "$cache/eg-link" sparse-checkout set --no-cone \
 	'/DATASETS.md' '/LICENSE*' '/data/index.json' \
 	'/data/*/*/loot.json' '/data/*/*/encounters.json' '/data/*/*/vendors.json' '/data/*/*/trainers.json' \
 	'/data/*/*/npcs.json' '/data/*/*/creatures.json' \
-	'/data/*/*/quests.enUS.json' '/data/*/*/item_hotfixes.enUS.json' '/data/*/*/object_details.enUS.json'
+	'/data/*/*/quests.enUS.json' '/data/*/*/item_hotfixes.enUS.json' '/data/*/*/object_details.enUS.json' \
+	'/data/*/*/creature_details.enUS.json'
 git -C "$cache/eg-link" pull -q --depth 1 || true
 
 echo "pfQuest"
@@ -43,9 +47,10 @@ for f in items.lua refloot.lua; do
 done
 curl -fsSL -o "$cache/pfquest/LICENSE" "https://raw.githubusercontent.com/shagu/pfQuest/master/LICENSE"
 
-echo "OpenMap"
+openmap_ref=${OPENMAP_REF:-feat/boss-markers}
+echo "OpenMap ($openmap_ref)"
 if [[ ! -d $cache/openmap/.git ]]; then
-	git clone -q --depth 1 --filter=blob:none --sparse https://github.com/Danpiel/openmap.git "$cache/openmap"
+	git clone -q --depth 1 --filter=blob:none --sparse --branch "$openmap_ref" https://github.com/Danpiel/openmap.git "$cache/openmap"
 fi
 git -C "$cache/openmap" sparse-checkout set --no-cone '/LICENSE*' '/OpenMap/Data/Forever/*'
 git -C "$cache/openmap" pull -q --depth 1 || true

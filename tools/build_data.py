@@ -7,7 +7,9 @@
 #     encounter is and where creatures were fought, vendors and their prices, the server's quests;
 #   - pfQuest's vanilla database (MIT, values from VMaNGOS): the classic loot tables;
 #   - forever-db (GPL-3.0): quests, the quests each one needs first, who gives them and where;
-#   - OpenMap (MIT): Blizzard's map tiles of each dungeon floor and where its bosses are.
+#   - OpenMap (MIT): Blizzard's map tiles of each dungeon floor and where its bosses are;
+#   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches): the encounters the
+#     server adds by hotfix, the new raids' bosses, which the client build's tables lack.
 #
 # usage: python tools/build_data.py --cache <dir>   (tools/fetch_sources.sh fills <dir> first)
 import argparse
@@ -19,8 +21,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import json  # noqa: E402
 import luaout  # noqa: E402
-from sources import BUILD, LOCALES, EGLink, ForeverDB, OpenMapData, PfQuest, Wago  # noqa: E402
+from read_hotfixes import Names as names_creature  # noqa: E402
+from sources import BUILD, LOCALES, EGLink, ForeverDB, OpenMapData, PfQuest, Wago, map_frames, on_frame  # noqa: E402
 
 REPO = os.path.dirname(HERE)
 DATA = os.path.join(REPO, "Data")
@@ -63,6 +67,7 @@ SKIP_ENCOUNTERS = {"The Molten Core"}
 # group finder difficulties WoW Forever has (Season of Discovery's own are left out with them).
 SOD_MAPS = {2784, 2789, 2791, 2804, 2832, 2856, 2875}
 DIFFICULTIES = {1, 9, 148}
+LEVEL_CAP = 60
 # The open world's raid bosses, listed as one more raid.
 WORLD_BOSSES = ["Azuregos", "Lord Kazzak", "Ysondre", "Lethon", "Emeriss", "Taerar"]
 # Bosses OpenMap hasn't placed on a floor, so whose wing it can't tell: the wing they're fought in.
@@ -101,6 +106,179 @@ SEASONAL_WORDS = [
 SORT_HOLIDAY = {366: 18, 369: 11, 364: 1}   # QuestSort -> HolidayNames (Lunar Festival, Midsummer, Darkmoon Faire)
 
 
+# The slot an enchantment goes on, from its spell's SpellEquippedItems row (the item class it
+# needs, and the subclasses or inventory types as bit masks), as the game's INVTYPE name:
+# INVTYPE_WEAPON for any weapon, INVTYPE_2HWEAPON for two-handed ones only, INVTYPE_RANGED for
+# bows, guns and crossbows, INVTYPE_SHIELD for shields. None when the row names no slot.
+INVTYPES = {1: "HEAD", 2: "NECK", 3: "SHOULDER", 4: "BODY", 5: "CHEST", 6: "WAIST", 7: "LEGS", 8: "FEET",
+            9: "WRIST", 10: "HAND", 11: "FINGER", 12: "TRINKET", 13: "WEAPON", 14: "SHIELD", 15: "RANGED",
+            16: "CLOAK", 17: "2HWEAPON", 18: "BAG", 19: "TABARD", 20: "CHEST", 21: "WEAPONMAINHAND",
+            22: "WEAPONOFFHAND", 23: "HOLDABLE", 24: "AMMO", 25: "THROWN", 26: "RANGEDRIGHT", 27: "QUIVER",
+            28: "RELIC"}
+WEAPONS_1H = (0, 4, 7, 13, 15)          # one-handed axes, maces, swords, fist weapons, daggers
+WEAPONS_RANGED = (2, 3, 16, 18, 19)     # bows, guns, thrown, crossbows, wands
+SHIELDS = 6                             # the armour subclass
+
+
+def enchant_slot(row):
+    if not row:
+        return None
+    cls, subs, invs = int(row["EquippedItemClass"]), int(row["EquippedItemSubclass"]), int(row["EquippedItemInvTypes"])
+    if cls == 2:
+        if subs and not any(subs & (1 << s) for s in WEAPONS_1H):
+            if all(subs & (1 << s) == 0 or s in WEAPONS_RANGED for s in range(32)):
+                return "INVTYPE_RANGED"
+            return "INVTYPE_2HWEAPON"
+        return "INVTYPE_WEAPON"
+    if cls == 4:
+        for inv in sorted(INVTYPES):
+            if invs & (1 << inv):
+                return "INVTYPE_" + INVTYPES[inv]
+        if subs & (1 << SHIELDS):
+            return "INVTYPE_SHIELD"
+    return None
+
+
+# What a profession's item or enchantment raises, for the groups its pages sort them into (the keys
+# are Views/Common.lua's STATS): a piece of gear's own stats (ItemSparse's, by the share of its
+# budget each takes), what an item does when worn, on a hit or used, or the enchantment (a weapon
+# oil's too), and the spells those trigger. Auras by SpellEffect.EffectAura (and its misc value: the
+# stat, the school mask); an enchantment's parts by kind (1 a proc, 2 weapon damage, 3 a spell while
+# worn, 4 a resistance, 5 a stat of ItemStat's kinds).
+SCHOOLS = {2: "holy", 4: "fire", 8: "nature", 16: "frost", 32: "shadow", 64: "arcane"}
+STAT_OF = {0: "str", 1: "agi", 2: "sta", 3: "int", 4: "spi", -1: "stats"}
+ITEM_MODS = {1: "health", 3: "agi", 4: "str", 5: "int", 6: "spi", 7: "sta", 12: "defense", 13: "dodge", 14: "parry",
+             15: "block", 31: "hit", 32: "crit", 38: "ap", 39: "ap", 41: "heal", 42: "sp", 43: "mregen", 45: "sp",
+             46: "hregen", 50: "armor", 51: "res_fire", 52: "res_frost", 53: "res_holy", 54: "res_shadow",
+             55: "res_nature", 56: "res_arcane", 84: "sp_holy", 85: "sp_fire", 86: "sp_nature", 87: "sp_frost",
+             88: "sp_shadow", 89: "sp_arcane", 90: "skill", 91: "skill", 92: "skill", 96: "skill", 98: "skill",
+             112: "skill", 113: "skill", 114: "skill", 117: "skill", 127: "slay", 128: "slay", 131: "slay"}
+RESISTANCES = {0: "armor", 1: "res_holy", 2: "res_fire", 3: "res_nature", 4: "res_frost", 5: "res_shadow", 6: "res_arcane"}
+AURAS = {3: "damage", 8: "hp", 10: "threat", 15: "proc", 16: "stealth", 17: "detect", 18: "stealth", 19: "detect",
+         20: "hregen", 21: "mregen", 24: "mp", 30: "skill", 31: "speed", 34: "health", 35: "mana", 39: "immune",
+         42: "proc", 44: "detect", 45: "detect", 47: "parry", 49: "dodge", 51: "block", 52: "crit", 54: "hit",
+         55: "hit", 57: "crit", 58: "water", 59: "slay", 65: "haste", 77: "immune", 82: "water", 84: "hregen",
+         98: "skill", 99: "ap", 102: "slay", 104: "water", 124: "ap", 130: "speed", 131: "slay", 135: "heal",
+         138: "haste", 140: "haste", 154: "stealth", 161: "hregen", 180: "slay", 192: "haste", 240: "hit",
+         290: "crit", 342: "haste", 418: "mana", 674: "armor"}
+TRIGGER_AURAS = (23, 226, 227)          # periodic triggers: what the spell they cast does
+AURA_EFFECTS = (6, 35, 65, 119, 128, 143, 174)
+
+
+def school_of(mask):
+    """one school's name, or None for all of them (or none known)"""
+    return SCHOOLS.get(mask) if mask & 126 != 126 else None
+
+
+class Stats:
+    def __init__(self, wago, spell_effects):
+        self.eff = spell_effects
+        self.enchants = wago.by_id("SpellItemEnchantment")
+
+    def aura(self, e, depth):
+        a, m = int(e["EffectAura"]), int(e["EffectMiscValue_0"])
+        if a in (29, 137):
+            return [STAT_OF.get(m)]
+        if a == 13:
+            s = school_of(m)
+            return ["weapon" if m == 1 else ("sp_" + s if s else "sp")]
+        if a == 85:
+            return ["mregen" if m == 0 else None]
+        if a == 22:
+            s = school_of(m)
+            return ["armor" if m == 1 else ("res_" + s if s else "res")]
+        if a == 69:
+            s = school_of(m)
+            return ["res_" + s if s else "absorb"]
+        if a in TRIGGER_AURAS and int(e["EffectTriggerSpell"]):
+            return self.spell(int(e["EffectTriggerSpell"]), depth + 1)
+        return [AURAS.get(a)]
+
+    def spell(self, sid, depth=0):
+        out = []
+        if depth > 2:
+            return out
+        for e in sorted(self.eff.get(sid, []), key=lambda x: int(x["EffectIndex"])):
+            k = int(e["Effect"])
+            if k in AURA_EFFECTS:
+                out += self.aura(e, depth)
+            elif k in (10, 136):
+                out.append("hp")
+            elif k in (30, 137):
+                out.append({0: "mp", 1: "rage"}.get(int(e["EffectMiscValue_0"])))
+            elif k == 38:
+                out.append("cure")
+            elif k in (53, 54):
+                out += self.enchant(int(e["EffectMiscValue_0"]), depth + 1)
+            elif k == 2:
+                out.append("damage")
+            elif k == 64 and int(e["EffectTriggerSpell"]):
+                out += self.spell(int(e["EffectTriggerSpell"]), depth + 1)
+        return out
+
+    def enchant(self, eid, depth=0):
+        en = self.enchants.get(eid)
+        out = []
+        for k in range(3):
+            if not en:
+                break
+            kind, arg = int(en["Effect_%d" % k]), int(en["EffectArg_%d" % k])
+            if kind == 1:
+                out.append("proc")
+            elif kind == 2:
+                out.append("weapon")
+            elif kind == 3:
+                out += self.spell(arg, depth + 1)
+            elif kind == 4:
+                out.append(RESISTANCES.get(arg))
+            elif kind == 5:
+                out.append(ITEM_MODS.get(arg))
+        return out
+
+    @staticmethod
+    def tidy(keys):
+        """in order, once each; all stats rather than each of them, healing rather than its spell power,
+        all resistances rather than three or more"""
+        keys = [k for k in keys if k]
+        if len({k for k in keys if k.startswith("res_")}) >= 3:
+            keys = ["res" if k.startswith("res_") else k for k in keys]
+        if "stats" in keys:
+            keys = [k for k in keys if k not in ("str", "agi", "sta", "int", "spi")]
+        if "heal" in keys:
+            keys = [k for k in keys if k != "sp"]
+        out = []
+        for k in keys:
+            if k not in out:
+                out.append(k)
+        return out
+
+    def made(self, row, spells, meal=False):
+        """what an item raises (row: its ItemSparse row; spells: its (trigger, spell)s), and how many
+        of them, first, it's made for: its biggest own stats but stamina (or stamina, alone), all it
+        does worn, on a hit or used; a meal's buff, not its eating"""
+        share = {}
+        for k in range(10):
+            key = ITEM_MODS.get(int(row["StatModifier_bonusStat_%d" % k])) if row else None
+            if key and int(row["StatPercentEditor_%d" % k]) > 0:
+                share[key] = share.get(key, 0) + int(row["StatPercentEditor_%d" % k])
+        if "heal" in share:
+            share.pop("sp", None)
+        own = sorted(share, key=lambda k: (-share[k], k))
+        lead = [k for k in own if k != "sta"] or own
+        main = [k for k in lead if 2 * share[k] >= share[lead[0]]]
+        does = []
+        for trigger, sid in spells:
+            if trigger == "2":
+                does.append("proc")
+            elif trigger in ("0", "1"):
+                does += self.spell(sid)
+        does = self.tidy(does)
+        eating = ("hregen", "mregen") if meal else ()
+        main = self.tidy(main + ([k for k in does if k not in eating] or does))
+        keys = self.tidy(main + own + does)
+        return keys, sum(1 for k in keys if k in main)
+
+
 def norm(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
@@ -114,15 +292,55 @@ def pl_floor(places, mid, name):
     return p[0] if p else None
 
 
+def own_place(p):
+    """a place OpenMap's data has that we can ship (NeedRoll's pins left out: its data's licence isn't known)"""
+    return p is not None and "NeedRoll" not in p[4]
+
+
+def median(values):
+    values = sorted(values)
+    mid = len(values) // 2
+    return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+
+
 class Builder:
     def __init__(self, args):
         cache = args.cache
+        self.cache = cache
         self.wago = Wago(cache)
         self.fdb = ForeverDB(args.forever_db or os.path.join(cache, "forever-db"))
         self.eg = EGLink(args.eg or os.path.join(cache, "eg-link"))
         self.pf = PfQuest(args.pfquest or os.path.join(cache, "pfquest"))
         self.om = OpenMapData(args.openmap) if args.openmap else None
+        # the encounters the server adds by hotfix (tools/read_hotfixes.py): the new raids' bosses
+        path = os.path.join(HERE, "hotfixes.json")
+        self.hot = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
         self.report = []
+
+    def hot_encounters(self, loc=None):
+        """the hotfixed DungeonEncounter rows in a language (None: every language's, the first one's
+        name), as the wago.tools tables give them (strings)"""
+        out = {}
+        for l, rows in sorted(self.hot.get("DungeonEncounter", {}).items()):
+            if loc and l != loc:
+                continue
+            for r in rows:
+                if r["ID"] not in out:
+                    out[r["ID"]] = dict({k: str(v) for k, v in r.items()}, lang=l, hot_lang=l, hot_name=r["Name_lang"])
+        return list(out.values())
+
+    def hot_creatures(self, row):
+        """the creatures (IDs) named as a hotfixed encounter is, in the creature cache of its language"""
+        if not row.get("hot_lang"):
+            return set()
+        cache = self.hot.get("creatures", {}).get(row["hot_lang"], {})
+        return {int(c) for c, name in cache.items() if names_creature(name, row["hot_name"])}
+
+    def encounter_rows(self, loc=None):
+        """DungeonEncounter: the client build's rows, and the hotfixed ones it lacks"""
+        rows = self.wago.rows("DungeonEncounter", loc)
+        have = {r["ID"] for r in rows}
+        return rows + [r for r in self.hot_encounters(loc) if r["ID"] not in have]
 
     def note(self, msg):
         self.report.append(msg)
@@ -154,6 +372,7 @@ class Builder:
                 "holiday": int(s["RequiredHoliday"]) if s else 0,
                 "ilvl": int(s["ItemLevel"]) if s else 0,
                 "level": int(s["RequiredLevel"]) if s else 0,
+                "classes": int(s["AllowableClass"]) if s else -1,
                 "name": s["Display_lang"] if s else h.get("name"),
             }
         fdb_items = {r["id"]: r for r in self.fdb.table("item")}
@@ -309,7 +528,7 @@ class Builder:
     def read_instances(self):
         maps = self.wago.by_id("Map")
         gfa = self.wago.rows("GroupFinderActivity")
-        enc = self.wago.rows("DungeonEncounter")
+        enc = self.encounter_rows()
         self.npcs = {r["id"]: r for r in self.fdb.table("npc")}
         self.objects = {r["id"]: r for r in self.fdb.table("object")}
         self.npc_by_name = collections.defaultdict(list)
@@ -325,13 +544,24 @@ class Builder:
         self.eg_enc = {}
         for data in self.eg.load("encounters"):
             for eid, e in data.get("encounters", {}).items():
-                x = self.eg_enc.setdefault(int(eid), {"bosses": set(), "pos": [], "same": collections.Counter()})
+                x = self.eg_enc.setdefault(int(eid), {"bosses": set(), "pos": [], "same": collections.Counter(),
+                                                      "diffs": set()})
                 x["bosses"].update(e.get("bosses", []))
+                x["name"] = e.get("name") or x.get("name")
+                x["diffs"].update(int(d) for d in (e.get("difficulties") or {}))
                 for p in e.get("positions", []) or []:
                     if p.get("map") is not None:
                         x["pos"].append((p["map"], p.get("x"), p.get("y")))
                 for o, n in e.get("sameRun", {}).items():
                     x["same"][int(o)] += n
+        # a hotfixed encounter's English name: as EG Link heard it, else the hotfix's own (its
+        # language noted: the addon asks the game for the boss's name in the player's)
+        for r in enc:
+            if r.get("lang"):
+                name = self.eg_enc.get(int(r["ID"]), {}).get("name")
+                if name:
+                    r["Name_lang"] = name
+                    del r["lang"]
 
         # the creatures in each instance, and where (world yards): from the combat logs, and where
         # players stood when one died (the game gives no position inside an instance to loot at)
@@ -368,6 +598,21 @@ class Builder:
             e["min"] = min(e["min"], int(r["MinLevel"]) or 99)
             e["max"] = max(e["max"], int(r["MaxLevelSuggestion"]))
             e["sizes"].add(int(r["MaxPlayers"]) or int(maps[mid]["MaxPlayers"]))
+        # the raids the group finder doesn't list (WoW Forever's new ones, whose bosses come by
+        # hotfix): for the level cap, their size the difficulty EG Link saw their bosses on
+        difficulty = self.wago.by_id("Difficulty")
+        listed = {e["map"] for e in inst.values()}
+        for r in self.hot_encounters():
+            mid = int(r["MapID"])
+            if mid in listed or mid not in maps or mid in SOD_MAPS or maps[mid]["InstanceType"] != "2":
+                continue
+            listed.add(mid)
+            sizes = {int(difficulty[d]["MaxPlayers"]) for x in enc if int(x["MapID"]) == mid
+                     for d in self.eg_enc.get(int(x["ID"]), {}).get("diffs", ()) if d in difficulty}
+            inst[(mid, norm(maps[mid]["MapName_lang"]))] = {
+                "map": mid, "name": maps[mid]["MapName_lang"], "gfa": [], "dungeon": False, "raid": True,
+                "min": LEVEL_CAP, "max": LEVEL_CAP, "sizes": {s for s in sizes if s}}
+            self.note("raid from hotfixes: %s (%d), sizes %s" % (maps[mid]["MapName_lang"], mid, sorted(sizes) or "?"))
         wings_of = collections.defaultdict(list)
         for e in inst.values():
             wings_of[e["map"]].append(e)
@@ -379,6 +624,9 @@ class Builder:
             by_map[int(r["MapID"])].append(r)
         floors = self.om.dungeon_maps() if self.om else {}
         places = self.om.boss_places() if self.om else {}
+        self.boss_places = places
+        self.frames = map_frames(self.cache) if self.om else {}
+        self.displays = self.eg.displays()
         self.instances = []
 
         for mid, wings in wings_of.items():
@@ -392,9 +640,14 @@ class Builder:
                 if name in seen or name in SKIP_ENCOUNTERS:
                     continue
                 seen.add(name)
-                bosses.append(self.make_boss(int(r["ID"]), name, mid))
-            pl = places.get(mid, {})
+                b = self.make_boss(int(r["ID"]), name, mid, self.hot_creatures(r))
+                if r.get("lang"):
+                    b["lang"] = r["lang"]
+                bosses.append(b)
+            pl = places.setdefault(mid, {})
             fl = floors.get(mid, [])
+            for b in bosses:
+                self.place_boss(mid, b, fl, pl)
             # wings: by the floor OpenMap puts each boss on, then by the runs they were fought in
             if len(wings) > 1:
                 def wing_for(text):
@@ -433,6 +686,13 @@ class Builder:
             for b in bosses:
                 boss_npcs.update(b["npcs"])
             extra = self.rares_and_trash(mid, boss_npcs, bosses, wings) + self.shared_loot(bosses, wings)
+            for b in bosses + extra:
+                if b.get("rare"):
+                    self.place_boss(mid, b, fl, pl)
+                # its portrait: the journal's (OpenMap's place), else its creature's look in the game's cache
+                p = pl.get(b["name"])
+                b["look"] = (p[3] if own_place(p) else None) \
+                    or next((self.displays[n] for n in b["npcs"] if n in self.displays), None)
             # the floors of each wing: the floors its bosses are on, and those named for it
             common = set.intersection(*[words(x["name"]) for x in wings])
             for w in wings:
@@ -456,8 +716,42 @@ class Builder:
             world["boss_npcs"].update(b["npcs"])
         self.instances.append(world)
 
-    def make_boss(self, enc, name, mid):
-        npcs, objs = set(), set()
+    def place_boss(self, mid, b, fl, pl):
+        """A boss OpenMap's data has no place of ours for: where players fought it (EG Link's combat
+        logs), on the floor whose picture those points fall in (a point two floors' pictures cover,
+        one over the other, says nothing)."""
+        if own_place(pl.get(b["name"])):
+            return
+        # (where its fights began, where it stood when pulled; else where it was seen or died)
+        pts = [(x, y) for m, x, y in b["pos"] if m == mid and x is not None]
+        if not pts:
+            for npc in b["npcs"]:
+                pts += [(x, y) for x, y in self.inst_pos.get((npc, mid), []) if x is not None]
+        on = collections.defaultdict(list)
+        for x, y in pts:
+            hits = {}
+            for i, f in enumerate(fl, 1):
+                for frame in [] if f.get("openmap") else self.frames.get((mid, f["tiles"][0]), []):
+                    p = on_frame(frame, x, y)
+                    if p:
+                        hits[i] = p
+            if len(hits) == 1:
+                (i, p), = hits.items()
+                on[i].append(p)
+        if not on:
+            return
+        floor = max(sorted(on), key=lambda i: len(on[i]))
+        ps = on[floor]
+        x, y = median(p[0] for p in ps), median(p[1] for p in ps)
+        # (a boss that walks about, or is fought on more than one floor, has no one place: left off)
+        spread = median(math.hypot(p[0] - x, p[1] - y) for p in ps)
+        if len(ps) * 3 < 2 * sum(len(v) for v in on.values()) or spread > 0.05:
+            self.note("no place for %s (%d): fought on %d floors, %.3f apart" % (b["name"], mid, len(on), spread))
+            return
+        pl[b["name"]] = (floor, round(x, 4), round(y, 4), None, "EG Link")
+
+    def make_boss(self, enc, name, mid, creatures=()):
+        npcs, objs = set(creatures), set()
         e = self.eg_enc.get(enc)
         if e:
             npcs.update(e["bosses"])
@@ -783,24 +1077,36 @@ class Builder:
                     out += [it, n]
             if out:
                 reag[int(r["SpellID"])] = out
-        # recipe items: the spell an item teaches (its effect's spell learns the craft)
+        # recipe items: the craft an item teaches (this build's recipes name it as their learn
+        # trigger's spell; older ones cast a spell whose effect learns it); of several items for one
+        # craft, one whose source is known, else the first
         item_effect = self.wago.by_id("ItemEffect")
-        teaches = {}
+        spells = collections.defaultdict(list)     # item -> [(trigger, spell)]: 0 used, 1 worn, 2 on a hit
+        teaches = collections.defaultdict(set)
         for r in self.wago.rows("ItemXItemEffect"):
             ie = item_effect.get(int(r["ItemEffectID"]))
             if not ie:
                 continue
             iid = int(r["ItemID"])
+            if ie["TriggerType"] in ("0", "1", "2") and int(ie["SpellID"]):
+                spells[iid].append((ie["TriggerType"], int(ie["SpellID"])))
             if (self.items.get(iid) or {}).get("cls") != 9:
                 continue
+            if ie["TriggerType"] == "6" and int(ie["SpellID"]):
+                teaches[int(ie["SpellID"])].add(iid)
             for e in eff.get(int(ie["SpellID"]), []):
                 if e["Effect"] == "36" and int(e["EffectTriggerSpell"]):
-                    teaches[int(e["EffectTriggerSpell"])] = iid
-        trained = set()
+                    teaches[int(e["EffectTriggerSpell"])].add(iid)
+        teaches = {sid: min(items, key=lambda i: (not self.sources_of(i), i)) for sid, items in teaches.items()}
+        stats = Stats(self.wago, eff)
+        sparse = self.wago.by_id("ItemSparse")
+        self.item_sets = set()
+        equipped = {int(r["SpellID"]): r for r in self.wago.rows("SpellEquippedItems")}
+        trained = {}      # craft -> the skill a trainer asks for it (EG Link: what its trainers' windows said)
         for data in self.eg.load("trainers"):
             for npc, t in data.get("trainers", {}).items():
-                for sid in t.get("services", {}):
-                    trained.add(int(sid))
+                for sid, service in t.get("services", {}).items():
+                    trained[int(sid)] = max(trained.get(int(sid), 0), int(service.get("skillRank") or 0))
         self.profs = []
         self.recipe_items = set()
         for sk in PROFESSIONS:
@@ -824,9 +1130,16 @@ class Builder:
                 if made and made not in self.items:
                     continue
                 seen.add(sid)
-                rec = {"s": sid, "k": int(a["MinSkillLineRank"])}
+                # (the skill to learn it: this build's abilities mostly say 1, so the recipe item's
+                # or its trainer's, the lower)
+                learn = [trained[sid]] if trained.get(sid) else []
+                if sid in teaches and teaches[sid] in sparse:
+                    learn.append(int(sparse[teaches[sid]]["RequiredSkillRank"]))
+                rec = {"s": sid, "k": max([int(a["MinSkillLineRank"]), min(learn)] if learn else [int(a["MinSkillLineRank"])])}
                 if made:
                     rec["i"] = made
+                else:
+                    rec["e"] = enchant_slot(equipped.get(sid))
                 if int(a["TrivialSkillLineRankLow"]):
                     rec["y"] = int(a["TrivialSkillLineRankLow"])
                 if int(a["TrivialSkillLineRankHigh"]):
@@ -834,10 +1147,31 @@ class Builder:
                 if sid in teaches:
                     rec["r"] = teaches[sid]
                     self.recipe_items.add(teaches[sid])
-                elif sid in trained:
+                if sid in trained:
                     rec["t"] = True
+                elif sid not in teaches and a["AcquireMethod"] in ("1", "2"):
+                    rec["a"] = True
                 if sid in reag:
                     rec["re"] = reag[sid]
+                if made:
+                    it, row = self.items[made], sparse.get(made)
+                    keys, main = stats.made(row, sorted(spells.get(made, [])), (it["cls"], it["sub"]) == (0, 5))
+                    if row and int(row["ItemSet"]):
+                        rec["set"] = int(row["ItemSet"])
+                        self.item_sets.add(rec["set"])
+                    if row and it["cls"] in (1, 11) and int(row["ContainerSlots"]):
+                        rec["sl"] = int(row["ContainerSlots"])
+                else:
+                    keys = []
+                    for e in eff.get(sid, []):
+                        if e["Effect"] == "53":
+                            keys += stats.enchant(int(e["EffectMiscValue_0"]))
+                    keys = Stats.tidy(keys)
+                    main = len(keys)
+                if keys:
+                    rec["st"] = keys
+                    if main < len(keys):
+                        rec["sm"] = main
                 rows.append(rec)
             rows.sort(key=lambda r: (r["k"], r.get("y", 0), r["s"]))
             self.profs.append({"id": sk, "icon": int(skill[sk]["SpellIconFileID"]), "name": skill[sk]["DisplayName_lang"], "recipes": rows})
@@ -862,22 +1196,43 @@ class Builder:
                 self.vendor_items[iid].setdefault(npc, {})
 
     def sources_of(self, iid, limit=3):
-        """where an item comes from: [("v", npc) | ("d", npc, chance)]"""
+        """where an item comes from: vendors ("v", npc), quests that reward it ("q", quest), creatures
+        and chests that drop it, likeliest first ("d", npc, chance | "o", object, chance; chance in
+        percent, 0 not known), and when more drop it than are listed, ("w", how many in all)"""
+        if not hasattr(self, "reward_of"):
+            self.reward_of = collections.defaultdict(set)
+            for qid, rows in self.q_rew.items():
+                for r in rows:
+                    if r["kind"] in ("item", "choice"):
+                        self.reward_of[r["id"]].add(qid)
+            # item -> { (kind, creature or object): chance }: EG Link's observed chance first, then
+            # the classic tables' (pfQuest, forever-db)
+            self.dropped_by = collections.defaultdict(dict)
+            for kind, eg in (("d", self.eg_npc), ("o", self.eg_obj)):
+                for oid, acc in eg.items():
+                    if acc["windows"]:
+                        for i, d in acc["items"].items():
+                            self.dropped_by[i][(kind, oid)] = 100.0 * d / acc["windows"]
+            for kind, table in (("d", self.pf_npc), ("d", self.fdb_npc), ("o", self.pf_obj), ("o", self.fdb_obj)):
+                for oid, items in table.items():
+                    for i, c in items.items():
+                        self.dropped_by[i].setdefault((kind, oid), abs(c or 0))
         out = []
         for npc in sorted(self.vendor_items.get(iid, {}))[:limit]:
             out.append(["v", npc])
-        if len(out) < limit:
-            drops = []
-            for npc, acc in self.eg_npc.items():
-                if iid in acc["items"] and acc["windows"]:
-                    drops.append((100.0 * acc["items"][iid] / acc["windows"], npc))
-            for npc, c in self.pf.droppers_of(iid).items():
-                if not any(n == npc for _, n in drops):
-                    drops.append((c, npc))
-            drops.sort(reverse=True)
-            for c, npc in drops[:limit - len(out)]:
-                out.append(["d", npc, round(c, 2 if c < 1 else 1)])
+        for qid in sorted(q for q in self.reward_of.get(iid, ()) if q in self.q)[:2]:
+            out.append(["q", qid])
+        ranked = sorted(self.dropped_by.get(iid, {}).items(), key=lambda t: (-t[1], t[0]))
+        for (kind, oid), c in ranked[:limit]:
+            out.append([kind, oid, round(c, 2 if c < 1 else 1)])
+        if len(ranked) > limit:
+            out.append(["w", len(ranked)])
         return out
+
+    def vendor_price(self, iid):
+        """what a vendor asks for an item, in copper (without a reputation's discount), or None"""
+        prices = [p for c in self.vendor_items.get(iid, {}).values() for p in c.values()]
+        return max(prices) if prices else None
 
     # ------------------------------------------------------------------ factions, PvP, holidays
     def read_factions(self):
@@ -1002,6 +1357,8 @@ class Builder:
                 br = {"name": b["name"]}
                 if b.get("enc"):
                     br["enc"] = b["enc"]
+                if b.get("lang"):
+                    br["lang"] = b["lang"]
                 if b.get("rare"):
                     br["rare"] = True
                 if b.get("trash"):
@@ -1011,6 +1368,8 @@ class Builder:
                 if b["npcs"]:
                     br["npc"] = b["npcs"][:8]
                     npcs_used.update(b["npcs"][:8])
+                if b.get("look"):
+                    br["look"] = b["look"]
                 if b["seen"]:
                     br["seen"] = b["seen"]
                 br["loot"] = [x for pair in b["loot"] for x in pair]
@@ -1019,19 +1378,34 @@ class Builder:
             lines.append("\t},")
         lines.append("}")
         luaout.write(os.path.join(DATA, "Instances.lua"), [
-            "Dungeons and raids, wings apart, as the group finder lists them (GroupFinderActivity):",
+            "Dungeons and raids, wings apart, as the group finder lists them (GroupFinderActivity), and the",
+            "raids it doesn't whose bosses come by hotfix (tools/hotfixes.json):",
             "  { map = instance map ID, name = English name, gfa = { GroupFinderActivity IDs }, min, max = levels,",
             "    sizes = { group sizes }, raid = true for a raid, world = the open world's raid bosses,",
             "    floors = { its floors in Maps.lua }, quests = { quest IDs (Quests.lua) },",
-            "    bosses = { { name, enc = DungeonEncounter ID, npc = { creature IDs }, rare = a rare creature,",
+            "    bosses = { { name, enc = DungeonEncounter ID, lang = the language of name where it isn't English",
+            "    (a hotfix's), npc = { creature IDs }, look = its portrait (a CreatureDisplayInfo ID), rare = a rare creature,",
             "    trash = the trash's own drops, shared = loot most of its bosses drop, seen = loot windows looked at,",
             "    loot = { item, chance, ... } } } }",
             "  chance in percent: > 0 as players saw it drop in WoW Forever (EG Link), < 0 the classic",
             "  table's (pfQuest / VMaNGOS, forever-db), 0 not known.",
             GENERATED], lines)
 
+        # (where the recipe items come from: the quests that reward them are shipped too)
+        recipe_src = {}
+        for iid in sorted(self.recipe_items):
+            s = self.sources_of(iid)
+            if s:
+                recipe_src[iid] = s
+                for x in s:
+                    if x[0] in ("v", "d"):
+                        npcs_used.add(x[1])
+                    elif x[0] == "o":
+                        objs_used.add(x[1])
+        recipe_quests = {x[1] for s in recipe_src.values() for x in s if x[0] == "q"}
+
         # Quests.lua
-        roots = set(self.dungeon_quests) | set(self.event_quests)
+        roots = set(self.dungeon_quests) | set(self.event_quests) | recipe_quests
         ship = self.quest_closure(roots)
         qrows = {}
         for qid in sorted(ship):
@@ -1059,28 +1433,38 @@ class Builder:
             GENERATED], luaout.records("ns.Quests", qrows))
 
         # Professions.lua
-        recipe_src = {}
-        for iid in sorted(self.recipe_items):
-            s = self.sources_of(iid)
-            if s:
-                recipe_src[iid] = s
-                for x in s:
-                    npcs_used.add(x[1])
         lines = ["ns.Professions = {"]
+        reagents = set()
         for p in self.profs:
             lines.append("\t{ id = %d, icon = %d, name = %s, recipes = {" % (p["id"], p["icon"], luaout.string(p["name"])))
             for r in p["recipes"]:
                 lines.append("\t\t" + luaout.value(r) + ",")
+                reagents.update(r.get("re", [])[::2])
             lines.append("\t} },")
         lines.append("}")
         lines.append("")
         lines += luaout.records("ns.RecipeSources", recipe_src)
+        lines.append("")
+        prices = {i: self.vendor_price(i) for i in sorted(reagents)}
+        lines += luaout.records("ns.VendorPrices", {i: c for i, c in prices.items() if c})
+        lines.append("")
+        set_names = self.wago.by_id("ItemSet")
+        lines += luaout.records("ns.ItemSets", {i: set_names[i]["Name_lang"] for i in sorted(self.item_sets) if i in set_names})
         luaout.write(os.path.join(DATA, "Professions.lua"), [
-            "Professions and what they make (SkillLineAbility, SpellEffect, SpellReagents, ItemEffect):",
+            "Professions and what they make (SkillLineAbility, SpellEffect, SpellReagents, ItemEffect, SpellEquippedItems):",
             "  recipes = { { s = spell, i = item made (none: an enchantment), k = skill to learn it,",
+            "    e = the slot an enchantment goes on (INVTYPE_WEAPON: any weapon, INVTYPE_2HWEAPON: two-handed ones),",
             "    y = yellow from, g = grey from, r = the recipe item that teaches it, t = a trainer teaches it,",
-            "    re = { reagent, count, ... } } } in skill order",
-            "RecipeSources[recipe item] = { { \"v\", vendor } | { \"d\", creature, chance } }",
+            "    a = learnt with the skill (no trainer, no recipe), re = { reagent, count, ... },",
+            "    st = what it raises (a piece of gear's own stats, biggest first; what the item does worn, on a hit or",
+            "    used; the enchantment), for the groups of its page: Views/Common.lua's STATS; sm = how many of them,",
+            "    first, it's made for (when not all: its biggest stats but stamina, a meal's buff),",
+            "    set = the item set it's a piece of (ItemSet), sl = a bag's slots } } in skill order",
+            "RecipeSources[recipe item] = { { \"v\", vendor } | { \"q\", quest that rewards it } | { \"d\", creature, chance }",
+            "  | { \"o\", object (a chest), chance } | { \"w\", how many drop it in all, when more than listed } }",
+            "  (chance in percent, 0 not known; EG Link's seen drops, else pfQuest's and forever-db's tables)",
+            "VendorPrices[reagent] = what vendors ask for it, in copper (EG Link's vendors)",
+            "ItemSets[set] = its name in English (ItemSet; Data/Names has the other languages')",
             GENERATED], lines)
 
         # Factions.lua
@@ -1138,6 +1522,7 @@ class Builder:
         for p in self.profs:
             for r in p["recipes"]:
                 listed.update(x for x in (r.get("i"), r.get("r")) if x)
+                listed.update(r.get("re", [])[::2])
         for f in self.factions:
             listed.update(i for _, i in f["items"])
         for items in self.pvp_ranks.values():
@@ -1150,21 +1535,37 @@ class Builder:
             listed.update(rec.get("ch", []))
         qual = {i: self.items[i]["q"] for i in sorted(listed) if i in self.items and self.items[i]["q"] is not None}
         names = {i: self.items[i]["name"] for i in sorted(listed) if i in self.items and self.items[i]["name"]}
-        lines = ["ns.ItemQuality = {"]
-        row = []
-        for i in sorted(qual):
-            row.append("[%d]=%d" % (i, qual[i]))
-            if len(row) == 12:
-                lines.append("\t" + ", ".join(row) + ",")
-                row = []
-        if row:
-            lines.append("\t" + ", ".join(row) + ",")
-        lines.append("}")
-        lines.append("")
+        levels = {i: self.items[i]["level"] for i in sorted(listed) if i in self.items and self.items[i]["level"] > 1}
+        # (the bits of the nine classes WoW Forever has: 1 Warrior .. 1024 Druid, not 32, the Death
+        # Knight's; a mask with all of them, or none, is no restriction)
+        every = 1503
+        classes = {}
+        for i in sorted(listed):
+            mask = self.items[i]["classes"] if i in self.items else -1
+            if mask > 0 and (mask & every) not in (0, every):
+                classes[i] = mask & every
+
+        def numbers(name, values):
+            out = [name + " = {"]
+            row = []
+            for i in sorted(values):
+                row.append("[%d]=%d" % (i, values[i]))
+                if len(row) == 12:
+                    out.append("\t" + ", ".join(row) + ",")
+                    row = []
+            if row:
+                out.append("\t" + ", ".join(row) + ",")
+            out.append("}")
+            out.append("")
+            return out
+        lines = numbers("ns.ItemQuality", qual) + numbers("ns.ItemLevel", levels) + numbers("ns.ItemClasses", classes)
         lines += luaout.records("ns.ItemNames", names)
         luaout.write(os.path.join(DATA, "Items.lua"), [
-            "Every listed item's quality (ItemSparse), for its colour and the filters before the game has it,",
-            "and its English name (for search while the game hasn't sent the item yet).",
+            "Every listed item's quality (ItemSparse), for its colour and the filters before the game has it;",
+            "the level it needs (ItemLevel, when above 1) and the classes it's for (ItemClasses, the game's",
+            "class bits: 1 Warrior, 2 Paladin, 4 Hunter, 8 Rogue, 16 Priest, 64 Shaman, 128 Mage, 256 Warlock,",
+            "1024 Druid; only the items for some of them), for the windows' grouping; and its English name",
+            "(for search while the game hasn't sent the item yet).",
             GENERATED], lines)
 
         # NPCs.lua
@@ -1190,7 +1591,7 @@ class Builder:
         # Maps.lua: the dungeons' map tiles and boss places (OpenMap's, from Blizzard's tables)
         if self.om:
             floors = self.om.dungeon_maps()
-            places = self.om.boss_places()
+            places = self.boss_places
             used = sorted({w["map"] for w in self.instances if w["map"] in floors})
             lines = ["ns.DungeonMaps = {"]
             for m in used:
@@ -1199,6 +1600,10 @@ class Builder:
                     rec = {"tiles": f["tiles"]}
                     if f["name"]:
                         rec["name"] = f["name"]
+                    if f.get("openmap"):
+                        rec["openmap"] = True
+                        if f.get("credit"):
+                            rec["credit"] = f["credit"]
                     lines.append("\t\t" + luaout.value(rec) + ",")
                 lines.append("\t},")
             lines.append("}")
@@ -1214,9 +1619,13 @@ class Builder:
             luaout.write(os.path.join(DATA, "Maps.lua"), [
                 "Dungeon maps: Blizzard's map of each floor, 4 x 3 tiles of 256 (file IDs, row-major; the picture",
                 "  1002 x 668 of its 1024 x 768), and where bosses are on them: { floor, x, y[, look] } (0..1; look:",
-                "  the boss's CreatureDisplayInfo ID, for its portrait).",
+                "  the boss's CreatureDisplayInfo ID, for its portrait). WoW Forever's own dungeons, which the game",
+                "  has no map of: the maps OpenMap ships (openmap: tiles are its textures' paths, there only when",
+                "  it's installed; credit: who drew it), drawn by players or built from the minimap's pictures.",
                 "From OpenMap's data (MIT, github.com/openmap-world/openmap), which reads them from the game's",
-                "  tables and files; places other addons' data gave are left out.",
+                "  tables and files; places other addons' data gave are left out. A boss OpenMap has no place for:",
+                "  where players fought it (EG Link's combat logs, CC BY 4.0), on the floor's picture as MoP",
+                "  Classic's map tables frame it (WoW Forever's have the pictures but not their frames).",
                 GENERATED], lines)
 
         self.write_locales()
@@ -1233,13 +1642,16 @@ class Builder:
             ("event", "HolidayNames", "Name_lang", hol_ids),
             ("skill", "SkillLine", "DisplayName_lang", sk_ids),
             ("faction", "Faction", "Name_lang", fac_ids),
+            ("set", "ItemSet", "Name_lang", self.item_sets),
         ]
         english = {key: {int(r["ID"]): r[col] for r in self.wago.rows(t)} for key, t, col, _ in tables}
+        # (a hotfixed boss's name as the data has it: English, or the hotfix's own language)
+        english["boss"].update({b["enc"]: b["name"] for w in self.instances for b in w["bosses"] if b.get("enc")})
         for loc in LOCALES:
             lines = ["if GetLocale() ~= %s then return end" % luaout.string(loc), "", "ns.Names = {"]
             for key, t, col, want in tables:
                 out = {}
-                for r in self.wago.rows(t, loc):
+                for r in (self.encounter_rows(loc) if t == "DungeonEncounter" else self.wago.rows(t, loc)):
                     i = int(r["ID"])
                     if i in want and r[col] and r[col] != english[key].get(i):
                         out[i] = r[col]
@@ -1250,7 +1662,8 @@ class Builder:
             lines.append("}")
             luaout.write(os.path.join(DATA, "Names", loc + ".lua"), [
                 "The game's own names in %s: bosses (DungeonEncounter), dungeons (GroupFinderActivity)," % loc,
-                "holidays (HolidayNames), professions (SkillLine) and factions; only those that differ from English.",
+                "holidays (HolidayNames), professions (SkillLine), factions and item sets (ItemSet); only those that",
+                "differ from English.",
                 GENERATED], lines)
 
     def run(self):
@@ -1259,8 +1672,8 @@ class Builder:
         self.read_instances()
         self.read_quests()
         self.instance_quests()
-        self.read_professions()
         self.read_vendors()
+        self.read_professions()
         self.read_factions()
         self.read_pvp()
         self.read_events()

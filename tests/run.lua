@@ -13,6 +13,13 @@ dofile("tests/mock.lua")
 Mock.locale = locale
 if not plain then
 	Mock.EllesmereUI()
+	-- (with a minimap button bar's library: the button registered with it)
+	Mock.LibDBIcon()
+end
+-- the saved settings of 1.0 (in one run): the panel beside the map, on then, off after the update
+local old = locale == "ruRU"
+if old then
+	dLootTableDB = { dock = true, tooltip = true, window = { point = "CENTER", x = 0, y = 0, w = 900, h = 600 } }
 end
 -- OpenMap showing the Deadmines in its own dungeon view (WoW Forever's case: { mapID, name, raid, min, max })
 Mock.OpenMap({ 36, "The Deadmines", false, 17, 26 })
@@ -59,7 +66,57 @@ if Mock.skin then
 end
 Mock.FireEvent("PLAYER_LOGIN")
 Mock.RunTimers()
-Check(ns.db and ns.db.dock == true, "saved settings made")
+Check(ns.db and ns.db.dock == false and ns.db.inOpenMap == true and ns.db.settingsVersion == 3, "saved settings made")
+Check(type(ns.db.minimap) == "table" and ns.db.minimap.hide == false, "the minimap button's settings")
+
+-- the addon's text in every client language: each file the Russian one's keys, in its order, each
+-- with the key's placeholders in theirs (Lua's format has no positions); the player's own in use
+;(function()
+	local function Pairs(path)
+		local file = assert(io.open(path, "rb"))
+		local text = file:read("*a")
+		file:close()
+		Check(not text:find("\r", 1, true) and text:sub(1, 3) ~= "\239\187\191", path .. ": LF, no BOM")
+		local list = {}
+		for line in text:gmatch("[^\n]+") do
+			local key, value = line:match('^L%["(.-)"%] = "(.*)"$')
+			if key then
+				list[#list + 1] = { key, value }
+			end
+		end
+		return list
+	end
+	local function Placeholders(text)
+		local out = {}
+		for spec in text:gmatch("%%[-0-9.]*[sdf%%]") do
+			out[#out + 1] = spec
+		end
+		return table.concat(out, " ")
+	end
+	local russian = Pairs("Locales/ruRU.lua")
+	Check(#russian > 250, "the Russian file: every string")
+	for _, code in ipairs({ "deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "zhCN", "zhTW" }) do
+		local list = Pairs("Locales/" .. code .. ".lua")
+		Check(#list == #russian, code .. ": as many strings as the Russian file")
+		for i, pair in ipairs(russian) do
+			local mine = list[i]
+			Check(mine and mine[1] == pair[1], code .. ": " .. pair[1])
+			Check(mine and mine[2] ~= "" and Placeholders(mine[2]) == Placeholders(pair[1]), code .. ": the placeholders of " .. pair[1])
+		end
+	end
+	if locale ~= "enUS" then
+		Check(ns.L["Loot"] ~= "Loot" and ns.L["Grouping: by level"] ~= "Grouping: by level", locale .. ": the addon's text in it")
+	end
+end)()
+if old then
+	-- (1.0's window, 900 wide, made as wide as the loot grid's two columns need)
+	Check(ns.db.window.w == 1000 and ns.db.window.h == 600, "the old window widened for the grid")
+	-- (switched off once by the update, kept as the player sets it after that)
+	ns.db.dock = true
+	ns.db.window.w = 800
+	Mock.FireEvent("ADDON_LOADED", "dLootTable")
+	Check(ns.db.dock == true and ns.db.settingsVersion == 3 and ns.db.window.w == 800, "the update's changes made once")
+end
 
 local fakeRow = Mock.Widget("Button", nil, UIParent)
 local clicked, hovered = 0, 0
@@ -87,6 +144,17 @@ local function Poke(list, buttons)
 		if entry.onClick then
 			for _, button in ipairs(buttons or { "LeftButton", "RightButton" }) do
 				Mock.Call(entry.onClick, entry, button, fakeRow)
+				clicked = clicked + 1
+			end
+		end
+		-- (the small icon at its right end: hovered, right-clicked; its left click opens another tab)
+		local second = entry.second
+		if second then
+			Mock.Call(second.onEnter, entry, fakeRow)
+			hovered = hovered + 1
+			GameTooltip:Hide()
+			if second.onClick then
+				Mock.Call(second.onClick, entry, "RightButton", fakeRow)
 				clicked = clicked + 1
 			end
 		end
@@ -143,8 +211,10 @@ for _, tab in ipairs(TABS) do
 					end
 				end
 				local inst = frame.instance.inst
+				-- (each boss chosen in turn: its loot, a boss at a time)
 				for _, boss in ipairs(inst and inst.bosses or {}) do
 					frame.instance:FocusBoss(boss)
+					Poke(frame.instance.list, { "LeftButton" })
 				end
 				frame.instance:SetTab("quests")
 				for _, list in ipairs(VisibleLists(nav)) do
@@ -165,6 +235,62 @@ for _ = 1, 5 do
 	frame.quality:Click("LeftButton")
 	Mock.RunTimers()
 end
+-- names in the player's language: the items the game hasn't sent asked for once a search starts,
+-- and the search again as they arrive (the quality filter off: the first such item is a plain one)
+Mock.itemsLoaded = false
+local minQuality = ns.db.minQuality
+ns.db.minQuality = 0
+local unloaded
+for id in pairs(ns.Views.AllSources()) do
+	if id % 3 == 0 and ns.ItemQuality[id] and (not unloaded or id < unloaded) then
+		unloaded = id
+	end
+end
+local probe = "item " .. unloaded
+local function Found()
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.item == unloaded then
+			return true
+		end
+	end
+	return false
+end
+Mock.itemRequests = {}
+Browser:Search(probe)
+Mock.RunTimers()
+Check(not Found(), "an item the game hasn't sent: not found by its name in the game's language")
+local firstAsked = false
+for _, id in ipairs(Mock.itemRequests) do
+	firstAsked = firstAsked or id == unloaded
+end
+Check(firstAsked, "the items' names asked for")
+local namesFired = 0
+ns.On("ItemNames", function()
+	namesFired = namesFired + 1
+end)
+Mock.itemsLoaded = true
+Mock.FireEvent("GET_ITEM_INFO_RECEIVED", unloaded, true)
+Mock.RunTimers()
+Check(namesFired == 1, "names arrived: told once")
+
+Check(Found(), "found by its name once the game sent it")
+for _ = 1, 150 do
+	Mock.RunTimers()
+end
+local asked = {}
+for _, id in ipairs(Mock.itemRequests) do
+	asked[id] = (asked[id] or 0) + 1
+end
+local missing = 0
+for id in pairs(ns.ItemQuality) do
+	if id % 3 == 0 and asked[id] ~= 1 then
+		missing = missing + 1
+	end
+end
+Check(missing == 0, "every item the game hadn't sent asked for, once (" .. missing .. " not)")
+Browser:ClearSearch()
+Mock.itemsLoaded = false
+ns.db.minQuality = minQuality
 for _, text in ipairs({ "dead", "Thunderfury", "Мёртвые", "Onyxia", "zzzzzz", "a", "" }) do
 	Browser:Search(text)
 	Mock.RunTimers()
@@ -177,7 +303,11 @@ Browser:ClearSearch()
 -- the look: flat by default with EllesmereUI only, switched both ways (settings and /dlt flat), live
 local Skin = ns.Skin
 Check(Skin:Flat() == not plain, "flat by default with EllesmereUI only")
-frame.settingsButton:Click()
+for _, tab in ipairs(frame.tabs) do
+	if tab.key == "settings" then
+		tab:Click()
+	end
+end
 for _, child in ipairs(frame.settings.__children) do
 	if child.__kind == "CheckButton" then
 		Mock.Run(child, "OnShow")
@@ -195,11 +325,134 @@ for _, flat in ipairs({ true, false, not plain }) do
 	Check(Skin:Flat() == flat, "the look switched to " .. tostring(flat))
 	local r, g, b = Skin:Accent()
 	Check(type(r) == "number" and type(g) == "number" and type(b) == "number", "an accent colour")
+	-- the tabs: flat ones lower than the game's, all on their bottom edge above the lists
+	for _, tabs in ipairs({ frame.tabs, frame.instance.tabs, ns.Dock.frame and ns.Dock.frame.view.tabs }) do
+		for i, tab in ipairs(tabs) do
+			Check(tab:GetHeight() == (flat and 22 or 37), "the tabs' height in this look")
+			Check(tab:GetPoint(1) == (i == 1 and "BOTTOMLEFT" or "LEFT"), "the tabs stand on their bottom edge")
+		end
+	end
 end
 Mock.Call(SlashCmdList.DLOOTTABLE, "flat")
 Mock.Call(SlashCmdList.DLOOTTABLE, "flat")
 Check(Skin:Flat() == not plain, "/dlt flat twice: as it was")
-frame.settingsButton:Click()
+Browser:ShowSettings(false)
+
+;(function()
+	-- the Settings tab: in the lists' place, every setting; EllesmereUI's and OpenMap's only with their addon
+	local tab
+	for _, t in ipairs(frame.tabs) do
+		if t.key == "settings" then
+			tab = t
+		end
+	end
+	local before = Browser.tab
+	Check(tab and frame.settingsButton == nil, "a Settings tab, no Settings button at the bottom")
+	tab:Click()
+	Check(frame.settings:IsShown() and not frame.nav:IsShown() and not frame.content:IsShown(), "the settings in the lists' place")
+	local parts = frame.settings.parts
+	Check(#parts == 4 and parts[1].checks[2]:IsShown() and parts[2].checks[2]:IsShown(), "the general and quest settings always")
+	Check(parts[3].title:IsShown() == not plain and parts[3].checks[1]:IsShown() == not plain, "the flat look only with EllesmereUI")
+	Check(parts[4].title:IsShown() and parts[4].checks[1]:IsShown() and parts[4].checks[2]:IsShown(), "OpenMap's settings with OpenMap")
+	local api = OpenMapAPI
+	OpenMapAPI = nil
+	frame.settings.Layout()
+	Check(not parts[4].title:IsShown() and not parts[4].checks[1]:IsShown() and not parts[4].checks[2]:IsShown(), "and not without it")
+	OpenMapAPI = api
+	frame.settings.Layout()
+	Browser:OnSearch("dagger")
+	Check(not frame.settings:IsShown() and frame.nav:IsShown() and frame.content:IsShown(), "a search: the lists back")
+	Browser:ClearSearch()
+	tab:Click()
+	frame.tabs[2]:Click()
+	Check(not frame.settings:IsShown() and frame.nav:IsShown() and Browser.tab == "raids", "another tab: its list")
+	Browser:SelectTab(before)
+end)()
+
+;(function()
+	-- Scarlet Monastery: every boss on its wing's floor (where players fought it: EG Link), with its
+	-- portrait; the bosses' portraits in the lists and on the map, with their names
+	local wings = 0
+	for _, inst in ipairs(ns.Instances) do
+		if inst.map == 189 then
+			wings = wings + 1
+			for _, boss in ipairs(inst.bosses) do
+				if not boss.trash and not boss.shared then
+					local place = ns.BossPlaces[189][boss.name]
+					Check(place and place[1] == inst.floors[1] and place[2] > 0 and place[2] < 1 and place[3] > 0 and place[3] < 1,
+						boss.name .. ": on its wing's floor")
+					Check(type(boss.look) == "number" and boss.look > 0, boss.name .. ": its portrait")
+				end
+			end
+			Browser:Open("dungeons", ns.InstanceKey(inst))
+			local view = frame.instance
+			view:SetTab("loot")
+			for _, entry in ipairs(view.bosses.entries) do
+				local boss = entry.boss
+				if boss then
+					local own = entry.icon and entry.icon ~= ns.Widgets.SKULL and not entry.portrait
+					if boss.trash or boss.shared then
+						Check(own, "the boss column: " .. boss.name .. ", an icon of its own")
+					else
+						Check(entry.portrait == boss.look and entry.icon == ns.Widgets.SKULL, "the boss column: " .. boss.name .. "'s portrait")
+					end
+				else
+					Check(entry.icon ~= nil, "All loot: an icon")
+				end
+			end
+			Check(view.list.entries[1].portrait == view:Chosen().look, "the chosen boss's portrait over its loot")
+			local drawn = 0
+			for _, row in ipairs(view.bosses.rows or {}) do
+				if row:IsShown() and row.entry and row.entry.portrait then
+					drawn = drawn + 1
+					Check(row.icon:GetTexture() == "portrait:" .. row.entry.portrait, "a row: the portrait in the icon's place")
+				elseif row:IsShown() and row.entry and row.entry.icon then
+					Check(row.icon:GetTexture() == row.entry.icon, "a row: its icon")
+				end
+			end
+			Check(drawn >= 1, "the boss column drawn with portraits")
+			view:SetTab("map")
+			local shown = 0
+			for _, pin in ipairs(view.map.pins) do
+				if pin:IsShown() then
+					shown = shown + 1
+					Check(pin.label:GetText() == ns.BossName(pin.boss), "a pin: the boss's name under it")
+					Check(pin.portrait:GetTexture() == "portrait:" .. pin.boss.look, "a pin: its portrait")
+				end
+			end
+			Check(shown >= 1, inst.name .. ": its bosses on the map")
+			view:SetTab("loot")
+		end
+	end
+	Check(wings == 4, "Scarlet Monastery's four wings")
+	-- a row: the portrait drawn in the icon's place; where the game draws none, the stand-in
+	local Portrait = ns.Widgets.Portrait
+	local texture = frame:CreateTexture()
+	Check(Portrait(texture, 2044) and texture:GetTexture() == "portrait:2044", "a portrait drawn")
+	Check(not Portrait(texture, nil), "no look: none")
+	local draw = SetPortraitTextureFromCreatureDisplayID
+	SetPortraitTextureFromCreatureDisplayID = function() end
+	Check(not Portrait(texture, 2044), "the game drew nothing: none")
+	SetPortraitTextureFromCreatureDisplayID = nil
+	Check(not Portrait(texture, 2044), "a client without the call: none")
+	SetPortraitTextureFromCreatureDisplayID = draw
+	-- the folded lists beside OpenMap's map: each boss's header with its portrait
+	local compact = ns.InstanceView:Create(frame, true)
+	for _, inst in ipairs(ns.Instances) do
+		if inst.name == "Scarlet Monastery - Cathedral" then
+			compact:SetInstance(inst)
+		end
+	end
+	local headers = 0
+	for _, entry in ipairs(compact.list.entries) do
+		if entry.kind == "header" and entry.boss and not entry.boss.trash and not entry.boss.shared then
+			headers = headers + 1
+			Check(entry.portrait == entry.boss.look, "a boss's header: its portrait")
+		end
+	end
+	Check(headers == 2, "the Cathedral's two bosses")
+	compact:Hide()
+end)()
 
 -- scrolling a long list: the wheel, the track, the thumb dragged
 local long = ns.Widgets.List(frame.content)
@@ -238,6 +491,106 @@ Browser:Open("dungeons", ns.InstanceKey(deadmines), deadmines.bosses[#deadmines.
 Mock.RunTimers()
 Check(frame.instance.inst == deadmines, "Browser:Open shows the dungeon")
 
+-- the dungeons for the player's level in sight without scrolling, coloured by how they sit with it
+do
+	local nav = frame.navList
+	local FIT = ns.Views.FIT_COLORS
+	-- (each fitting entry in sight: from the list's scroll to its height below)
+	local function InSight(entry)
+		local top = nav.scroll:GetVerticalScroll()
+		return entry._y >= top - 0.5 and entry._y + entry._h <= top + nav.scroll:GetHeight() + 0.5
+	end
+	local function Fitting()
+		local fit = {}
+		for _, entry in ipairs(nav.entries) do
+			if entry.fit then
+				fit[#fit + 1] = entry
+			end
+		end
+		return fit
+	end
+	local function Entry(map)
+		for _, entry in ipairs(nav.entries) do
+			if entry.inst and entry.inst.map == map then
+				return entry
+			end
+		end
+	end
+	-- (a short window: the list scrolls)
+	nav.scroll:SetHeight(200)
+	Mock.level = 40
+	Browser:SelectTab("raids")
+	Browser:SelectTab("dungeons")
+	Mock.RunTimers()
+	local fit = Fitting()
+	Check(#fit >= 4, "dungeons for level 40: " .. #fit)
+	for _, entry in ipairs(fit) do
+		Check(entry.inst.min <= 40 and entry.inst.max >= 40 and entry.rightColor == FIT.fit, "for level 40: " .. entry.inst.name)
+		Check(InSight(entry), "in sight without scrolling: " .. entry.inst.name)
+	end
+	Check(nav.scroll:GetVerticalScroll() > 0 and nav.scroll:GetVerticalScroll() == fit[1]._y, "the list scrolled to the first of them")
+	local rfc = Entry(389)
+	Check(rfc and rfc.level == "low" and rfc.rightColor == FIT.low and not rfc.fit, "Ragefire Chasm: past it, grey")
+	-- (none but those: any other's levels miss 40)
+	for _, entry in ipairs(nav.entries) do
+		if entry.inst and not entry.fit then
+			Check(entry.inst.world or entry.inst.min > 40 or entry.inst.max < 40, "not for level 40: " .. entry.inst.name)
+		end
+	end
+	-- the list scrolled away; the window opened again: back at them
+	nav.scroll:SetVerticalScroll(0)
+	frame:Hide()
+	frame:Show()
+	Mock.RunTimers()
+	Check(nav.scroll:GetVerticalScroll() == fit[1]._y, "the window opened again: back at them")
+	-- no dungeon chosen yet: the first for the player's level
+	ns.db.selected.dungeons = nil
+	Browser:SelectTab("dungeons")
+	Mock.RunTimers()
+	Check(Browser.key == fit[1].key and frame.instance.inst == fit[1].inst, "none chosen yet: the first for the level opens")
+	-- one opened from elsewhere: in sight, whatever its level
+	Browser:Open("dungeons", rfc.key)
+	Mock.RunTimers()
+	Check(frame.instance.inst.map == 389 and InSight(Entry(389)), "Ragefire Chasm opened from elsewhere: in sight")
+	-- level 10: none fit, the list at the first still ahead (Ragefire Chasm, 13: orange)
+	Mock.level = 10
+	nav.scroll:SetVerticalScroll(100)
+	Browser:SelectTab("dungeons")
+	Mock.RunTimers()
+	Check(#Fitting() == 0 and Entry(389).level == "soon" and Entry(389).rightColor == FIT.soon, "level 10: Ragefire Chasm soon, orange")
+	Check(nav.scroll:GetVerticalScroll() == 0, "and the list at its top")
+	Check(Entry(1583) == nil or Entry(1583).level == "high", "the rest far ahead")
+	-- level 60: the last ones, the list as far down as it goes
+	Mock.level = 60
+	Browser:SelectTab("dungeons")
+	Mock.RunTimers()
+	fit = Fitting()
+	Check(#fit >= 8 and InSight(fit[1]), "level 60: the first of the last ones in sight")
+	Check(nav.scroll:GetVerticalScroll() == math.min(fit[1]._y, nav.scroll:GetVerticalScrollRange()), "scrolled as far as it goes")
+	-- raids: red below 60, green at it; the world's bosses uncoloured
+	Browser:SelectTab("raids")
+	Mock.RunTimers()
+	for _, entry in ipairs(nav.entries) do
+		if entry.inst and not entry.inst.world then
+			Check(entry.fit and entry.rightColor == FIT.fit, "a raid for level 60: " .. entry.inst.name)
+		elseif entry.inst then
+			Check(entry.level == nil and entry.rightColor == nil, "the world's bosses: no level to fit")
+		end
+	end
+	Mock.level = 50
+	Browser:SelectTab("raids")
+	Mock.RunTimers()
+	for _, entry in ipairs(nav.entries) do
+		if entry.inst and not entry.inst.world then
+			Check(entry.level == "high" and entry.rightColor == FIT.high, "a raid at level 50: far ahead, red")
+		end
+	end
+	Mock.level = nil
+	nav.scroll:SetHeight(0)
+	Browser:Open("dungeons", ns.InstanceKey(deadmines), deadmines.bosses[#deadmines.bosses])
+	Mock.RunTimers()
+end
+
 -- slash command
 for _, command in ipairs({ "help", "dock", "dock", "tooltip", "tooltip", "reset", "vancleef", "" , "" }) do
 	Mock.Call(SlashCmdList.DLOOTTABLE, command)
@@ -248,6 +601,57 @@ Mock.Call(_G.dLootTable_OnAddonCompartmentLeave)
 Mock.Call(_G.dLootTable_Toggle)
 Mock.Call(_G.dLootTable_Toggle)
 Mock.RunTimers()
+
+-- the minimap button: its own, or LibDBIcon's when another addon brought it
+local function MinimapShown()
+	if Mock.dbicon then
+		return Mock.dbicon.buttons.dLootTable.shown
+	end
+	return dLootTableMinimapButton:IsShown()
+end
+local launcher
+if Mock.dbicon then
+	Check(Mock.dbicon.buttons.dLootTable ~= nil and _G.dLootTableMinimapButton == nil, "the minimap button through LibDBIcon")
+	launcher = Mock.dbicon.object
+	Check(launcher.type == "launcher" and launcher.icon == ns.ICON, "LibDataBroker's launcher")
+	GameTooltip:ClearLines()
+	Mock.Call(launcher.OnTooltipShow, GameTooltip)
+	Check(GameTooltip:NumLines() >= 3, "the minimap button's tooltip")
+else
+	local button = _G.dLootTableMinimapButton
+	Check(button and button:IsShown() and button:GetPoint(1) == "CENTER", "the minimap button of its own")
+	Mock.Run(button, "OnEnter")
+	Check(GameTooltip:NumLines() >= 3, "the minimap button's tooltip")
+	Mock.Run(button, "OnLeave")
+	-- dragged round the edge: the cursor (500, 400) from the minimap's middle (170, 170)
+	for _, shape in ipairs({ "ROUND", "SQUARE" }) do
+		Mock.minimapShape = shape
+		Mock.Run(button, "OnDragStart")
+		Mock.Run(button, "OnUpdate", 0.1)
+		Mock.Run(button, "OnDragStop")
+		local _, _, _, x, y = button:GetPoint(1)
+		local angle = math.deg(math.atan2(400 - 170, 500 - 170))
+		Check(math.abs(ns.db.minimap.minimapPos - angle) < 0.01, "dragged to the cursor's angle")
+		Check(x > 0 and y > 0 and (shape == "SQUARE" and math.abs(x - 75) < 0.01 or shape == "ROUND" and math.abs(x * x + y * y - 75 * 75) < 0.01), "on the " .. shape:lower() .. " minimap's edge")
+		Check(button:GetScript("OnUpdate") == nil, "the drag ends")
+	end
+	Mock.minimapShape = nil
+	launcher = { OnClick = button:GetScript("OnClick") }
+end
+Browser.frame:Hide()
+Mock.Call(launcher.OnClick, nil, "LeftButton")
+Check(Browser:IsShown(), "the minimap button opens the window")
+Mock.Call(launcher.OnClick, nil, "LeftButton")
+Check(not Browser:IsShown(), "and closes it")
+Mock.Call(launcher.OnClick, nil, "RightButton")
+Check(Browser:IsShown() and frame.settings:IsShown(), "a right-click: the window's settings")
+Mock.Call(launcher.OnClick, nil, "RightButton")
+Check(Browser:IsShown() and not frame.settings:IsShown(), "a right-click again: the settings put away")
+Browser.frame:Hide()
+Mock.Call(SlashCmdList.DLOOTTABLE, "minimap")
+Check(ns.db.minimap.hide == true and not MinimapShown(), "/dlt minimap hides it")
+Mock.Call(SlashCmdList.DLOOTTABLE, "minimap")
+Check(ns.db.minimap.hide == false and MinimapShown(), "and shows it again")
 
 ------------------------------------------------------------------------
 -- Item tooltips
@@ -313,6 +717,56 @@ Mock.Call(function()
 	title, lines = om.section({ instances = { { name = "The Deadmines", minLevel = 17, maxLevel = 26, raid = false, bosses = {} } } })
 end)
 Check(title == "dLootTable" and type(lines) == "table" and #lines > 1 and #lines <= 40, "the section's lines")
+Check(lines[#lines]:find(ns.L["The whole table: the Loot tab"], 1, true), "the section points to the Loot tab")
+
+-- in OpenMap's own panel: its Loot tab's list is ours (its tab chosen from its settings, as it does)
+local Embed = ns.Embed
+Check(not (Embed.frame and Embed.frame:IsShown()), "nothing in OpenMap's panel before it has one")
+local side = Mock.Widget("Frame", nil, OpenMapDungeonView)
+OpenMapDungeonView.side = side
+local box = Mock.Widget("Frame", nil, side)
+side.scroll = Mock.Widget("ScrollFrame", nil, box)
+side.tabs = {}
+OpenMapDB = { worldmap = { dungeonTab = "loot", dungeonBosses = true, dungeonQuests = true } }
+for i, key in ipairs({ "bosses", "quests", "loot" }) do
+	local tab = Mock.Widget("Button", nil, side)
+	tab.key = key
+	tab:SetScript("OnClick", function()
+		OpenMapDB.worldmap.dungeonTab = key
+	end)
+	side.tabs[i] = tab
+end
+ns.Dock.hooked = nil
+Mock.RunTimers()
+local function Embedded(want, message)
+	local shown = Embed.frame and Embed.frame:IsShown() or false
+	Check(shown == want and side.scroll:IsShown() == not want, message)
+end
+Embedded(true, "the loot table in OpenMap's Loot tab, its own list hidden")
+Check(Embed.frame.view.inst == deadmines and Embed.frame.view.bare, "the Deadmines' loot in it")
+Check(Embed.frame:GetParent() == box and Embed.frame:GetFrameLevel() == box:GetFrameLevel() + 20, "over the panel's list, under its rim")
+for _, list in ipairs(VisibleLists()) do
+	Poke(list, { "LeftButton" })
+end
+side.tabs[1]:Click()
+Embedded(false, "another tab: OpenMap's own list back at once")
+side.tabs[3]:Click()
+Embedded(true, "the Loot tab again")
+OpenMapDB.worldmap.dungeonTab = "floors"
+Mock.RunTimers()
+Embedded(false, "a tab this dungeon hasn't (one floor): OpenMap shows its first, not Loot")
+OpenMapDB.worldmap.dungeonTab = "loot"
+Mock.RunTimers()
+Mock.Call(SlashCmdList.DLOOTTABLE, "openmap")
+Embedded(false, "/dlt openmap: switched off")
+Mock.Call(SlashCmdList.DLOOTTABLE, "openmap")
+Embedded(true, "and on again")
+side:Hide()
+Mock.RunTimers()
+Embedded(false, "the panel put away")
+side:Show()
+Mock.RunTimers()
+Embedded(true, "and shown again")
 
 -- another dungeon, then none
 OpenMapDungeonView.inst = { 0, "Blackrock Depths", false, 52, 60 }
@@ -363,6 +817,99 @@ local brsFloors = Floors({ wing = "Lower Blackrock Spire" }, { wing = "Lower Bla
 	{ wing = "Lower Blackrock Spire" }, { wing = "Lower Blackrock Spire" }, { wing = "Lower Blackrock Spire" }, { wing = "Upper Blackrock Spire" })
 Wing(brs, brsFloors, "blizzard", 7, "Upper Blackrock Spire")
 Wing(brs, brsFloors, "minimap", 2, "Lower Blackrock Spire")
+
+;(function()
+	-- OpenMap's boss pins: its tooltip in the player's language, a click opens that boss's loot in our
+	-- list, a skull becomes the boss's portrait; a boss it pins nowhere (Scarlet Monastery's) a pin of ours
+	local graveyard
+	for _, inst in ipairs(ns.Instances) do
+		if inst.name == "Scarlet Monastery - Graveyard" then
+			graveyard = inst
+		end
+	end
+	local vishas, thalnos = graveyard.bosses[1], graveyard.bosses[2]
+	view.page = Mock.Widget("Frame", nil, view)
+	view.page:SetSize(1002, 668)
+	local theirs = Mock.Widget("Button", nil, view.page)
+	theirs.name, theirs.index, theirs.displayID = "Interrogator Vishas", 1, false
+	theirs.icon = theirs:CreateTexture()
+	theirs.icon:SetTexture("skull")
+	local before = 0
+	theirs:SetScript("OnClick", function()
+		before = before + 1
+	end)
+	view.bossPins = { theirs }
+	Wing(sm, smFloors, "blizzard", 1, "Scarlet Monastery - Graveyard")
+	Check(theirs.icon:GetTexture() == "portrait:" .. vishas.look, "OpenMap's skull: the boss's portrait")
+	theirs.icon:SetTexture("skull")
+	Mock.RunTimers()
+	Check(theirs.icon:GetTexture() == "portrait:" .. vishas.look, "and again when OpenMap draws its skull again")
+	local ours = {}
+	for _, pin in ipairs(ns.Pins.ours) do
+		if pin:IsShown() then
+			ours[pin.boss] = pin
+		end
+	end
+	Check(ours[thalnos] and not ours[vishas], "a pin of ours for each boss OpenMap pins none of")
+	local place = ns.BossPlaces[189]["Bloodmage Thalnos"]
+	local point, relative, relPoint, x, y = ours[thalnos]:GetPoint(1)
+	Check(point == "CENTER" and relative == view.page and relPoint == "TOPLEFT"
+		and math.abs(x - place[2] * 1002) < 0.01 and math.abs(y + place[3] * 668) < 0.01, "where Data/Maps.lua has it on the picture")
+	Check(ours[thalnos].icon:GetTexture() == "portrait:" .. thalnos.look, "with its portrait")
+	view.page:SetSize(501, 334)
+	Mock.Run(view.page, "OnSizeChanged")
+	point, relative, relPoint, x = ours[thalnos]:GetPoint(1)
+	Check(math.abs(x - place[2] * 501) < 0.01, "and there again at another zoom")
+	Mock.Run(theirs, "OnEnter")
+	Check(GameTooltip.__lines[1] == "1. " .. ns.BossName(vishas), "OpenMap's pin: the boss in the player's language")
+	Mock.Run(ours[thalnos], "OnEnter")
+	Check(GameTooltip.__lines[1]:find(ns.BossName(thalnos), 1, true), "ours too")
+	GameTooltip:Hide()
+	-- the clicks: that boss's loot in the panel beside the map
+	local dock = ns.Dock.frame.view
+	local focus, focused = dock.FocusBoss, nil
+	dock.FocusBoss = function(v, boss)
+		focused = boss
+		return focus(v, boss)
+	end
+	theirs:Click()
+	Check(focused == vishas and before == 1, "a click on OpenMap's pin: its loot in our panel, OpenMap's own click as well")
+	ours[thalnos]:Click()
+	Check(focused == thalnos and ns.db.collapsed["189:Bloodmage Thalnos"] == false, "a click on ours: its loot, unfolded")
+	dock.FocusBoss = focus
+	-- no panel beside the map: OpenMap's Loot tab brought up, our list in it at the boss
+	ns.db.dock = false
+	OpenMapDB.worldmap.dungeonTab = "bosses"
+	Mock.RunTimers()
+	Embedded(false, "OpenMap's Bosses tab")
+	ours[thalnos]:Click()
+	Embedded(true, "a pin's click: its Loot tab, our list in it")
+	ns.db.dock = true
+	-- OpenMap's bosses switched off, or a map not the game's: no pins of ours
+	OpenMapDB.worldmap.dungeonBosses = false
+	Mock.RunTimers()
+	Check(not ours[thalnos]:IsShown(), "OpenMap's bosses off: none of ours either")
+	OpenMapDB.worldmap.dungeonBosses = true
+	Wing(sm, smFloors, "minimap", 1, "Scarlet Monastery - Graveyard")
+	Check(not ours[thalnos]:IsShown(), "on a map of OpenMap's own floors: none")
+	Wing(sm, smFloors, "blizzard", 4, "Scarlet Monastery - Cathedral")
+	local cathedral = 0
+	for _, pin in ipairs(ns.Pins.ours) do
+		if pin:IsShown() then
+			cathedral = cathedral + 1
+			Check(pin.inst.name == "Scarlet Monastery - Cathedral", "the Cathedral's floor: its bosses")
+		end
+	end
+	Check(cathedral == 2, "both of them")
+	view.bossPins, view.page = nil, nil
+	Mock.RunTimers()
+	-- (OpenMap's pin names: English, or the game's in the player's language, any case)
+	local Named = ns.Pins.BossNamed
+	Check(Named("INTERROGATOR VISHAS", graveyard) == vishas and Named(ns.BossName(thalnos), graveyard) == thalnos,
+		"OpenMap's names found in either language")
+	Check(Named("Trash", graveyard) == nil and Named("Herod", graveyard) == nil and Named(nil, graveyard) == nil,
+		"and only the wing's bosses")
+end)()
 -- closed for one wing: closed for the dungeon's other wings too, until its map goes
 Wing(sm, smFloors, "blizzard", 1, "Scarlet Monastery - Graveyard")
 for _, child in ipairs(ns.Dock.frame.__children) do
@@ -385,6 +932,7 @@ OpenMapDungeonView:Show()
 Mock.RunTimers()
 WorldMapFrame:Hide()
 Check(not ns.Dock.frame:IsShown(), "the panel goes with the map")
+Embedded(false, "and OpenMap's own list back")
 
 -- the game's own dungeon maps (OpenMap's callback)
 Mock.Call(om.callbacks.OpenMap_DungeonMapShown, { mapID = 1, instances = { { name = "Scholomance", minLevel = 58, maxLevel = 60 } } })
@@ -394,6 +942,1561 @@ if Mock.looksChanged then
 	Mock.Call(Mock.looksChanged)
 end
 Mock.RunTimers()
+
+-- the new raids (their bosses from hotfixes) and the player's own loot windows (Drops.lua)
+local raids = {}
+for _, inst in ipairs(ns.Instances) do
+	raids[inst.map] = inst
+end
+local barrow, hyjal = raids[3052], raids[2981]
+Check(barrow and barrow.raid and #barrow.bosses >= 5 and hyjal and hyjal.raid and #hyjal.bosses >= 13, "the new raids from hotfixes")
+local bossOf = {}
+for _, inst in ipairs({ barrow, hyjal }) do
+	for _, boss in ipairs(inst.bosses) do
+		if boss.enc then
+			bossOf[boss.enc] = boss
+		end
+	end
+end
+local chill, ameth, bandalar, battalion = bossOf[3491], bossOf[3484], bossOf[3337], bossOf[3339]
+Check(ns.BossName(chill) == (locale == "ruRU" and "Хладовой" or "Chillhowl"), "a hotfixed boss EG Link named: " .. ns.BossName(chill))
+Check(ns.BossName(bandalar) == (locale == "ruRU" and "Бандалар Страж Пика" or "Creature 249790"),
+	"a boss named only in Russian: the game's name for its creature elsewhere: " .. ns.BossName(bandalar))
+Check(ns.BossName(ameth) == "Аметракс", "without a creature: the hotfix's name")
+Check(#ameth.loot == 0 and not ameth.npc, "no loot seen from it yet")
+
+local corpse = "Creature-0-1-3052-4-999001-0000A"
+Mock.FireEvent("ENCOUNTER_START", 3484, "Аметракс", 243, 10)
+Mock.bossUnits = { corpse }
+Mock.FireEvent("INSTANCE_ENCOUNTER_ENGAGE_UNIT")
+Mock.FireEvent("ENCOUNTER_END", 3484, "Аметракс", 243, 10, 1)
+Mock.bossUnits = {}
+Check(ns.db.bossNpc[999001] == 3484, "the boss frame's creature learnt for its encounter")
+Mock.loot = {
+	{ item = 280001, quality = 4, sources = { corpse } },
+	{ item = 280002, quality = 3, sources = { corpse } },
+	{ sources = { corpse } },   -- (money)
+	{ item = 2589, quality = 1, sources = { "Creature-0-1-3052-4-12345-0000B" } },   -- (trash, AoE loot)
+}
+Mock.FireEvent("LOOT_OPENED")
+Mock.FireEvent("LOOT_OPENED")   -- (the same corpse again)
+Mock.RunTimers()
+local rec = ns.db.drops[3484]
+Check(rec and rec.w == 1 and rec.i[280001] == 1 and rec.i[280002] == 1, "a corpse counts once")
+Check(not ns.db.drops.n12345, "trash isn't a boss")
+Check(#ameth.loot == 4 and ameth.loot[2] == 100 and ameth.own and ameth.own[280001] and ameth.ownSeen == 1, "the boss's loot: what the player saw")
+local sources = ns.Views.Sources(280001)
+Check(sources and sources[1].boss == ameth, "the item's source: that boss")
+
+Mock.loot = { { item = 280001, quality = 4, sources = { "Creature-0-1-3052-4-999001-0000F" } } }
+Mock.FireEvent("LOOT_OPENED")
+Mock.RunTimers()
+Check(rec.w == 2 and ameth.loot[1] == 280001 and ameth.loot[2] == 100 and ameth.loot[4] == 50, "chances over the player's windows")
+
+-- a chest a moment after a boss with no creature counts for it; a herb or a late chest doesn't
+Mock.FireEvent("ENCOUNTER_END", 3339, "x", 0, 20, 1)
+Mock.loot = { { item = 280010, quality = 4, sources = { "GameObject-0-1-2981-4-500000-0000C" } } }
+Mock.FireEvent("LOOT_OPENED")
+Mock.loot = { { item = 2447, quality = 1, sources = { "GameObject-0-1-2981-4-1617-0000D" } } }
+Mock.FireEvent("LOOT_OPENED")
+Mock.now = Mock.now + 600
+Mock.loot = { { item = 280011, quality = 4, sources = { "GameObject-0-1-2981-4-500001-0000E" } } }
+Mock.FireEvent("LOOT_OPENED")
+Mock.RunTimers()
+rec = ns.db.drops[3339]
+Check(rec and rec.w == 1 and rec.i[280010] == 1 and not rec.i[2447] and not rec.i[280011], "a boss's chest, not a herb or a later one")
+Check(battalion.own and battalion.own[280010], "the chest's loot on the boss")
+
+-- the views show it: the raid's loot, its own rows and its bosses hovered (each boss chosen in turn)
+local own = 0
+local view = frame.instance
+view:SetInstance(barrow)
+view:SetTab("loot")
+for _, boss in ipairs(barrow.bosses) do
+	view:FocusBoss(boss)
+	Check(view:Chosen() == boss and view.tab == "loot", "a boss chosen shows its loot")
+	for _, entry in ipairs(view:LootEntries()) do
+		if entry.own or entry.boss == ameth then
+			Mock.Call(entry.onEnter, entry, fakeRow)
+			own = own + (entry.own and 1 or 0)
+			GameTooltip:Hide()
+		end
+	end
+end
+Check(own == 2, "the player's own loot in the raid's table, marked as theirs")
+Mock.loot = {}
+
+-- WoW Forever's own dungeons: the maps OpenMap ships, when it's installed, with who drew them
+do
+	local mapped, without = 0, {}
+	for _, inst in ipairs(ns.Instances) do
+		local all = ns.DungeonMaps[inst.map]
+		local has = false
+		for _, index in ipairs(inst.floors or {}) do
+			local floor = all and all[index]
+			Check(floor and #floor.tiles == 12, "a floor of " .. inst.name .. " with its 12 tiles")
+			has = has or floor ~= nil
+			if floor and floor.openmap then
+				for _, tile in ipairs(floor.tiles) do
+					Check(type(tile) == "string" and tile:find("^Interface\\AddOns\\OpenMap\\Media\\Textures\\Forever\\") ~= nil,
+						"OpenMap's tiles are its textures' paths")
+				end
+			elseif floor then
+				for _, tile in ipairs(floor.tiles) do
+					Check(type(tile) == "number", "the game's tiles are file IDs")
+				end
+			end
+		end
+		if has then
+			mapped = mapped + 1
+		else
+			without[#without + 1] = inst.map
+		end
+	end
+	-- (no map anywhere: Alcaz Prison, Hyjal Summit, Naxxramas, the Barrow Deeps; World Bosses has none to have)
+	Check(mapped >= 40 and #without <= 5, ("a map for nearly every dungeon: %d, %d without"):format(mapped, #without))
+	local dalaran
+	for _, inst in ipairs(ns.Instances) do
+		if inst.map == 2959 then
+			dalaran = inst
+		end
+	end
+	Check(dalaran ~= nil, "the City of Dalaran")
+	local map = frame.instance.map
+	map:SetInstance(dalaran)
+	Check(#map.floors == 2 and map.page:IsShown() and not map.empty:IsShown(), "Dalaran's map: OpenMap's two floors")
+	Check((map.credit:GetText() or ""):find("Santiago Reyes", 1, true) ~= nil, "who drew it under the map")
+	map:ShowFloor(2)
+	Check(map.index == 2 and (map.credit:GetText() or "") ~= "", "the other floor: drawn by him too")
+	Mock.installed.OpenMap = false
+	map:SetInstance(dalaran)
+	Check(#map.floors == 0 and map.empty:IsShown() and not map.page:IsShown(), "no OpenMap: no map")
+	Check(map.empty:GetText() == ns.L["The game has no map of this dungeon. OpenMap has one: install it to see it here."],
+		"and the page says OpenMap has one")
+	Check((map.credit:GetText() or "") == "", "and credits nobody")
+	map:SetInstance(deadmines)
+	Check(#map.floors > 0 and (map.credit:GetText() or "") == "", "the game's own map: there without OpenMap, nobody credited")
+	Mock.installed.OpenMap = true
+	map:SetInstance(dalaran)
+	Check(#map.floors == 2, "OpenMap back: its map back")
+end
+
+------------------------------------------------------------------------
+-- The loot as AtlasLoot and NeedRoll show it
+------------------------------------------------------------------------
+
+local Views, Widgets = ns.Views, ns.Widgets
+
+-- the boss column: "All loot" first, then the bosses, the chosen one marked; a click chooses
+local deadKey = ns.InstanceKey(deadmines)
+Browser:Open("dungeons", deadKey)
+Mock.RunTimers()
+view:SetTab("loot")
+Check(view.bosses and view.bosses.scroll:IsShown(), "the bosses beside the loot")
+local bossRows = view.bosses.entries
+Check(bossRows[1].text == ns.L["All loot"] and bossRows[1].onClick, "\"All loot\" heads the boss column")
+Check(#bossRows == #deadmines.bosses + 1, "a row for every boss")
+local chosenBoss = deadmines.bosses[2]
+Mock.Call(bossRows[3].onClick, bossRows[3], "LeftButton", fakeRow)
+Check(view:Chosen() == chosenBoss and view.bosses.entries[3].selected and not view.bosses.entries[1].selected, "a boss clicked: chosen, marked")
+Check(view.list.entries[1].boss == chosenBoss, "its name heads its loot")
+-- its loot: in the groups, each under its header, as cells
+local groupNames = {}
+for _, def in ipairs(Views.GROUPS) do
+	groupNames[def[2]] = def[1]
+end
+local function Groups(entries)
+	local found, cells, current = {}, 0, nil
+	for _, entry in ipairs(entries) do
+		if entry.kind == "header" then
+			current = groupNames[entry.text]
+			Check(current ~= nil, "a group header: " .. tostring(entry.text))
+			found[#found + 1] = current
+		elseif entry.item then
+			Check(entry.cell and entry.sub2 ~= nil, "an item as a three-line cell")
+			Check(Views.ItemGroup(entry.item) == current, "an item under its own group")
+			cells = cells + 1
+		end
+	end
+	return found, cells
+end
+local _, cells = Groups(view.list.entries)
+Check(cells > 0, "the boss's loot in cells")
+-- every boss's loot at once: each item once, the boss in its third line; more groups than one boss's
+Mock.Call(bossRows[1].onClick, bossRows[1], "LeftButton", fakeRow)
+Check(view:Chosen() ~= chosenBoss and view.bosses.entries[1].selected, "\"All loot\" chosen")
+local allGroups, allCells = Groups(view.list.entries)
+Check(#allGroups >= 3 and allCells >= cells, "all the loot, in its groups")
+local order = {}
+for i, def in ipairs(Views.GROUPS) do
+	order[def[1]] = i
+end
+for i = 2, #allGroups do
+	Check(order[allGroups[i]] > order[allGroups[i - 1]], "the groups in their order")
+end
+local seenItems = {}
+for _, entry in ipairs(view.list.entries) do
+	if entry.item then
+		Check(not seenItems[entry.item], "each item once in all the loot")
+		seenItems[entry.item] = true
+	end
+end
+Poke(view.list, { "LeftButton" })
+Poke(view.bosses, { "RightButton", "LeftButton" })
+-- the grid: the cells side by side, as many columns as the width holds
+local grid = Widgets.List(frame.content)
+grid.scroll:SetWidth(620)
+local gridRows = { { kind = "header", text = "Group" } }
+for i = 1, 5 do
+	gridRows[#gridRows + 1] = Views.ItemEntry(18800 + i)
+end
+gridRows[#gridRows + 1] = { kind = "header", text = "Next" }
+gridRows[#gridRows + 1] = Views.ItemEntry(18810)
+grid:SetEntries(gridRows)
+Check(grid.columns == 2, "two columns in 620 pixels")
+Check(gridRows[2]._x == 0 and gridRows[3]._x > 0 and gridRows[2]._y == gridRows[3]._y, "two cells side by side")
+Check(gridRows[4]._x == 0 and gridRows[4]._y == gridRows[2]._y + gridRows[2]._h, "the third under the first")
+Check(gridRows[7]._y == gridRows[6]._y + gridRows[6]._h and gridRows[8]._x == 0, "a header ends a line of cells")
+grid.scroll:SetWidth(300)
+Check(grid.columns == 1 and gridRows[3]._x == 0, "one column when narrow")
+grid.scroll:SetWidth(900)
+Check(grid.columns == 3, "three at most")
+
+-- the slot or category: a gold tag beside the chance, on the name's line, and the kind under the
+-- name (the mock's items are of seven kinds, by id % 7)
+local function OfKind(kind)
+	return 7000000 + kind
+end
+local slotTag, slotKind = ns.ItemSlot(OfKind(0))
+Check(slotTag == "Chest" and slotKind == "Cloth", "armour: its slot as the tag, its kind under the name")
+slotTag, slotKind = ns.ItemSlot(OfKind(1))
+Check(slotTag == "Main Hand" and slotKind == "Daggers", "a weapon: its hand as the tag, its kind under the name")
+slotTag, slotKind = ns.ItemSlot(OfKind(3))
+Check(slotTag == "Finger" and slotKind == "Armor", "a ring: its slot as the tag, and no \"Miscellaneous\"")
+slotTag, slotKind = ns.ItemSlot(OfKind(5))
+Check(slotTag == "Cloth" and slotKind == "Trade Goods", "a reagent: its category as the tag")
+slotTag, slotKind = ns.ItemSlot(OfKind(4))
+Check(slotTag == "Tailoring" and slotKind == "Recipe", "a recipe nobody's data has: its profession as the tag")
+slotTag, slotKind = ns.ItemSlot(OfKind(2))
+Check(slotTag == nil and slotKind == "Quest", "a quest item: no tag")
+local tagged = Views.ItemEntry(OfKind(0), 12)
+Check(tagged.tag == "Chest" and tagged.sub == "Cloth", "a cell: the slot as its tag, the kind under the name")
+local narrow = Views.ItemEntry(OfKind(0), 12, { compact = true })
+Check(narrow.tag == nil and narrow.sub == "Cloth · Chest", "narrow: no tag, \"Cloth · Chest\" under the name")
+-- drawn: the tag left of the chance, the name ending before it; a long one cut short
+local longTag = Views.ItemEntry(OfKind(1), 3)
+longTag.tag = string.rep("x", 40)
+grid.scroll:SetWidth(620)
+grid:SetEntries({ tagged, longTag })
+local taggedRow, longRow
+for _, row in ipairs(grid.rows) do
+	if row.entry == tagged then
+		taggedRow = row
+	elseif row.entry == longTag then
+		longRow = row
+	end
+end
+Check(taggedRow and taggedRow.tag:IsShown() and taggedRow.tag:GetText() == "Chest", "the tag drawn on its cell")
+local _, tagX = taggedRow.tag:GetPoint(1)
+local _, rightX = taggedRow.right:GetPoint(1)
+local _, nameX = taggedRow.text:GetPoint(2)
+Check(tagX and rightX and nameX and tagX < rightX and nameX <= tagX - taggedRow.tag:GetWidth(), "the tag left of the chance, the name ending before it")
+Check(longRow and longRow.tag:GetWidth() <= 90, "a long tag cut short")
+grid:SetEntries({ { kind = "header", text = "Group" }, Views.ItemEntry(OfKind(2), 5) })
+for _, row in ipairs(grid.rows) do
+	Check(not row.tag:IsShown(), "no tag on a header or a quest item")
+end
+grid:SetShown(false)
+
+-- a recipe and the item it makes: each shows the other at its right end
+local pattern, made
+for _, prof in ipairs(ns.Professions) do
+	for _, recipe in ipairs(prof.recipes) do
+		-- (not one the mock calls a quest item: those go in the quest group)
+		if recipe.r and recipe.i and not pattern and ns.ItemClass(recipe.r) ~= 12 then
+			pattern, made = recipe, prof
+		end
+	end
+end
+Check(pattern ~= nil, "a recipe taught by an item")
+local recipeCell = Views.ItemEntry(pattern.r)
+Check(recipeCell.second and recipeCell.second.item == pattern.i, "a recipe's cell: the item it creates at its end")
+Check(recipeCell.sub2:find(ns.ItemName(pattern.i), 1, true), "a recipe's cell: \"Creates\" and the item")
+Check(recipeCell.tag == (ns.ItemSlot(pattern.i)), "a recipe's tag: what it makes")
+Check(Views.ItemGroup(pattern.r) == "recipe", "a recipe in the recipes group")
+local madeCell = Views.ItemEntry(pattern.i)
+Check(madeCell.second and madeCell.second.item == pattern.r, "a made item's cell: its recipe at its end")
+Check(madeCell.sub2:find(ns.SkillName(made), 1, true), "a made item's cell: who makes it")
+local compactCell = Views.ItemEntry(pattern.r, nil, { compact = true })
+Check(compactCell.sub2 == nil and compactCell.sub:find(ns.ItemName(pattern.i), 1, true), "narrow: what it creates on its second line")
+for _, entry in ipairs({ recipeCell, madeCell }) do
+	Mock.Call(entry.onEnter, entry, fakeRow)
+	Mock.Call(entry.second.onEnter, entry, fakeRow)
+	GameTooltip:Hide()
+end
+-- (its left click: the recipe's own page over its sub-section in the Professions tab; Back: that
+-- list, the recipe in sight; the quality filter off, the recipe may make a plain item)
+ns.db.minQuality = 0
+Mock.Call(madeCell.second.onClick, madeCell, "LeftButton", fakeRow)
+Mock.RunTimers()
+Check(Browser.tab == "professions" and Browser.branch == made.id
+	and Browser.key == made.id .. ":" .. Views.RecipeSection(pattern), "the recipe's profession opened, at the recipe's sub-section")
+Check(Browser.recipes and #Browser.recipes == 1 and Browser.recipes[1].recipe == pattern
+	and frame.page.title:GetText() == Views.SpellName(pattern.s), "the recipe's own page over it")
+local sectionTitle = Browser.recipes[1].under
+local backRow = frame.page.list.entries[1]
+Check(backRow.onClick and sectionTitle and sectionTitle:find(ns.SkillName(made), 1, true)
+	and backRow.text:find(sectionTitle, 1, true), "its first row: back to the sub-section's page")
+Mock.Call(backRow.onClick, backRow, "LeftButton", fakeRow)
+Mock.RunTimers()
+Check(Browser.recipes == nil and frame.page.title:GetText() == sectionTitle, "Back: the sub-section's page again")
+local recipeRow
+for _, entry in ipairs(frame.page.list.entries) do
+	if entry.recipe == pattern then
+		recipeRow = entry
+	end
+end
+
+Check(recipeRow and recipeRow.cell and recipeRow.second and frame.page.list.scroll:GetVerticalScroll() == math.min(recipeRow._y, frame.page.list:Range()), "the recipe in sight, its recipe item at its end")
+local patternSection = Views.ProfessionSections(made).byKey[Views.RecipeSection(pattern)]
+Check(patternSection and recipeRow.tag ~= patternSection.label, "in Professions too: a tag, but not the sub-section's name again")
+Poke(frame.page.list, { "RightButton" })
+
+------------------------------------------------------------------------
+-- Sub-sections: every profession and faction, by slot or category
+------------------------------------------------------------------------
+
+ns.db.minQuality = 0
+-- (the mock's items are of seven kinds by id % 7: chest armour, main-hand daggers, quest items,
+-- rings, recipes, cloth; the order: slots as on the character window, weapons, materials, recipes, other)
+Check(Views.ItemSection(OfKind(0)) == "chest" and Views.ItemSection(OfKind(1)) == "onehand"
+	and Views.ItemSection(OfKind(2)) == "other" and Views.ItemSection(OfKind(3)) == "finger"
+	and Views.ItemSection(OfKind(4)) == "c9.2" and Views.ItemSection(OfKind(5)) == "c7.5", "each item's sub-section")
+Check(Views.RecipeSection({ s = 1, e = "INVTYPE_CHEST" }) == "chest" and Views.RecipeSection({ s = 1, e = "INVTYPE_ROBE" }) == "chest",
+	"an enchantment goes with the slot it's for")
+Check(Views.RecipeSection({ s = 1, e = "INVTYPE_WEAPON" }) == "weapon" and Views.RecipeSection({ s = 1, e = "INVTYPE_2HWEAPON" }) == "twohand",
+	"an enchantment for any weapon: Weapons; for two-handers: Two-Hand")
+Check(Views.RecipeSection({ s = 1 }) == "other", "an enchantment for nothing known: Other")
+local enchants = 0
+for _, prof in ipairs(ns.Professions) do
+	for _, recipe in ipairs(prof.recipes) do
+		if not recipe.i then
+			enchants = enchants + 1
+			Check(Views.RecipeSection(recipe) ~= "other", "every enchantment in the data has its slot: " .. recipe.s)
+		end
+	end
+end
+Check(enchants > 100, "the enchantments checked: " .. enchants)
+
+local ORDER = { "chest", "finger", "onehand", "c7.5", "c9.2", "other" }
+local function InOrder(sections)
+	local at = 0
+	for _, section in ipairs(sections.list) do
+		local place
+		for i, key in ipairs(ORDER) do
+			if key == section.key then
+				place = i
+			end
+		end
+		if place then
+			Check(place > at, "the sub-sections in their order: " .. section.key)
+			at = place
+		end
+	end
+end
+
+-- The list on the left: an entry's sub-sections under it when it's open, folded otherwise.
+local function NavRows()
+	local rows = {}
+	for _, entry in ipairs(NavList().entries) do
+		rows[#rows + 1] = entry
+	end
+	return rows
+end
+
+local function Row(key)
+	for _, entry in ipairs(NavRows()) do
+		if entry.key == key then
+			return entry
+		end
+	end
+end
+
+local function Children(key)
+	local found, under = {}, false
+	for _, entry in ipairs(NavRows()) do
+		if entry.branch then
+			under = entry.key == key
+		elseif under and entry.key ~= nil then
+			found[#found + 1] = entry
+		end
+	end
+	return found
+end
+
+local function Click(entry)
+	Mock.Call(entry.onClick, entry, "LeftButton", fakeRow)
+	Mock.RunTimers()
+end
+
+-- An entry with sub-sections, opened: its first sub-section's page, the sub-sections under it with
+-- their counts, every one opened in turn with only its own things on it.
+-- PageThings(page entries) → the things of the page (recipes or item IDs); Of(thing) → its sub-section.
+local function Walk(tab, owner, sections, total, PageThings, Of)
+	Browser:SelectTab(tab)
+	Check(Row(owner) and Row(owner).branch, tab .. ": an entry with sub-sections")
+	-- (the walk starts on another entry's page)
+	for _, entry in ipairs(NavRows()) do
+		if entry.branch and entry.key ~= owner then
+			Click(entry)
+			break
+		end
+	end
+	Check(Browser.branch ~= owner and Row(owner).folded and #Children(owner) == 0, tab .. ": folded, no sub-sections under it")
+	Click(Row(owner))
+	Check(Browser.branch == owner and Browser.open == owner, tab .. ": opened and unfolded")
+	Check(Browser.key == owner .. ":" .. sections.list[1].key, tab .. ": its first sub-section's page")
+	Check(not Row(owner).folded and not Row(owner).selected, tab .. ": unfolded, the page marked instead")
+	local children = Children(owner)
+	Check(#children == #sections.list, tab .. ": a row for each sub-section")
+	local sum = 0
+	for i, child in ipairs(children) do
+		local section = sections.list[i]
+		Check(child.key == owner .. ":" .. section.key and child.text == section.label and child.right == tostring(section.count),
+			tab .. ": a sub-section's row, its name and count")
+		Check(child.indent == 2 and child.icon ~= nil, tab .. ": a sub-section indented under its entry, with an icon")
+		-- (an extra one, a profession's Sets, holds what the others hold too)
+		sum = sum + (section.extra and 0 or section.count)
+		Click(Row(child.key))
+		Check(Browser.key == child.key and Row(child.key).selected, tab .. ": the sub-section opened and marked")
+		Check(frame.page.title:GetText():find(section.title, 1, true) ~= nil, tab .. ": the page's title names it")
+		local things = PageThings(frame.page.list.entries)
+		Check(#things == section.count, tab .. ": all its things on its page (" .. #things .. " of " .. section.count .. ")")
+		for _, thing in ipairs(things) do
+			if section.extra then
+				Check(thing.set ~= nil, tab .. ": the Sets page: pieces of sets only")
+			else
+				Check(Of(thing) == section.key, tab .. ": nothing of another sub-section on its page")
+			end
+		end
+		for _, entry in ipairs(frame.page.list.entries) do
+			Check(entry.kind == "header" or entry.kind == "text" or entry.tag == nil or entry.tag ~= section.label,
+				tab .. ": no tag saying the sub-section's name again")
+		end
+		-- (every cell hovered and clicked, as the tabs' pages above)
+		Poke(frame.page.list)
+		Check(Browser.key == child.key, tab .. ": still on the sub-section after its cells' clicks")
+	end
+	Check(sum == total, tab .. ": the sub-sections hold everything once (" .. sum .. " of " .. total .. ")")
+	InOrder(sections)
+	-- folded with its page open: the entry marked; unfolded again at the same page
+	local page = Browser.key
+	Click(Row(owner))
+	Check(Browser.open == nil and Browser.key == page and Row(owner).folded and Row(owner).selected, tab .. ": folded, the page kept, the entry marked")
+	Click(Row(owner))
+	Check(Browser.open == owner and Browser.key == page, tab .. ": unfolded again, the same page")
+end
+
+-- (once each: in Alchemy and Enchanting a recipe raising two stats is under both)
+local function Recipes(entries)
+	local found, seen = {}, {}
+	for _, entry in ipairs(entries) do
+		if entry.recipe and not seen[entry.recipe] then
+			seen[entry.recipe] = true
+			found[#found + 1] = entry.recipe
+		end
+	end
+	return found
+end
+
+local function Items(entries)
+	local found = {}
+	for _, entry in ipairs(entries) do
+		if entry.item and entry.cell then
+			found[#found + 1] = entry.item
+		end
+	end
+	return found
+end
+
+for _, prof in ipairs(ns.Professions) do
+	Walk("professions", prof.id, Views.ProfessionSections(prof), #prof.recipes, Recipes, Views.RecipeSection)
+end
+for _, faction in ipairs(ns.Factions) do
+	Walk("factions", faction.id, Views.FactionSections(faction), #faction.items / 2, Items, Views.ItemSection)
+end
+
+-- on a slot's page, the armour a profession makes tagged with its kind (the mock's chests: Cloth)
+local first, second = ns.Professions[1], ns.Professions[2]
+local chests = 0
+for _, prof in ipairs(ns.Professions) do
+	if Views.ProfessionSections(prof).byKey.chest then
+		Browser:Open("professions", prof.id .. ":chest")
+		for _, entry in ipairs(frame.page.list.entries) do
+			if entry.recipe and entry.recipe.i then
+				Check(entry.tag == "Cloth", "a chest's tag on the Chest page: its kind")
+				chests = chests + 1
+			end
+		end
+	end
+end
+Check(chests > 0, "chests checked: " .. chests)
+-- the faction's page: the item's slot isn't said again, its kind is under its name
+local ringFaction
+for _, faction in ipairs(ns.Factions) do
+	ringFaction = ringFaction or (Views.FactionSections(faction).byKey.finger and faction)
+end
+Browser:Open("factions", ringFaction.id .. ":finger")
+for _, entry in ipairs(Items(frame.page.list.entries)) do
+	Check(ns.ItemSlot(entry) == "Finger", "only rings on the Finger page")
+end
+for _, entry in ipairs(frame.page.list.entries) do
+	Check(not entry.cell or (entry.tag == nil and entry.sub == "Armor"), "a ring: no tag, its kind under its name")
+end
+
+-- one entry open at a time: another opened, the first folds
+Browser:SelectTab("professions")
+Click(Row(first.id))
+if Browser.open ~= first.id then
+	Click(Row(first.id))
+end
+Click(Row(second.id))
+Check(Browser.open == second.id and Row(first.id).folded and #Children(first.id) == 0, "another entry opened: the first folds")
+-- from a search, the open entry clicked: back at its page (not folded), the search gone
+local secondPage = Browser.key
+Browser:Search("dead")
+Mock.RunTimers()
+Check(Browser.searchText ~= nil, "searching")
+Click(Row(second.id))
+local secondTitle = Views.ProfessionSections(second).byKey[secondPage:match(":(.+)$")].title
+Check(Browser.searchText == nil and Browser.open == second.id and Browser.key == secondPage
+	and frame.page.title:GetText():find(secondTitle, 1, true) ~= nil, "from a search: the entry's page again, unfolded")
+
+-- the faction's quartermasters on each sub-section's page, above its items under their standings
+local withVendors
+for _, faction in ipairs(ns.Factions) do
+	if #faction.vendors > 0 and #Views.FactionSections(faction).list > 1 and not withVendors then
+		withVendors = faction
+	end
+end
+Browser:Open("factions", withVendors.id .. ":" .. Views.FactionSections(withVendors).list[2].key)
+Mock.RunTimers()
+local pageEntries = frame.page.list.entries
+Check(pageEntries[1].kind == "header" and pageEntries[1].text == ns.L["Quartermasters"], "the quartermasters on a sub-section's page")
+Check(frame.page.info:GetText():find(tostring(Views.FactionSections(withVendors).list[2].count), 1, true) ~= nil, "how many items it has")
+
+-- the quality filter: a sub-section's page shows only its items of that quality
+local pageKey = withVendors.id .. ":" .. Views.FactionSections(withVendors).list[1].key
+Browser:Open("factions", pageKey)
+ns.db.minQuality = 4
+Browser:Refresh()
+for _, id in ipairs(Items(frame.page.list.entries)) do
+	Check(ns.Quality(id) >= 4, "the quality filter on a sub-section's page")
+end
+Check(Browser.key == pageKey, "the same page under the filter")
+ns.db.minQuality = 0
+Browser:Refresh()
+
+-- a search's item opens its faction at the item's sub-section, the item in sight
+local sold = withVendors.items[#withVendors.items]
+Browser:Open(ns.SourceTarget({ kind = "faction", faction = withVendors, standing = withVendors.items[#withVendors.items - 1], item = sold }))
+Mock.RunTimers()
+Check(Browser.tab == "factions" and Browser.key == withVendors.id .. ":" .. Views.ItemSection(sold), "a faction's item: its sub-section opened")
+local soldRow
+for _, entry in ipairs(frame.page.list.entries) do
+	if entry.item == sold then
+		soldRow = entry
+	end
+end
+Check(soldRow and frame.page.list.scroll:GetVerticalScroll() == math.min(soldRow._y, frame.page.list:Range()), "the item in sight")
+local fromSources = false
+for _, source in ipairs(Views.Sources(sold)) do
+	fromSources = fromSources or (source.kind == "faction" and source.item == sold)
+end
+Check(fromSources, "an item's faction source knows the item")
+
+-- an enchantment found by the search: its profession at the enchantment's slot
+local enchantProf, enchant
+for _, prof in ipairs(ns.Professions) do
+	for _, recipe in ipairs(prof.recipes) do
+		if not recipe.i and not enchant then
+			enchantProf, enchant = prof, recipe
+		end
+	end
+end
+Browser:Open("professions", enchantProf.id, nil, nil, enchant)
+Mock.RunTimers()
+Check(Browser.key == enchantProf.id .. ":" .. Views.RecipeSection(enchant), "an enchantment: its slot's sub-section opened")
+
+-- what's saved: a sub-section kept; 1.0's (a profession's own key) opens its first; one the tab
+-- doesn't have, the tab's first entry
+Browser:SelectTab("factions")
+Browser:SelectTab("professions")
+Check(Browser.key == enchantProf.id .. ":" .. Views.RecipeSection(enchant), "the sub-section kept across tabs")
+ns.db.selected.professions = second.id
+Browser:SelectTab("professions")
+Check(Browser.key == second.id .. ":" .. Views.ProfessionSections(second).list[1].key and Browser.open == second.id, "1.0's saved profession: its first sub-section")
+ns.db.selected.professions = second.id .. ":nothing"
+Browser:SelectTab("professions")
+Check(Browser.key == second.id .. ":" .. Views.ProfessionSections(second).list[1].key, "a sub-section it no longer has: the first")
+ns.db.selected.professions = 999999
+Browser:SelectTab("professions")
+Check(Browser.key == first.id .. ":" .. Views.ProfessionSections(first).list[1].key, "a profession it doesn't have: the first one's")
+Check(not Browser:Known(nil) and not Browser:Known("x") and Browser:Known(first.id), "which keys the tab has")
+
+-- the search: part of a name, any case, ё as е, accents off, the words in any order
+Check(Widgets.Fold("Клинок ЁЖИКА") == "клинок ежика", "Cyrillic folded to lower case, ё as е")
+Check(Widgets.Fold("ÉPÉE Äpfel ÇA") == "epee apfel ca", "Latin accents off")
+Check(Widgets.Fold("|cffa335eeЩит|r") == "щит", "colour codes out")
+Check(Widgets.Matches(Widgets.Fold("пламени ПЕРЧ"), "Огненные перчатки пламени"), "words in any order, any case")
+Check(Widgets.Matches(Widgets.Fold("клин"), "Длинный Клинок"), "a part of a word")
+Check(not Widgets.Matches(Widgets.Fold("клин меч"), "Длинный Клинок"), "every word has to be there")
+Check(Widgets.Length("кл") == 2 and Widgets.Length("ab") == 2, "letters counted, not bytes")
+Browser:Search("к")
+Check(Browser.searchText == nil, "one Cyrillic letter is no search yet")
+Browser:Search("Кл")
+Check(Browser.searchText == "кл", "two are")
+Browser:ClearSearch()
+Browser:Search("spell")
+Mock.RunTimers()
+Poke(frame.page.list, { "LeftButton" })
+Browser:ClearSearch()
+
+------------------------------------------------------------------------
+-- Every profession's pages by group: the sets its pieces of gear make up, bags by their slots, the
+-- rest by what they're made to raise; a recipe's own page: what it makes, its reagents and their
+-- prices (Auctionator, MasterCrafter Forever, vendors), where its recipe comes from
+------------------------------------------------------------------------
+
+ns.db.minQuality = 0
+local L = ns.L
+local function ProfessionOf(id)
+	for _, prof in ipairs(ns.Professions) do
+		if prof.id == id then
+			return prof
+		end
+	end
+end
+local alchemy = ProfessionOf(171)
+
+do
+	-- the data: what they raise, in keys the views name, and how many of them, first, they're made
+	-- for; the sets pieces of gear make up, bags' slots
+	local raising, madeFor, pieces, bags = 0, 0, 0, 0
+	for _, prof in ipairs(ns.Professions) do
+		for _, recipe in ipairs(prof.recipes) do
+			local resists = 0
+			for _, key in ipairs(recipe.st or {}) do
+				local label, place = Views.StatLabel(key)
+				Check(place <= #Views.STATS and label ~= key, "a stat the views know: " .. key)
+				resists = resists + (key:find("^res_") and 1 or 0)
+			end
+			Check(resists < 3, "three resistances or more: all resistances")
+			Check(recipe.sm == nil or (recipe.st and recipe.sm >= 1 and recipe.sm < #recipe.st), "made for some of what it raises: not none, not all")
+			raising = raising + (recipe.st and 1 or 0)
+			madeFor = madeFor + (recipe.sm and 1 or 0)
+			if recipe.set then
+				pieces = pieces + 1
+				Check(recipe.i and ns.ItemSets[recipe.set] and Views.SetName(recipe.set) ~= tostring(recipe.set), "a piece of a set with a name")
+			end
+			bags = bags + (recipe.sl and 1 or 0)
+			Check(recipe.sl == nil or recipe.sl > 0, "a bag's slots")
+		end
+	end
+	Check(raising > 1500 and madeFor > 500 and pieces > 40 and bags > 30,
+		("most recipes raise something (%d; %d made for some of it), set pieces (%d), bags (%d)"):format(raising, madeFor, pieces, bags))
+	Check(Views.StatsText({ st = { "int", "spi" } }) == L["Intellect"] .. ", " .. L["Spirit"] and Views.StatsText({}) == nil, "what a recipe raises, on a line")
+	Check(select(2, Views.StatLabel("other")) > #Views.STATS and Views.StatLabel("other") == L["Other"], "Other: last")
+	-- a piece of gear made for its biggest stats but stamina; a meal for its buff, not its eating
+	local imperial
+	for _, recipe in ipairs(ProfessionOf(164).recipes) do
+		imperial = imperial or (recipe.i == 12422 and recipe)
+	end
+	Check(imperial and imperial.st[1] == "str" and imperial.st[2] == "sta" and imperial.sm == 1 and imperial.set == 321,
+		"Imperial Plate Chest: Strength (and Stamina), of Imperial Plate")
+	-- (the skill to learn a recipe: its recipe item's or its trainer's; this build's abilities say 1)
+	local atOne, total = 0, 0
+	for _, prof in ipairs(ns.Professions) do
+		for _, recipe in ipairs(prof.recipes) do
+			atOne = atOne + (recipe.k <= 1 and 1 or 0)
+			total = total + 1
+		end
+	end
+	Check(imperial.k > 200 and imperial.k <= imperial.y and atOne < total / 10, ("the skill to learn it (%d at 1 of %d)"):format(atOne, total))
+	local meals = 0
+	for _, recipe in ipairs(ProfessionOf(185).recipes) do
+		for i = 1, recipe.sm or 0 do
+			Check(recipe.st[i] ~= "hregen" and recipe.st[i] ~= "mregen", "a meal: its buff, not its eating")
+		end
+		meals = meals + (recipe.sm and 1 or 0)
+	end
+	Check(meals > 50, "meals with a buff: " .. meals)
+	Check(Views.ProfessionSections(ProfessionOf(164)).list[1].key == "sets" and Views.ProfessionSections(alchemy).byKey.sets == nil,
+		"the Sets sub-section first, where there are sets")
+
+	-- every page: a header for each group (bags by slots, stats in the order of STATS, Other last; on the
+	-- Sets page the sets by the skill of their first piece, a set's pieces from head to feet) with how
+	-- many are under it, each recipe under every group it's in, once; a page that would be one group
+	-- (a set aside) goes by skill
+	local TIER_NAMES = { [L["Apprentice"]] = true, [L["Journeyman"]] = true, [L["Expert"]] = true, [L["Artisan"]] = true, [L["Master"]] = true }
+	local grouped, byTier, setPages, slotPages = 0, 0, 0, 0
+	for _, prof in ipairs(ns.Professions) do
+		local profSections = Views.ProfessionSections(prof)
+		for _, section in ipairs(profSections.list) do
+			Browser:Open("professions", prof.id .. ":" .. section.key)
+			Mock.RunTimers()
+			local bySet = section.key == "sets"
+			local place, count = {}, 0
+			for _, recipe in ipairs(section.things) do
+				for _, key in ipairs(Views.RecipeGroups(recipe, section)) do
+					local label, groupOrder = Views.GroupLabel(key)
+					if not place[label] then
+						place[label] = bySet and recipe.k or groupOrder
+						count = count + 1
+					end
+				end
+			end
+			local any = count >= (bySet and 1 or 2)
+			local seen, last, header, under, slot, slots = {}, nil, nil, 0, nil, 0
+			local function EndGroup()
+				if header and any then
+					Check(header.right == tostring(under), "a group's header: how many are under it")
+				end
+			end
+			for _, entry in ipairs(frame.page.list.entries) do
+				if entry.kind == "header" then
+					EndGroup()
+					header, under, slot = entry, 0, nil
+					if any then
+						Check(place[entry.text] and (last == nil or place[entry.text] >= last), "the groups in their order: " .. entry.text)
+						last = place[entry.text]
+						local size = not bySet and tonumber(entry.text:match("^%d+"))
+						if size then
+							Check(size > slots, "bags from the smallest")
+							slots, slotPages = size, slotPages + 1
+						end
+					else
+						Check(TIER_NAMES[entry.text], "one group: by skill (" .. entry.text .. ")")
+					end
+				elseif entry.recipe then
+					under = under + 1
+					seen[entry.recipe] = (seen[entry.recipe] or 0) + 1
+					if any then
+						local fits = false
+						for _, key in ipairs(Views.RecipeGroups(entry.recipe, section)) do
+							fits = fits or (Views.GroupLabel(key)) == header.text
+						end
+						Check(fits, "a recipe under a group it's in: " .. Views.SpellName(entry.recipe.s) .. " under " .. header.text)
+					end
+					if bySet then
+						local slotOrder = profSections.byKey[Views.RecipeSection(entry.recipe)].order
+						Check(slot == nil or slotOrder >= slot, "a set's pieces from head to feet")
+						slot = slotOrder
+					end
+				end
+			end
+			EndGroup()
+			for _, recipe in ipairs(section.things) do
+				Check(seen[recipe] == (any and #Views.RecipeGroups(recipe, section) or 1), "every recipe there, under each of its groups once")
+			end
+			grouped = grouped + (any and 1 or 0)
+			byTier = byTier + (any and 0 or 1)
+			setPages = setPages + ((bySet and any) and 1 or 0)
+		end
+	end
+	Check(grouped > 40 and byTier > 3 and setPages >= 3 and slotPages > 10,
+		("pages by group (%d; Sets %d, bag headers %d) and by skill (%d)"):format(grouped, setPages, slotPages, byTier))
+	Check(Views.GroupLabel("slots16") == L["%d slots"]:format(16) and select(2, Views.GroupLabel("slots16")) < select(2, Views.GroupLabel("str")),
+		"bags by their slots, before any stat")
+	Check(GetLocale() ~= "ruRU" or (ns.Names.set[321] ~= ns.ItemSets[321] and Views.SetName(321) == ns.Names.set[321]), "a set's name in the player's language")
+	-- (on its slot's page, a piece of gear under its biggest stat only, not its stamina too)
+	Browser:Open("professions", "164:" .. Views.RecipeSection(imperial))
+	Mock.RunTimers()
+	local lastHeader, times = nil, 0
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.kind == "header" then
+			lastHeader = entry.text
+		elseif entry.recipe == imperial then
+			times = times + 1
+			Check(lastHeader == Views.StatLabel("str"), "Imperial Plate Chest under Strength")
+		end
+	end
+	Check(times == 1, "Imperial Plate Chest on its page once")
+end
+
+-- the recipe items' sources: vendors, quests, creatures and chests, how many drop it in all last
+local sourceKinds = {}
+for recipeItem, list in pairs(ns.RecipeSources) do
+	Check(ns.ItemNames[recipeItem] ~= nil, "a recipe item with a name: " .. recipeItem)
+	for i, source in ipairs(list) do
+		sourceKinds[source[1]] = (sourceKinds[source[1]] or 0) + 1
+		Check(source[1] ~= "w" or i == #list, "a world drop's count last")
+		Check(source[1] ~= "q" or ns.Quests[source[2]] ~= nil, "a quest that gives a recipe is in the data: " .. source[2])
+		Check(Views.OriginText(source) ~= nil, "every source said in words")
+	end
+	Check(Views.OriginKind(recipeItem) ~= nil, "the first source in a word")
+end
+Check(sourceKinds.v and sourceKinds.q and sourceKinds.d and sourceKinds.o and sourceKinds.w, "every kind of source in the data")
+local recipeItems, unknown = 0, 0
+for _, prof in ipairs(ns.Professions) do
+	for _, recipe in ipairs(prof.recipes) do
+		if recipe.r then
+			recipeItems = recipeItems + 1
+			unknown = unknown + (ns.RecipeSources[recipe.r] and 0 or 1)
+		end
+		Check(not (recipe.a and (recipe.t or recipe.r)), "learnt with the skill: no trainer, no recipe item")
+	end
+end
+Check(recipeItems > 1500 and unknown < recipeItems / 2, "recipes with their recipe item (" .. recipeItems .. "), most of them with its source (" .. unknown .. " not)")
+
+-- what things cost: no price addon, then Auctionator, then MasterCrafter Forever
+Check(Views.MoneyText(12345) == "1g 23s 45c" and Views.MoneyText(0) == "0c" and Views.MoneyText(10000) == "1g", "copper as gold, silver and copper")
+Check(ns.Prices.SourceText("vendor") == L["vendor"] and ns.Prices.SourceText("auction", "Auctionator", 0) == L["%s, today"]:format("Auctionator")
+	and ns.Prices.SourceText("auction", "MasterCrafter", 3) == L["%s, %d d. ago"]:format("MasterCrafter", 3)
+	and ns.Prices.SourceText("auction", "Auctionator") == "Auctionator", "where a price is from, in words")
+
+-- (an Alchemy recipe with a recipe item from a vendor whose place is known, and reagents vendors
+-- sell and reagents they don't, some more than one)
+local chosen
+for _, recipe in ipairs(alchemy.recipes) do
+	local from = recipe.r and ns.RecipeSources[recipe.r]
+	local placed = false
+	for _, source in ipairs(from or {}) do
+		local ref = Views.OriginRef(source)
+		placed = placed or (ref and select(2, ns.Place(ref)) ~= nil)
+	end
+	if not chosen and recipe.i and placed and recipe.re and #recipe.re >= 4 then
+		local vendorSold, notSold, many = false, false, false
+		for i = 1, #recipe.re, 2 do
+			many = many or recipe.re[i + 1] > 1
+			if ns.VendorPrices[recipe.re[i]] then
+				vendorSold = true
+			else
+				notSold = true
+			end
+		end
+		if vendorSold and notSold and many then
+			chosen = recipe
+		end
+	end
+end
+Check(chosen ~= nil, "a recipe to price")
+
+local function PageRows()
+	return frame.page.list.entries
+end
+local function Under(heading)
+	local found, inside = {}, false
+	for _, entry in ipairs(PageRows()) do
+		if entry.kind == "header" then
+			inside = entry.text == heading
+		elseif inside then
+			found[#found + 1] = entry
+		end
+	end
+	return found
+end
+local function HeaderOf(heading)
+	for _, entry in ipairs(PageRows()) do
+		if entry.kind == "header" and entry.text == heading then
+			return entry
+		end
+	end
+end
+local function RowText(text)
+	for _, entry in ipairs(PageRows()) do
+		if entry.text == text then
+			return entry
+		end
+	end
+end
+
+-- a recipe's cell clicked: its page; shift-click links it instead
+Browser:Open("professions", alchemy.id, nil, nil, chosen)
+Mock.RunTimers()
+local chosenCell
+for _, entry in ipairs(PageRows()) do
+	chosenCell = chosenCell or (entry.recipe == chosen and entry)
+end
+Check(chosenCell and chosenCell.sub2:find(L["Recipe: %s"]:format(ns.ItemName(chosen.r)), 1, true)
+	and chosenCell.sub2:find(Views.OriginKind(chosen.r), 1, true), "a recipe's cell: its recipe item and where it comes from")
+local Handle = HandleModifiedItemClick
+HandleModifiedItemClick = function()
+	return true
+end
+Mock.Call(chosenCell.onClick, chosenCell, "LeftButton", fakeRow)
+HandleModifiedItemClick = Handle
+Check(Browser.recipes == nil, "a modified click links it: no page")
+local listTitle = frame.page.title:GetText()
+Mock.Call(chosenCell.onClick, chosenCell, "LeftButton", fakeRow)
+Mock.RunTimers()
+Check(Browser.recipes and Browser.recipes[1].recipe == chosen and frame.page.title:GetText() == Views.SpellName(chosen.s), "a click: the recipe's page")
+Check(PageRows()[1].text == "« " .. L["Back: %s"]:format(listTitle), "back to the list: the first row")
+Check(frame.page.info:GetText():find(L["Prices: vendors only (no Auctionator or MasterCrafter)"], 1, true), "no price addon: vendors' prices only")
+local creates = Under(L["Creates"])
+Check(creates[1] and creates[1].item == chosen.i and creates[1].second == nil and not creates[1].cell, "what it makes, across the page")
+Check(not chosen.st or RowText(L["Raises: %s"]:format(Views.StatsText(chosen))), "what it raises")
+
+-- the reagents: each with its count and price, or none known; their sum
+local reagents = Under(L["Reagents"])
+local function Sum(price)
+	local total, none = 0, 0
+	for i = 1, #chosen.re, 2 do
+		local p = price(chosen.re[i])
+		if p then
+			total = total + p * chosen.re[i + 1]
+		else
+			none = none + 1
+		end
+	end
+	return total, none
+end
+local sum, unpriced = Sum(function(id)
+	return ns.VendorPrices[id]
+end)
+Check(#reagents >= #chosen.re / 2 and reagents[1].item == chosen.re[1], "a row for each reagent")
+for i = 1, #chosen.re, 2 do
+	local row = reagents[(i + 1) / 2]
+	local price = ns.VendorPrices[chosen.re[i]]
+	if price then
+		Check(row.right == Views.MoneyText(price * chosen.re[i + 1]) and row.sub:find(L["vendor"], 1, true), "a reagent a vendor sells: its price")
+	else
+		Check(row.right == "—" and row.sub == L["%d × no price known"]:format(chosen.re[i + 1]), "a reagent with no price")
+	end
+end
+Check(unpriced > 0 and HeaderOf(L["Reagents"]).right == Views.MoneyText(sum) .. " +?", "the sum, some reagents not counted")
+Check(RowText(L["The reagents with a price"]).right == Views.MoneyText(sum), "the sum's row")
+local noteFound = false
+for _, entry in ipairs(PageRows()) do
+	noteFound = noteFound or (entry.kind == "text" and entry.text:find(L["Prices come from Auctionator or MasterCrafter Forever: neither is on."], 1, true) ~= nil)
+end
+Check(noteFound, "no price for some: neither addon is on")
+
+-- with Auctionator: the auction house's price, the vendor's where it's cheaper; what the item
+-- fetches, and the profit
+local auction = {}
+for i = 1, #chosen.re, 2 do
+	local id = chosen.re[i]
+	auction[id] = ns.VendorPrices[id] and (ns.VendorPrices[id] + 500) or (1000 + i)
+end
+Auctionator = { API = { v1 = {
+	GetAuctionPriceByItemID = function(caller, id)
+		assert(caller == "dLootTable" and type(id) == "number")
+		return auction[id]
+	end,
+	GetAuctionAgeByItemID = function(_, id)
+		return auction[id] and 2 or nil
+	end,
+	GetVendorPriceByItemID = function()
+		return nil
+	end,
+} } }
+sum = Sum(function(id)
+	return ns.VendorPrices[id] or auction[id]
+end)
+auction[chosen.i] = sum + 5000
+Browser:Refresh()
+reagents = Under(L["Reagents"])
+for i = 1, #chosen.re, 2 do
+	local row, id = reagents[(i + 1) / 2], chosen.re[i]
+	if ns.VendorPrices[id] then
+		Check(row.sub:find(L["vendor"], 1, true), "the vendor's price where it's cheaper")
+	else
+		Check(row.sub == L["%d × %s · %s"]:format(chosen.re[i + 1], Views.MoneyText(auction[id]), L["%s, %d d. ago"]:format("Auctionator", 2)),
+			"Auctionator's price, and how old")
+	end
+end
+Check(HeaderOf(L["Reagents"]).right == Views.MoneyText(sum) and RowText(L["The reagents in all"]).right == Views.MoneyText(sum), "every reagent priced: their sum")
+Check(RowText(L["What it fetches (%s)"]:format("Auctionator")).right == Views.MoneyText(sum + 5000), "what the item fetches")
+local profit = RowText(L["Profit"])
+Check(profit and profit.right == Views.MoneyText(5000) and profit.rightColor[2] > profit.rightColor[1], "the profit, in green")
+auction[chosen.i] = 1
+Browser:Refresh()
+Check(RowText(L["Loss"]) and RowText(L["Loss"]).right == Views.MoneyText(sum - 1), "a loss, when it fetches less")
+Check(creates[1].item == chosen.i and Under(L["Creates"])[1].right == Views.MoneyText(1), "the item's price beside it")
+Check(frame.page.info:GetText():find(L["Prices: %s"]:format("Auctionator"), 1, true), "the prices' addon named")
+
+-- MasterCrafter Forever (no Auctionator): the average of its samples of the last two weeks, or
+-- its last one; an addon's error doesn't come out
+Auctionator = nil
+local mcReagent = chosen.re[1]
+for i = 1, #chosen.re, 2 do
+	if not ns.VendorPrices[chosen.re[i]] then
+		mcReagent = chosen.re[i]
+	end
+end
+local DAY = 86400
+MasterCrafterForeverDB = { prices = {
+	[mcReagent] = { h = { { t = Mock.now - 20 * DAY, a = 99999 }, { t = Mock.now - DAY, a = 100 }, { t = Mock.now - 3600, a = 300 } } },
+}, vendor = {} }
+Browser:Refresh()
+local mcRow
+for _, row in ipairs(Under(L["Reagents"])) do
+	mcRow = mcRow or (row.item == mcReagent and row)
+end
+Check(mcRow and mcRow.sub:find(Views.MoneyText(200), 1, true) and mcRow.sub:find(L["%s, today"]:format("MasterCrafter"), 1, true),
+	"MasterCrafter: the average of its recent samples")
+MasterCrafterForeverDB.prices[mcReagent].h = { { t = Mock.now - 30 * DAY, a = 777 } }
+Check(ns.Prices.Auction(mcReagent) == 777 and select(3, ns.Prices.Auction(mcReagent)) == 30, "only old samples: the last one, and its age")
+Auctionator = { API = { v1 = { GetAuctionPriceByItemID = function()
+	error("Auctionator broke")
+end } } }
+local errors = #Mock.errors
+Check(ns.Prices.Auction(mcReagent) == 777 and select(2, ns.Prices.Auction(mcReagent)) == "MasterCrafter", "Auctionator failing: MasterCrafter's price")
+Browser:Refresh()
+Check(#Mock.errors == errors, "another addon's error stays out")
+Check(#ns.Prices.All(mcReagent) == 1 and ns.Prices.All(mcReagent)[1][1] == "MasterCrafter", "every price for the tooltip")
+MasterCrafterForeverDB = { prices = {}, vendor = { [mcReagent] = 55 } }
+Check(ns.Prices.Vendor(mcReagent) == 55 and select(2, ns.Prices.Vendor(mcReagent)) == "MasterCrafter", "a vendor's price MasterCrafter saw")
+Auctionator, MasterCrafterForeverDB = nil, nil
+
+-- where the recipe comes from: its item, then a row for each source; a click puts a waypoint there
+local learning = Under(L["How it's learnt"])
+local chosenSources = ns.RecipeSources[chosen.r]
+Check(learning[1].item == chosen.r and #learning == 1 + #chosenSources + (chosen.t and 1 or 0), "the recipe item, then its sources")
+local waypoints = {}
+TomTom = { AddWaypoint = function(_, uiMap, x, y, options)
+	waypoints[#waypoints + 1] = { uiMap, x, y, options.title }
+end }
+for i, source in ipairs(chosenSources) do
+	local row = learning[i + 1]
+	local ref = Views.OriginRef(source)
+	local name, uiMap, x, y = ns.Place(ref or "n0")
+	Check(row.icon ~= nil and row.text ~= nil, "a source's row")
+	if ref and uiMap then
+		Mock.Call(row.onClick, row, "LeftButton", fakeRow)
+		local w = waypoints[#waypoints]
+		Check(w and w[1] == uiMap and w[2] == x and w[3] == y and w[4] == name, "a source clicked: a waypoint at it")
+		Check(row.sub == ns.PlaceText(ref) or row.sub == L["From %s"]:format(ns.PlaceText(ref)), "where it is under it")
+	end
+end
+Check(#waypoints > 0, "waypoints set")
+TomTom = nil
+Poke(frame.page.list, { "RightButton" })
+
+-- the other ways a recipe is learnt: a trainer, the skill itself, nothing known
+local function First(test)
+	for _, prof in ipairs(ns.Professions) do
+		for _, recipe in ipairs(prof.recipes) do
+			if test(recipe) then
+				return recipe, prof
+			end
+		end
+	end
+end
+local trained, trainedProf = First(function(r)
+	return r.t and not r.r
+end)
+Browser:ShowRecipe(trained, trainedProf)
+Check(Browser.recipes[#Browser.recipes].recipe == trained and RowText(L["A trainer teaches it"]), "a trainer's recipe")
+local auto, autoProf = First(function(r)
+	return r.a
+end)
+Browser:ShowRecipe(auto, autoProf)
+Check(RowText(L["Learnt with the skill"]), "one learnt with the skill")
+local lost, lostProf = First(function(r)
+	return r.r and not ns.RecipeSources[r.r] and not r.t
+end)
+Browser:ShowRecipe(lost, lostProf)
+local said = false
+for _, entry in ipairs(PageRows()) do
+	said = said or entry.text == L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."]
+end
+Check(said, "a recipe item from nowhere known: said so")
+local enchantment, enchantmentProf = First(function(r)
+	return not r.i and r.e
+end)
+Browser:ShowRecipe(enchantment, enchantmentProf)
+Check(Under(L["Creates"])[1].spell == enchantment.s, "an enchantment's page: the enchantment")
+Poke(frame.page.list, { "RightButton" })
+do
+	local piece, pieceProf = First(function(r)
+		return r.set ~= nil and r.sm ~= nil
+	end)
+	Browser:ShowRecipe(piece, pieceProf)
+	Check(RowText(L["A piece of: %s"]:format(Views.SetName(piece.set))) and RowText(L["Raises: %s"]:format(Views.StatsText(piece))),
+		"a piece of a set: its set, and all it raises")
+	Check(Views.StatsText(piece):find(Views.StatLabel(piece.st[#piece.st]), 1, true) ~= nil, "all it raises: what it isn't made for too")
+end
+
+-- a crafted reagent clicked: its recipe's page over this one; Back, Back: the list at the recipe
+local crafty, craftyProf, reagent
+for _, prof in ipairs(ns.Professions) do
+	for _, recipe in ipairs(prof.recipes) do
+		for i = 1, #(recipe.re or {}), 2 do
+			if not crafty and Views.MadeBy(recipe.re[i]) then
+				crafty, craftyProf, reagent = recipe, prof, recipe.re[i]
+			end
+		end
+	end
+end
+Browser:Open("professions", craftyProf.id, nil, nil, crafty)
+Mock.RunTimers()
+local craftyList = frame.page.title:GetText()
+Browser:ShowRecipe(crafty, craftyProf)
+local reagentRow
+for _, row in ipairs(Under(L["Reagents"])) do
+	reagentRow = reagentRow or (row.item == reagent and row)
+end
+Check(reagentRow and reagentRow.made and reagentRow.tag == L["crafted"], "a reagent a profession makes: marked")
+Mock.Call(reagentRow.onEnter, reagentRow, fakeRow)
+GameTooltip:Hide()
+Mock.Call(reagentRow.onClick, reagentRow, "LeftButton", fakeRow)
+local inner = Views.MadeBy(reagent)[1].recipe
+Check(#Browser.recipes == 2 and Browser.recipes[2].recipe == inner and frame.page.title:GetText() == Views.SpellName(inner.s), "clicked: its recipe's page")
+Check(PageRows()[1].text == "« " .. L["Back: %s"]:format(Views.SpellName(crafty.s)), "back: to the recipe it's for")
+Mock.Call(PageRows()[1].onClick, PageRows()[1], "LeftButton", fakeRow)
+Check(#Browser.recipes == 1 and frame.page.title:GetText() == Views.SpellName(crafty.s), "Back: the first recipe")
+Mock.Call(PageRows()[1].onClick, PageRows()[1], "LeftButton", fakeRow)
+Mock.RunTimers()
+Check(Browser.recipes == nil and frame.page.title:GetText() == craftyList, "Back again: the list")
+local atRecipe
+for _, entry in ipairs(PageRows()) do
+	atRecipe = atRecipe or (entry.recipe == crafty and entry)
+end
+Check(atRecipe and frame.page.list.scroll:GetVerticalScroll() == math.min(atRecipe._y, frame.page.list:Range()), "the list at the recipe")
+
+-- another page, another tab: the recipes' pages gone
+Browser:ShowRecipe(crafty, craftyProf)
+Click(Row(craftyProf.id))
+Check(Browser.recipes ~= nil, "the entry folded: the recipe's page stays")
+Browser:Open("professions", ProfessionOf(197).id .. ":" .. Views.ProfessionSections(ProfessionOf(197)).list[1].key)
+Check(Browser.recipes == nil, "another sub-section: the recipe's page closed")
+Browser:ShowRecipe(crafty, craftyProf)
+Browser:SelectTab("factions")
+Browser:SelectTab("professions")
+Check(Browser.recipes == nil, "another tab: closed")
+
+-- holidays: the one on now (the game's calendar) first and green; a holiday's quests and items
+-- each a tab of its own
+;(function()
+	local function EventOf(id)
+		for _, event in ipairs(ns.Events) do
+			if event.id == id then
+				return event
+			end
+		end
+	end
+	local darkmoon, harvest = EventOf(1), EventOf(17)
+	Check(darkmoon and #darkmoon.quests > 0 and #darkmoon.items > 0 and harvest and #harvest.items == 0, "the Darkmoon Faire and the Harvest Festival")
+	local nav = frame.navList
+	local page = frame.page
+	Mock.holidays = nil
+	Browser:SelectTab("events")
+	Mock.RunTimers()
+	for _, entry in ipairs(nav.entries) do
+		Check(not entry.active and entry.textColor == nil, "nothing on today: none marked")
+	end
+	Check((Mock.calendarOpened or 0) == 1, "the calendar asked for its events once")
+	-- the Faire on today (the calendar turned two months on: today's still found)
+	Mock.holidays = { "Some other day's thing", ns.EventName(darkmoon) }
+	Mock.calendarShift = 2
+	ns.db.selected.events = nil
+	Browser:SelectTab("events")
+	Mock.RunTimers()
+	local onTop = nav.entries[1]
+	Check(onTop.key == darkmoon.id and onTop.active and onTop.textColor == onTop.rightColor and onTop.right == ns.L["on now"], "the Faire on now: first, green")
+	for i = 2, #nav.entries do
+		Check(not nav.entries[i].active and (i == 2 or nav.entries[i - 1].text <= nav.entries[i].text), "the rest as they were, by name")
+	end
+	Check(Browser.key == darkmoon.id, "none chosen yet: the one on now opens")
+	Check((page.info:GetText() or ""):find(ns.L["On now"], 1, true) ~= nil, "its page says it's on now")
+	Check((Mock.calendarOpened or 0) == 1, "the calendar still asked only once")
+	-- its quests onTop: a tab, the list under it
+	local points = rawget(page.list.scroll, "__points")
+	Check(page.tabs[1]:IsShown() and page.tabs[2]:IsShown() and points[#points][3] == -72, "the page's tabs over its list")
+	local quests, items = 0, 0
+	for _, entry in ipairs(page.list.entries) do
+		quests = quests + (entry.quest and 1 or 0)
+		items = items + (entry.item and 1 or 0)
+	end
+	Check(quests > 0 and items == 0, "the quests' tab: its quests, no items")
+	Check(page.tabs[1].Text:GetText() == ns.L["Quests (%d)"]:format(#darkmoon.quests), "the tab says how many")
+	-- the items' tab
+	Mock.Call(page.tabs[2]:GetScript("OnClick"), page.tabs[2], "LeftButton")
+	Mock.RunTimers()
+	quests, items = 0, 0
+	for _, entry in ipairs(page.list.entries) do
+		quests = quests + (entry.quest and 1 or 0)
+		items = items + (entry.item and 1 or 0)
+	end
+	Check(quests == 0 and items > 0 and Browser.state.events.part == "items", "the items' tab: its items, no quests")
+	-- in the window's grouping
+	ns.db.groupBy = "skill"
+	Browser:ShowSelection()
+	local grouped = false
+	for _, entry in ipairs(page.list.entries) do
+		grouped = grouped or (entry.kind == "header" and entry.group ~= nil)
+	end
+	Check(grouped, "the items in the window's grouping")
+	ns.db.groupBy = nil
+	-- a holiday with no items: its quests, whatever was chosen last
+	Browser:Select(harvest.id)
+	Mock.RunTimers()
+	quests = 0
+	for _, entry in ipairs(page.list.entries) do
+		quests = quests + (entry.quest and 1 or 0)
+	end
+	Check(quests > 0, "no items: its quests")
+	Browser:Select(darkmoon.id)
+	Mock.RunTimers()
+	Check(page.list.entries[1] and page.list.entries[1].item ~= nil, "back at the Faire: the items, chosen last")
+	-- one with no quests: its items, though quests were chosen last
+	local itemsOnly = { id = 9999, name = "Items Only", quests = {}, items = { darkmoon.items[1] } }
+	table.insert(ns.Events, itemsOnly)
+	Browser.state.events.part = "quests"
+	Browser:Select(itemsOnly.id)
+	Mock.RunTimers()
+	Check(page.list.entries[1] and page.list.entries[1].item == darkmoon.items[1], "no quests: its items")
+	table.remove(ns.Events)
+	-- other pages: no tabs, the list right under the title
+	Browser:Search("spell")
+	Mock.RunTimers()
+	Check(not page.tabs[1]:IsShown(), "a search: no tabs")
+	Browser:ClearSearch()
+	Browser:SelectTab("factions")
+	Mock.RunTimers()
+	points = rawget(page.list.scroll, "__points")
+	Check(not page.tabs[1]:IsShown() and points[#points][3] == -46, "another tab: no tabs, the list under the title")
+	Mock.holidays, Mock.calendarShift = nil, nil
+	Browser.state.events.part = nil
+end)()
+
+-- the windows' grouping: as is, by level, by skill, by the player's class; every window's lists
+;(function()
+	local CLOTH, DAGGER, RING, QUEST, RECIPE = 7 * 4000, 7 * 4000 + 1, 7 * 4000 + 3, 7 * 4000 + 2, 7 * 4000 + 4
+	-- how gear sits with a class: a warrior at 40 wears plate, at 39 mail; cloth below its best
+	Check(Views.ClassFit(DAGGER, 1, 40) == "for" and Views.ClassFit(RING, 1, 40) == "for", "a warrior's dagger and ring")
+	Check(Views.ClassFit(CLOTH, 1, 40) == "wear", "cloth: a warrior can wear it")
+	Check(Views.ClassFit(QUEST, 1, 40) == "other" and Views.ClassFit(RECIPE, 1, 40) == "other", "not gear")
+	Mock.armour = { [1] = 4, [2] = 3, [3] = 2, [4] = 1, [5] = 0 }
+	Check(Views.ClassFit(1, 1, 40) == "for" and Views.ClassFit(1, 1, 39) == "not", "plate: a warrior's from 40")
+	Check(Views.ClassFit(2, 1, 39) == "for" and Views.ClassFit(2, 1, 40) == "wear", "mail: before 40 a warrior's best")
+	Check(Views.ClassFit(2, 3, 39) == "not" and Views.ClassFit(2, 3, 40) == "for" and Views.ClassFit(3, 3, 40) == "wear", "a hunter's mail from 40")
+	Check(Views.ClassFit(1, 5, 60) == "not" and Views.ClassFit(3, 5, 60) == "not" and Views.ClassFit(4, 5, 60) == "for", "a priest: cloth only")
+	Check(Views.ClassFit(3, 4, 60) == "for" and Views.ClassFit(2, 4, 60) == "not", "a rogue: leather")
+	Check(Views.ClassFit(DAGGER, 5, 60) == "for" and Views.ClassFit(DAGGER, 2, 60) == "not", "daggers: a priest's, not a paladin's")
+	Mock.armour = { [1] = { 1, "INVTYPE_CLOAK" }, [2] = { 6, "INVTYPE_SHIELD" }, [3] = { 8, "INVTYPE_RELIC" } }
+	Check(Views.ClassFit(1, 1, 60) == "for", "a cloak: anyone's, though it's cloth")
+	Check(Views.ClassFit(2, 1, 60) == "for" and Views.ClassFit(2, 4, 60) == "not", "a shield: a warrior's, not a rogue's")
+	Check(Views.ClassFit(3, 11, 60) == "for" and Views.ClassFit(3, 7, 60) == "not", "an idol: a druid's only")
+	Mock.armour = nil
+	-- what's only for some classes (the data's): theirs, not the others'
+	local mageOnly
+	for id, mask in pairs(ns.ItemClasses) do
+		if mask == 128 then
+			mageOnly = id
+			break
+		end
+	end
+	Check(mageOnly ~= nil, "an item only for mages in the data")
+	Check(Views.ClassFit(mageOnly, 1, 60) == "not" and Views.ClassFit(mageOnly, 8, 60) ~= "not", "a mage's item: not a warrior's")
+
+	-- an entry's group under each grouping
+	local G = Views.GroupOf
+	local key, place, label = G({ item = 16367 }, "level")
+	Check(ns.ItemLevel[16367] == 55 and key == "level51" and place == 51 and label == ns.L["Levels %d–%d"]:format(51, 55), "level 55: levels 51–55")
+	Mock.level = 53
+	Check(select(3, G({ item = 16367 }, "level")):find("ReadyCheck", 1, true) ~= nil, "the player's own levels marked")
+	Mock.level = nil
+	-- (the game hasn't sent it: what level it needs isn't known either)
+	Mock.itemsLoaded = false
+	Check(G({ item = QUEST }, "level") == "any" and select(2, G({ item = QUEST }, "level")) == 1000, "no level needed: last")
+	Mock.itemsLoaded = true
+	Check(G({ recipe = { k = 230, i = CLOTH } }, "skill") == "skill225" and select(3, G({ recipe = { k = 230 } }, "skill")) == ns.L["Skill %d–%d"]:format(225, 249),
+		"a recipe at 230: skill 225–249")
+	Check(select(3, G({ recipe = { k = 1 } }, "skill")) == ns.L["Skill %d–%d"]:format(1, 24), "the first: from 1")
+	Check(G({ item = DAGGER }, "skill") == "weapon15" and select(3, G({ item = DAGGER }, "skill")) == "Daggers", "a dagger: Daggers")
+	Check(G({ item = CLOTH }, "skill") == "armor1" and G({ item = RING }, "skill") == "accessory", "cloth and a ring")
+	Check(G({ item = 288206 }, "skill") == "prof171", "a recipe item: its profession")
+	Check(G({ item = CLOTH }, "class") == "wear" and G({ item = DAGGER }, "class") == "for", "the class: the player's (a warrior)")
+	Check(G({ recipe = { k = 1, i = DAGGER } }, "class") == "for" and G({ recipe = { k = 1 } }, "class") == "other", "a recipe: what it makes")
+
+	-- a list regrouped: its title, vendors and their header first; each item once under its group
+	local titleRow = { text = "title", height = 40 }
+	local quarter, npc = { kind = "header", text = "Quartermasters" }, { text = "npc" }
+	local function Cell(id)
+		return { cell = true, item = id, text = tostring(id) }
+	end
+	local a, b, c, d, again = Cell(DAGGER), Cell(CLOTH), Cell(RING), Cell(QUEST), Cell(DAGGER)
+	local list = { titleRow, quarter, npc, { kind = "header", text = "Friendly" }, a, b, c, { kind = "header", text = "Honored" }, again, d }
+	Check(Views.Regroup(list, "default") == list, "as is: the list itself")
+	local out = Views.Regroup(list, "class")
+	local shape = {}
+	for _, entry in ipairs(out) do
+		shape[#shape + 1] = entry.kind == "header" and ("[" .. (entry.group or entry.text) .. " " .. (entry.right or "") .. "]") or entry.text
+	end
+	local want = ("title [Quartermasters ] npc [for 2] %d %d [wear 1] %d [other 1] %d"):format(DAGGER, RING, CLOTH, QUEST)
+	Check(table.concat(shape, " ") == want, "regrouped by class: " .. table.concat(shape, " "))
+	local small = Views.Regroup({ a, b }, "class", true)
+	Check(#small == 4 and small[1].kind == "text" and small[1].group == "for" and small[3].group == "wear", "the narrow panels: the groups as small lines")
+	Check(Views.Regroup({ titleRow, npc }, "level")[1] == titleRow, "no cells: as it was")
+
+	-- the window's button: the next, right-click the one before, round again
+	local button = frame.grouping
+	Check(Views.Grouping() == "default" and button:GetText() == ns.L["Grouping: as is"], "as is to start with")
+	Mock.Call(button:GetScript("OnClick"), button, "LeftButton")
+	Check(ns.db.groupBy == "level" and button:GetText() == ns.L["Grouping: by level"], "a click: by level")
+	Mock.Call(button:GetScript("OnClick"), button, "RightButton")
+	Check(Views.Grouping() == "default", "right-click: back")
+	Mock.Call(button:GetScript("OnClick"), button, "RightButton")
+	Check(Views.Grouping() == "class", "from the first, back to the last")
+	Mock.Call(button:GetScript("OnEnter"), button)
+	GameTooltip:Hide()
+
+	-- every window: a dungeon's loot, by class
+	Browser:Open("dungeons", ns.InstanceKey(deadmines))
+	Mock.RunTimers()
+	local loot = frame.instance
+	loot:SetTab("loot")
+	local allRow = loot.bosses.entries[1]
+	Mock.Call(allRow.onClick, allRow, "LeftButton", fakeRow)
+	Mock.RunTimers()
+	local headers, lootCells = 0, 0
+	local group
+	for _, entry in ipairs(loot.list.entries) do
+		if entry.kind == "header" then
+			headers = headers + 1
+			group = entry.group
+		elseif entry.cell then
+			lootCells = lootCells + 1
+			Check(group ~= nil and Views.ClassFit(entry.item) == group, "the dungeon's loot under its class group")
+		end
+	end
+	Check(headers >= 2 and lootCells > 5, ("the dungeon's loot by class: %d groups, %d items"):format(headers, lootCells))
+	-- the narrow panel: each boss's loot in the groups, small lines
+	local panel = ns.InstanceView:Create(UIParent, true)
+	panel:SetInstance(deadmines)
+	for _, boss in ipairs(deadmines.bosses) do
+		ns.db.collapsed[deadmines.map .. ":" .. boss.name] = false
+	end
+	local groupLines, items = 0, 0
+	local last
+	for _, entry in ipairs(panel:FoldedEntries()) do
+		if entry.kind == "text" and entry.group then
+			groupLines = groupLines + 1
+		elseif entry.cell then
+			items = items + 1
+			Check(last and (last.kind == "text" and last.group or last.cell), "a boss's item under a group's line")
+		end
+		last = entry
+	end
+	Check(groupLines >= 2 and items > 5, ("the narrow panel: %d lines, %d items"):format(groupLines, items))
+	-- a profession's page, by level: each recipe once
+	ns.db.groupBy = "level"
+	local bs = ProfessionOf(164)
+	Browser:Open("professions", bs.id .. ":chest")
+	Mock.RunTimers()
+	local seen, levels = {}, 0
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.kind == "header" then
+			levels = levels + 1
+			Check(entry.group == "any" or entry.group:match("^level%d+$"), "a level's header")
+		elseif entry.recipe then
+			Check(not seen[entry.recipe], "each recipe once")
+			seen[entry.recipe] = true
+		end
+	end
+	Check(levels >= 2, "Blacksmithing's chests by level: " .. levels)
+	-- a faction's page, by skill: its quartermasters still under their header
+	ns.db.groupBy = "skill"
+	local vendorFaction
+	for _, faction in ipairs(ns.Factions) do
+		if #faction.vendors > 0 and #faction.items >= 8 then
+			vendorFaction = faction
+			break
+		end
+	end
+	Browser:Open("factions", vendorFaction.id)
+	Mock.RunTimers()
+	local factionRows = frame.page.list.entries
+	Check(factionRows[1].kind == "header" and factionRows[1].text == ns.L["Quartermasters"] and factionRows[2].kind ~= "header", "the quartermasters first, under their header")
+	local skillHeaders = 0
+	for _, entry in ipairs(factionRows) do
+		skillHeaders = skillHeaders + ((entry.kind == "header" and entry.group) and 1 or 0)
+	end
+	Check(skillHeaders >= 1, "its items under the skill's groups")
+	-- the slash command
+	SlashCmdList.DLOOTTABLE("group level")
+	Check(Views.Grouping() == "level", "/dlt group level")
+	SlashCmdList.DLOOTTABLE("group")
+	Check(Views.Grouping() == "skill", "/dlt group: the next")
+	ns.db.groupBy = nil
+	Mock.RunTimers()
+end)()
+
+-- armour of two kinds on a slot's page: each kind down its own column, leather in the first, mail in
+-- the second (a run between headers: line by line, the other things under them); as they come when
+-- the width doesn't hold them, with more kinds than columns, one kind, and on the Sets page
+-- (a function of its own: the main chunk is near Lua 5.1's 200 locals)
+;(function()
+	local lw = ProfessionOf(165)
+	local list = frame.page.list
+	local page
+	for _, section in ipairs(Views.ProfessionSections(lw).list) do
+		if section.key ~= "sets" and #section.things >= 8 then
+			page = section
+			break
+		end
+	end
+	Check(page ~= nil, "a page of Leatherworking's with 8 recipes")
+	-- (its things: the first and every third after it mail, the rest leather, the fifth not armour)
+	local function Kinds(pick)
+		Mock.armour = {}
+		for i, recipe in ipairs(page.things) do
+			if recipe.i then
+				Mock.armour[recipe.i] = pick(i)
+			end
+		end
+	end
+	Kinds(function(i)
+		return i == 5 and 0 or i % 3 == 1 and 3 or 2
+	end)
+	ns.db.minQuality = 0
+	list.scroll:SetWidth(800)
+	Browser:Open("professions", lw.id .. ":" .. page.key)
+	Mock.RunTimers()
+	local function Cells()
+		local n = 0
+		for _, entry in ipairs(list.given) do
+			n = n + (entry.cell and 1 or 0)
+		end
+		return n
+	end
+	-- each run between headers: its leather and mail cells, in the order given, and the rest
+	local function Runs(entries)
+		local runs, run = {}, nil
+		for _, entry in ipairs(entries) do
+			if entry.cell then
+				if not run then
+					run = { [2] = {}, [3] = {}, rest = {}, all = {} }
+					runs[#runs + 1] = run
+				end
+				local kind = Mock.armour[entry.item]
+				local into = (kind == 2 or kind == 3) and run[kind] or run.rest
+				into[#into + 1] = entry
+				run.all[#run.all + 1] = entry
+			else
+				run = nil
+			end
+		end
+		return runs
+	end
+	Check(#list.entries == #list.given and Cells() >= 8, "nothing lost laying them out")
+	local lastY, both, rested = -1, 0, 0
+	for _, entry in ipairs(list.entries) do
+		Check(entry._y >= lastY, "laid out top to bottom (the list finds the rows in sight by it)")
+		lastY = entry._y
+	end
+	local given, laid = Runs(list.given), Runs(list.entries)
+	Check(#given == #laid and #given > 0, "the same runs between the same headers")
+	for r, run in ipairs(laid) do
+		for kind = 2, 3 do
+			Check(#run[kind] == #given[r][kind], "every cell of its kind in its run")
+			for k, cell in ipairs(run[kind]) do
+				Check(cell == given[r][kind][k], "a column in the order given")
+				Check(cell.col == kind - 1 and cell.cols == 2, "its own column")
+				Check(cell._x == (kind == 2 and 0 or 400) and cell._w > 350 and cell._w < 400, "leather left, mail right, half the width each")
+				Check(k == 1 or cell._y > run[kind][k - 1]._y, "one under another")
+				local other = run[5 - kind][k]
+				if other then
+					Check(other._y == cell._y and other._h == cell._h, "side by side with the other kind's of its line")
+					both = both + 1
+				end
+			end
+		end
+		local bottom = -1
+		for kind = 2, 3 do
+			for _, cell in ipairs(run[kind]) do
+				bottom = math.max(bottom, cell._y)
+			end
+		end
+		for k, cell in ipairs(run.rest) do
+			Check(cell.col == nil and cell._y > bottom, "the rest under the columns")
+			Check(cell._x == ((k - 1) % 2 == 0 and 0 or 400), "two to a line")
+			rested = rested + 1
+		end
+	end
+	Check(both > 0 and rested >= 1, ("lines of both kinds (%d), and the one not armour under them (%d)"):format(both, rested))
+	-- too narrow for two: as they came, one to a line (the window made narrower: the list again)
+	local original = list.given
+	list.scroll:SetWidth(400)
+	Check(list.columns == 1, "one column")
+	for i, entry in ipairs(list.entries) do
+		Check(entry == original[i] and (not entry.cell or entry._x == 0) and entry._col == nil, "as they came")
+	end
+	list.scroll:SetWidth(800)
+	Check(list.entries[1] == list.given[1] and list.columns == 3, "wide again")
+	local split = false
+	for _, entry in ipairs(list.entries) do
+		split = split or (entry.cell and entry._x == 400)
+	end
+	Check(split, "and in columns again")
+	-- four kinds, three columns at most: as they come, three to a line
+	Kinds(function(i)
+		return (i - 1) % 4 + 1
+	end)
+	Browser:ShowSelection(true)
+	local flowing = 0
+	for _, entry in ipairs(list.entries) do
+		if entry.cell then
+			flowing = flowing + 1
+			Check(entry.cols == 4 and entry._col == nil, "four kinds: no columns of their own")
+		end
+	end
+	Check(flowing > 0 and list.entries[1] == list.given[1], "as they come")
+	-- one kind: nothing to put apart
+	Kinds(function()
+		return 2
+	end)
+	Browser:ShowSelection(true)
+	for _, entry in ipairs(list.entries) do
+		Check(entry.col == nil and entry._col == nil, "one kind: no columns")
+	end
+	-- the Sets page: each set's pieces as the set has them
+	local sets = Views.ProfessionSections(lw).byKey.sets
+	Check(sets ~= nil, "Leatherworking's sets")
+	Mock.armour = {}
+	for i, recipe in ipairs(sets.things) do
+		Mock.armour[recipe.i] = i % 2 == 0 and 3 or 2
+	end
+	Browser:Open("professions", lw.id .. ":sets")
+	Mock.RunTimers()
+	for _, entry in ipairs(list.entries) do
+		Check(entry.col == nil, "the Sets page: no columns")
+	end
+	Mock.armour = nil
+	list.scroll:SetHeight(0)
+
+	-- the layout itself, on a list of its own: three leather, a mail and three other things under a
+	-- header, then a run of none of their own
+	local lone = ns.Widgets.List(UIParent)
+	lone.scroll:SetSize(800, 300)
+	local function Cell(name, col)
+		return { cell = true, text = name, col = col, cols = col and 2 or nil }
+	end
+	local l1, l2, l3, m1 = Cell("l1", 1), Cell("l2", 1), Cell("l3", 1), Cell("m1", 2)
+	local o1, o2, o3 = Cell("o1"), Cell("o2"), Cell("o3")
+	local h1, h2 = { kind = "header", text = "h1" }, { kind = "header", text = "h2" }
+	local a1, a2, a3, a4 = Cell("a1"), Cell("a2"), Cell("a3"), Cell("a4")
+	lone:SetEntries({ h1, l1, o1, m1, l2, o2, l3, o3, h2, a1, a2, a3, a4 })
+	local laidOut = {}
+	for _, entry in ipairs(lone.entries) do
+		laidOut[#laidOut + 1] = entry.text
+	end
+	Check(table.concat(laidOut, " ") == "h1 l1 m1 l2 l3 o1 o2 o3 h2 a1 a2 a3 a4", "laid out line by line: " .. table.concat(laidOut, " "))
+	local function At(cell, x, line)
+		return cell._x == x and cell._y == 24 + (line - 1) * 22
+	end
+	Check(At(l1, 0, 1) and At(m1, 400, 1) and At(l2, 0, 2) and At(l3, 0, 3), "leather down the first column, mail the second")
+	Check(At(o1, 0, 4) and At(o2, 400, 4) and At(o3, 0, 5), "the rest two to a line under them")
+	Check(h2._y == 24 + 5 * 22 and a1._x == 0 and a2._x == 266 and a3._x == 533 and a4._x == 0 and a4._y == a1._y + 22,
+		"a run of none of their own: three to a line, the width's")
+	-- mail longer than leather: its place in the lines after leather has run out
+	local m2, m3 = Cell("m2", 2), Cell("m3", 2)
+	lone:SetEntries({ h1, l1, m1, m2, m3 })
+	Check(At(l1, 0, 1) and At(m1, 400, 1) and At(m2, 400, 2) and At(m3, 400, 3), "a column on its own past the other's end")
+end)()
 
 ------------------------------------------------------------------------
 

@@ -5,8 +5,19 @@
 -- A list shows entries: tables with
 --   kind      "header" (a section's title, folds), "row" (the default), "text" (wrapping lines),
 --             "space" (a gap)
---   text, sub the line and a smaller second line under it; right: text on the right
+--   text, sub the line and a smaller second line under it; sub2: a third (a taller row);
+--             right: text on the right; tag: a short gold word beside it, on the name's line
+--             (the slot an item is worn in, or its category)
 --   icon      a texture (file ID or path); quality: its border in the item quality's colour
+--   portrait  a creature's look (a CreatureDisplayInfo ID): its portrait in the icon's place (the
+--             icon shows where the game can't draw it)
+--   second    a small icon at the right end, a button of its own: { icon, quality,
+--             onEnter(entry, button), onClick(entry, mouseButton, button) } (a recipe's item)
+--   cell      side by side with the cells next to it, as many columns as the list's width
+--             holds (CELL_W each, three at most): the loot tables' grid
+--   col, cols a cell's own column of cols (armour of each kind down its own: leather in the first,
+--             mail in the second), when the width holds cols; the cells of a run between headers
+--             without one flow under them
 --   status    a small texture before the icon (a quest's state); indent: steps to the right
 --   folded    a header's fold state (nil: it doesn't fold); selected: drawn as chosen
 --   onClick(entry, mouseButton), onEnter(entry, row), height
@@ -18,9 +29,25 @@ local Skin = ns.Skin
 local Widgets = {}
 ns.Widgets = Widgets
 
-local ROW_H, SUB_H, HEADER_H, SPACE_H = 22, 32, 24, 8
+local ROW_H, SUB_H, HEADER_H, SPACE_H, CELL_H = 22, 32, 24, 8, 46
+local CELL_W, MAX_COLUMNS, CELL_GAP = 250, 3, 3
 local INDENT = 14
+local TAG_W = 90 -- (a tag longer than this ends in "...")
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+
+-- A creature's portrait on texture, from its look (a CreatureDisplayInfo ID); false where the game
+-- can't draw it (no look, or the client lacks the call).
+function Widgets.Portrait(texture, look)
+	if not look or type(SetPortraitTextureFromCreatureDisplayID) ~= "function" then
+		return false
+	end
+	texture:SetTexture(nil)
+	texture:SetTexCoord(0, 1, 0, 1)
+	local ok = pcall(SetPortraitTextureFromCreatureDisplayID, texture, look)
+	local drawn = ok and texture:GetTexture()
+	return drawn ~= nil and drawn ~= 0 and drawn ~= ""
+end
+Widgets.SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
 
 ------------------------------------------------------------------------
 -- Rows
@@ -51,6 +78,48 @@ local function OnClick(row, button)
 	end
 end
 
+-- (the small icon at a row's right end: its entry's second)
+local function SecondEnter(button)
+	local entry = button:GetParent().entry
+	if entry and entry.second and entry.second.onEnter then
+		entry.second.onEnter(entry, button)
+	end
+end
+
+local function SecondLeave()
+	GameTooltip:Hide()
+	if ResetCursor then
+		ResetCursor()
+	end
+end
+
+local function SecondClick(button, mouse)
+	local entry = button:GetParent().entry
+	if entry and entry.second and entry.second.onClick then
+		entry.second.onClick(entry, mouse, button)
+	end
+end
+
+local function CreateSecond(row)
+	local second = CreateFrame("Button", nil, row)
+	second:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	second.edge = second:CreateTexture(nil, "ARTWORK", nil, 1)
+	second.edge:SetTexture(WHITE)
+	second.edge:SetPoint("TOPLEFT", -1, 1)
+	second.edge:SetPoint("BOTTOMRIGHT", 1, -1)
+	second.icon = second:CreateTexture(nil, "ARTWORK", nil, 2)
+	second.icon:SetAllPoints()
+	second.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	local hl = second:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetAllPoints()
+	hl:SetColorTexture(1, 1, 1, 0.25)
+	second:SetScript("OnEnter", SecondEnter)
+	second:SetScript("OnLeave", SecondLeave)
+	second:SetScript("OnClick", SecondClick)
+	second:Hide()
+	return second
+end
+
 local function CreateRow(list)
 	local row = CreateFrame("Button", nil, list.child)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -79,12 +148,21 @@ local function CreateRow(list)
 	row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	row.sub:SetJustifyH("LEFT")
 	row.sub:SetWordWrap(false)
+	row.sub2 = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	row.sub2:SetJustifyH("LEFT")
+	row.sub2:SetWordWrap(false)
 	row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 	row.right:SetJustifyH("RIGHT")
 	row.right:SetWordWrap(false)
+	row.tag = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	row.tag:SetJustifyH("RIGHT")
+	row.tag:SetWordWrap(false)
+	row.second = CreateSecond(row)
 	Skin:Font(row.text)
 	Skin:Font(row.sub)
+	Skin:Font(row.sub2)
 	Skin:Font(row.right)
+	Skin:Font(row.tag)
 	row:SetScript("OnEnter", OnEnter)
 	row:SetScript("OnLeave", OnLeave)
 	row:SetScript("OnClick", OnClick)
@@ -97,12 +175,12 @@ local function SetRow(row, entry, width)
 	local x = 4 + (entry.indent or 0) * INDENT
 	local r, g, b = Skin:Accent()
 
-	row.band:SetShown(kind == "header" or entry.selected or entry.band and true or false)
+	row.band:SetShown(kind == "header" or entry.selected or (entry.band or entry.cell) and true or false)
 	if kind == "header" then
 		row.band:SetVertexColor(r, g, b, 0.14)
 	elseif entry.selected then
 		row.band:SetVertexColor(r, g, b, 0.22)
-	elseif entry.band then
+	elseif entry.band or entry.cell then
 		row.band:SetVertexColor(1, 1, 1, 0.04)
 	end
 	row.mark:SetShown(entry.selected and true or false)
@@ -131,9 +209,13 @@ local function SetRow(row, entry, width)
 	end
 
 	local height = row:GetHeight()
+	local tall = entry.sub2 and kind ~= "text"
 	if entry.icon then
-		local size = entry.sub and 24 or math.min(18, height - 4)
-		row.icon:SetTexture(entry.icon)
+		local size = tall and 32 or entry.sub and 24 or math.min(18, height - 4)
+		if not Widgets.Portrait(row.icon, entry.portrait) then
+			row.icon:SetTexture(entry.icon)
+			row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		end
 		row.icon:SetDesaturated(entry.iconGrey and true or false)
 		row.icon:SetSize(size, size)
 		row.icon:ClearAllPoints()
@@ -155,6 +237,32 @@ local function SetRow(row, entry, width)
 		row.edge:Hide()
 	end
 
+	-- the small icon at the right end: in a tall row under the right text, else beside it
+	local second = entry.second
+	local secondW = 0
+	if second then
+		local size = tall and 22 or math.max(12, math.min(22, height - 8))
+		local button = row.second
+		button:SetSize(size, size)
+		button:ClearAllPoints()
+		if tall then
+			button:SetPoint("BOTTOMRIGHT", -6, 5)
+		else
+			button:SetPoint("RIGHT", -6, 0)
+		end
+		button.icon:SetTexture(second.icon or 134400)
+		if second.quality and second.quality >= 2 then
+			local qr, qg, qb = ns.QualityColor(second.quality)
+			button.edge:SetVertexColor(qr, qg, qb, 0.9)
+		else
+			button.edge:SetVertexColor(0, 0, 0, 0.9)
+		end
+		button:Show()
+		secondW = size + 8
+	else
+		row.second:Hide()
+	end
+
 	row.right:SetText(entry.right or "")
 	if entry.rightColor then
 		row.right:SetTextColor(unpack(entry.rightColor))
@@ -162,8 +270,35 @@ local function SetRow(row, entry, width)
 		row.right:SetTextColor(0.8, 0.8, 0.8)
 	end
 	row.right:ClearAllPoints()
-	row.right:SetPoint("RIGHT", -6, 0)
 	local rightW = entry.right and (row.right:GetStringWidth() + 10) or 0
+	if tall then
+		row.right:SetPoint("TOPRIGHT", -6, -6)
+	else
+		row.right:SetPoint("RIGHT", -6 - secondW, 0)
+		rightW = rightW + secondW
+	end
+
+	-- the tag: left of the right text, on the name's line, which gives up its room
+	row.tag:ClearAllPoints()
+	local tagW = 0
+	if entry.tag and entry.tag ~= "" and kind ~= "text" and kind ~= "header" then
+		row.tag:SetWidth(TAG_W)
+		row.tag:SetText(entry.tag)
+		row.tag:SetTextColor(1, 0.82, 0)
+		local w = math.min(math.ceil(row.tag:GetStringWidth()) + 2, TAG_W)
+		row.tag:SetWidth(w)
+		if tall then
+			row.tag:SetPoint("TOPRIGHT", -6 - rightW, -6)
+		elseif entry.sub then
+			row.tag:SetPoint("BOTTOMRIGHT", row, "RIGHT", -6 - rightW, 1)
+		else
+			row.tag:SetPoint("RIGHT", -6 - rightW, 0)
+		end
+		row.tag:Show()
+		tagW = w + 8
+	else
+		row.tag:Hide()
+	end
 
 	row.text:SetFontObject(kind == "header" and "GameFontNormal" or (entry.font or "GameFontHighlight"))
 	Skin:Font(row.text)
@@ -178,20 +313,35 @@ local function SetRow(row, entry, width)
 	end
 	row.text:ClearAllPoints()
 	row.sub:ClearAllPoints()
+	row.sub2:ClearAllPoints()
+	row.sub2:Hide()
 	if kind == "text" then
 		row.text:SetPoint("TOPLEFT", x, -3)
 		row.text:SetPoint("BOTTOMRIGHT", -6 - rightW, 3)
 		row.sub:Hide()
+	elseif tall then
+		-- (three lines from the top: the name, what it is, and more; the right text beside the name,
+		-- the small icon beside the two under it)
+		row.text:SetPoint("TOPLEFT", x, -5)
+		row.text:SetPoint("TOPRIGHT", -6 - rightW - tagW, -5)
+		row.sub:SetPoint("TOPLEFT", x, -19)
+		row.sub:SetPoint("TOPRIGHT", -6 - secondW, -19)
+		row.sub:SetText(entry.sub or "")
+		row.sub:Show()
+		row.sub2:SetPoint("TOPLEFT", x, -31)
+		row.sub2:SetPoint("TOPRIGHT", -6 - secondW, -31)
+		row.sub2:SetText(entry.sub2)
+		row.sub2:Show()
 	elseif entry.sub then
 		row.text:SetPoint("BOTTOMLEFT", row, "LEFT", x, 1)
-		row.text:SetPoint("BOTTOMRIGHT", row, "RIGHT", -6 - rightW, 1)
+		row.text:SetPoint("BOTTOMRIGHT", row, "RIGHT", -6 - rightW - tagW, 1)
 		row.sub:SetPoint("TOPLEFT", row, "LEFT", x, -1)
 		row.sub:SetPoint("TOPRIGHT", row, "RIGHT", -6 - rightW, -1)
 		row.sub:SetText(entry.sub)
 		row.sub:Show()
 	else
 		row.text:SetPoint("LEFT", x, 0)
-		row.text:SetPoint("RIGHT", -6 - rightW, 0)
+		row.text:SetPoint("RIGHT", -6 - rightW - tagW, 0)
 		row.sub:Hide()
 	end
 	row:EnableMouse(kind ~= "space")
@@ -306,7 +456,7 @@ function Widgets.List(parent)
 	scroll:SetScript("OnSizeChanged", function(_, width)
 		list.child:SetWidth(math.max(1, width or scroll:GetWidth()))
 		if list.measuredWidth ~= math.floor(width or 0) then
-			list:SetEntries(list.entries, true)
+			list:SetEntries(list.given or list.entries, true)
 		else
 			-- (only taller or shorter: the scroll kept within the new range)
 			list:Clamp()
@@ -328,6 +478,10 @@ end
 
 function List:SetPoint(...)
 	self.scroll:SetPoint(...)
+end
+
+function List:ClearAllPoints()
+	self.scroll:ClearAllPoints()
 end
 
 -- How far the list scrolls: its entries' height past what's in sight (the game's own figure is
@@ -383,15 +537,97 @@ function List:SetShown(shown)
 	self.scroll:SetShown(shown)
 end
 
+-- The cells of each run between headers whose cells have their own columns (col of cols, the width
+-- holding cols), in the order they're laid out in: line by line, the first of each column, then
+-- the second... (a column that has run out leaves its place empty), then those with none. Each gets
+-- _col (its place in its line: a line starts at a place not past the last one's) and _cols; the rest
+-- flow as many to a line as the width holds.
+local function Arrange(entries, columns)
+	for _, entry in ipairs(entries) do
+		entry._col, entry._cols = nil, nil
+	end
+	local out, split = {}, false
+	local i = 1
+	while i <= #entries do
+		local entry = entries[i]
+		local j = i
+		while j <= #entries and entries[j].cell and (entries[j].kind or "row") == "row" do
+			j = j + 1
+		end
+		if j == i then
+			out[#out + 1] = entry
+			i = i + 1
+		else
+			local cols = 0
+			for k = i, j - 1 do
+				cols = math.max(cols, entries[k].col and entries[k].cols or 0)
+			end
+			if cols >= 2 and cols <= columns then
+				split = true
+				local byCol, rest, rows = {}, {}, 0
+				for c = 1, cols do
+					byCol[c] = {}
+				end
+				for k = i, j - 1 do
+					local cell = entries[k]
+					local list = cell.col and byCol[cell.col] or rest
+					list[#list + 1] = cell
+				end
+				for c = 1, cols do
+					rows = math.max(rows, #byCol[c])
+				end
+				-- (a line's columns are among the last one's: the ones that haven't run out)
+				for r = 1, rows do
+					for c = 1, cols do
+						local cell = byCol[c][r]
+						if cell then
+							cell._col, cell._cols = c, cols
+							out[#out + 1] = cell
+						end
+					end
+				end
+				for k, cell in ipairs(rest) do
+					cell._col, cell._cols = (k - 1) % cols + 1, cols
+					out[#out + 1] = cell
+				end
+			else
+				for k = i, j - 1 do
+					out[#out + 1] = entries[k]
+				end
+			end
+			i = j
+		end
+	end
+	if not split then
+		return entries
+	end
+	return out
+end
+
 -- New entries; the list keeps its scroll with keep (a refresh of the same view).
 function List:SetEntries(entries, keep)
-	self.entries = entries or {}
+	entries = entries or {}
 	if not keep then
 		self.scrollTarget = nil
 	end
 	local width = self.scroll:GetWidth() or 0
 	self.measuredWidth = math.floor(width)
+	-- (cells side by side, as many as the width holds; a line of them as tall as its tallest)
+	local columns = math.max(1, math.min(MAX_COLUMNS, math.floor(width / CELL_W)))
+	self.given = entries
+	self.entries = Arrange(entries, columns)
 	local y = 0
+	local line, lineH, lineCols, lineLast = {}, 0, nil, 0
+	local function EndLine()
+		for _, cell in ipairs(line) do
+			cell._h = lineH
+		end
+		if #line > 0 then
+			y = y + lineH
+		end
+		wipe(line)
+		lineH, lineCols, lineLast = 0, nil, 0
+	end
 	for _, entry in ipairs(self.entries) do
 		local kind = entry.kind or "row"
 		local height = entry.height
@@ -403,12 +639,39 @@ function List:SetEntries(entries, keep)
 			elseif kind == "text" then
 				height = TextHeight(entry.text, width - 12 - (entry.indent or 0) * INDENT, entry.font)
 			else
-				height = entry.sub and SUB_H or ROW_H
+				height = entry.sub2 and CELL_H or entry.sub and SUB_H or ROW_H
 			end
 		end
-		entry._y, entry._h = y, height
-		y = y + height
+		if entry.cell and kind == "row" then
+			-- (its place in the line: its own column's, else the next; a line of other columns ends)
+			local cols = entry._cols or columns
+			local col = entry._col
+			if col then
+				if lineCols ~= cols or col <= lineLast then
+					EndLine()
+				end
+			elseif lineCols == cols and lineLast < cols then
+				col = lineLast + 1
+			else
+				EndLine()
+				col = 1
+			end
+			local cellW = width / cols
+			entry._x = math.floor((col - 1) * cellW)
+			entry._w = math.floor(col * cellW) - entry._x - (cols > 1 and CELL_GAP or 0)
+			entry._y = y
+			line[#line + 1] = entry
+			lineH = math.max(lineH, height)
+			lineCols, lineLast = cols, col
+		else
+			EndLine()
+			entry._x, entry._w = nil, nil
+			entry._y, entry._h = y, height
+			y = y + height
+		end
 	end
+	EndLine()
+	self.columns = columns
 	self.child:SetHeight(math.max(1, y))
 	self.child:SetWidth(math.max(1, width))
 	if not keep then
@@ -455,9 +718,9 @@ function List:Layout()
 		end
 		local row = table.remove(self.pool) or CreateRow(self)
 		row:ClearAllPoints()
-		row:SetPoint("TOPLEFT", self.child, "TOPLEFT", 0, -entry._y)
-		row:SetSize(width, entry._h)
-		SetRow(row, entry, width)
+		row:SetPoint("TOPLEFT", self.child, "TOPLEFT", entry._x or 0, -entry._y)
+		row:SetSize(entry._w or width, entry._h)
+		SetRow(row, entry, entry._w or width)
 		row:Show()
 		table.insert(self.rows, row)
 	end
@@ -538,6 +801,25 @@ function Widgets.Tabs(parent, defs, onSelect)
 			Skin:SelectTab(tab, selected)
 		end
 	end
+	-- (a tab's name changed: its width with it)
+	function tabs.SetLabel(key, text)
+		for _, tab in ipairs(tabs) do
+			if tab.key == key then
+				if tab.Text then
+					tab.Text:SetText(text)
+					tab:SetWidth(math.max(64, tab.Text:GetStringWidth() + 26))
+				else
+					tab:SetText(text)
+					tab:SetWidth(math.max(80, (tab:GetFontString() and tab:GetFontString():GetStringWidth() or 60) + 20))
+				end
+			end
+		end
+	end
+	function tabs.SetShown(shown)
+		for _, tab in ipairs(tabs) do
+			tab:SetShown(shown)
+		end
+	end
 	return tabs
 end
 
@@ -550,7 +832,7 @@ function Widgets.Button(parent, text, width, onClick)
 	return button
 end
 
--- A search box; onChange(text) as the player types (text trimmed, lower case).
+-- A search box; onChange(text) as the player types (text trimmed and folded: Widgets.Fold).
 function Widgets.Search(parent, width, hint, onChange)
 	local box = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
 	box:SetSize(width, 20)
@@ -559,7 +841,7 @@ function Widgets.Search(parent, width, hint, onChange)
 		box.Instructions:SetText(hint)
 	end
 	box:HookScript("OnTextChanged", function(self)
-		onChange(strtrim(self:GetText() or ""):lower())
+		onChange(Widgets.Fold(strtrim(self:GetText() or "")))
 	end)
 	box:SetScript("OnEnterPressed", function(self)
 		self:ClearFocus()
@@ -589,15 +871,106 @@ function Widgets.Check(parent, label, get, set)
 	return check
 end
 
--- Whether text (already lower case) is found in any of the names.
+------------------------------------------------------------------------
+-- Search
+------------------------------------------------------------------------
+
+-- Text as the search compares it: lower case in the scripts of the game's languages (string.lower
+-- knows only A–Z: "Клинок" stayed "Клинок" and "клинок" never found it), ё as е, Latin letters
+-- without their accents (épée: epee), colour codes out.
+local FOLD = {}
+do
+	local function Char(code)
+		return string.char(0xC0 + math.floor(code / 64), 0x80 + code % 64)
+	end
+	-- Cyrillic capitals: Ѐ–Џ and А–Я
+	for code = 0x400, 0x40F do
+		FOLD[Char(code)] = Char(code + 0x50)
+	end
+	for code = 0x410, 0x42F do
+		FOLD[Char(code)] = Char(code + 0x20)
+	end
+	FOLD[Char(0x401)] = Char(0x435)
+	FOLD[Char(0x451)] = Char(0x435)
+	-- Latin-1: the accented letters (capitals and small) as the plain one
+	local PLAIN = {
+		{ 0xC0, 0xC5, "a" }, { 0xC7, 0xC7, "c" }, { 0xC8, 0xCB, "e" }, { 0xCC, 0xCF, "i" }, { 0xD1, 0xD1, "n" },
+		{ 0xD2, 0xD6, "o" }, { 0xD8, 0xD8, "o" }, { 0xD9, 0xDC, "u" }, { 0xDD, 0xDD, "y" },
+	}
+	for _, range in ipairs(PLAIN) do
+		for code = range[1], range[2] do
+			FOLD[Char(code)] = range[3]
+			FOLD[Char(code + 0x20)] = range[3]
+		end
+	end
+	FOLD[Char(0xFF)] = "y"
+	for _, code in ipairs({ 0xC6, 0xD0, 0xDE }) do
+		FOLD[Char(code)] = Char(code + 0x20)
+	end
+end
+
+local folded, foldedCount = {}, 0
+
+function Widgets.Fold(text)
+	if not text then
+		return ""
+	end
+	text = tostring(text)
+	local done = folded[text]
+	if done then
+		return done
+	end
+	local result = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):lower():gsub("[\192-\223][\128-\191]", FOLD)
+	if foldedCount > 40000 then
+		wipe(folded)
+		foldedCount = 0
+	end
+	folded[text] = result
+	foldedCount = foldedCount + 1
+	return result
+end
+
+-- How many letters text has (not bytes: a Cyrillic letter is two).
+function Widgets.Length(text)
+	local _, count = tostring(text or ""):gsub("[^\128-\191]", "")
+	return count
+end
+
+local queries = {}
+
+local function Words(filter)
+	local words = queries[filter]
+	if not words then
+		words = {}
+		for word in filter:gmatch("%S+") do
+			words[#words + 1] = word
+		end
+		queries[filter] = words
+	end
+	return words
+end
+
+-- Whether a search (folded: Widgets.Fold) is found in any of the names: every word of it, in any
+-- order, anywhere in the name ("пламени перч" finds «Перчатки пламени»).
 function Widgets.Matches(filter, ...)
 	if not filter or filter == "" then
 		return true
 	end
+	local words = Words(filter)
 	for i = 1, select("#", ...) do
 		local name = select(i, ...)
-		if name and tostring(name):lower():find(filter, 1, true) then
-			return true
+		if name then
+			name = Widgets.Fold(name)
+			local all = true
+			for _, word in ipairs(words) do
+				if not name:find(word, 1, true) then
+					all = false
+					break
+				end
+			end
+			if all then
+				return true
+			end
 		end
 	end
 	return false

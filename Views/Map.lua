@@ -1,10 +1,13 @@
 -- A dungeon's map: Blizzard's own pictures of its floors (each 4 x 3 tiles of 256, the picture the
 -- top left 1002 x 668 of them; Data/Maps.lua, from OpenMap's data) with the bosses on them. A boss's
--- pin shows its portrait; a click on it opens its loot.
+-- pin shows its portrait and, under it, its name; a click on it opens its loot. WoW Forever's own dungeons, which the game
+-- has no map of: the maps OpenMap ships (drawn by a player, or built from the minimap's pictures),
+-- shown from its folder when it's installed, with who drew them.
 
 local _, ns = ...
 local L = ns.L
 local Skin = ns.Skin
+local Widgets = ns.Widgets
 
 local MapView = {}
 ns.MapView = MapView
@@ -15,10 +18,28 @@ local PIN = 30
 
 local Methods = {}
 
-local function PinEnter(pin)
-	local boss = pin.boss
-	GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
-	GameTooltip:AddLine(ns.BossName(boss), 1, 0.82, 0)
+-- OpenMap's folder is there (its textures are files on disk: they show whether it's on or not)
+local function HasOpenMap()
+	local addons = C_AddOns
+	if addons and addons.DoesAddOnExist then
+		local ok, there = pcall(addons.DoesAddOnExist, "OpenMap")
+		return ok and there and true or false
+	end
+	local info = (addons and addons.GetAddOnInfo) or _G.GetAddOnInfo
+	if not info then
+		return false
+	end
+	local ok, name, _, _, _, reason = pcall(info, "OpenMap")
+	return ok and name ~= nil and reason ~= "MISSING"
+end
+MapView.HasOpenMap = HasOpenMap
+
+-- A boss's tooltip on a map: its name in the player's language, its best drops, what a click does.
+-- (number: its number on the map)
+function MapView.BossTip(owner, boss, number)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	local name = ns.BossName(boss)
+	GameTooltip:AddLine(number and ("%d. %s"):format(number, name) or name, 1, 0.82, 0)
 	local shown = 0
 	for i = 1, #boss.loot, 2 do
 		local id = boss.loot[i]
@@ -32,6 +53,10 @@ local function PinEnter(pin)
 	end
 	GameTooltip:AddLine(L["Click: its loot"], 0.5, 0.5, 0.5)
 	GameTooltip:Show()
+end
+
+local function PinEnter(pin)
+	MapView.BossTip(pin, pin.boss)
 end
 
 local function PinClick(pin)
@@ -60,6 +85,11 @@ local function CreatePin(view)
 	pin.number = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	pin.number:SetPoint("BOTTOMRIGHT", 4, -2)
 	Skin:Font(pin.number)
+	pin.label = pin:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	pin.label:SetPoint("TOP", pin, "BOTTOM", 0, -2)
+	pin.label:SetShadowOffset(1, -1)
+	pin.label:SetShadowColor(0, 0, 0, 1)
+	Skin:Font(pin.label)
 	pin:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
 	pin:SetScript("OnEnter", PinEnter)
 	pin:SetScript("OnLeave", GameTooltip_Hide)
@@ -105,6 +135,10 @@ function MapView:Create(parent)
 	view.empty:SetWidth(320)
 	view.empty:SetText(L["The game has no map of this dungeon."])
 	Skin:Font(view.empty)
+	view.credit = view:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	view.credit:SetPoint("BOTTOMRIGHT", -6, 4)
+	view.credit:SetJustifyH("RIGHT")
+	Skin:Font(view.credit)
 	view:SetScript("OnSizeChanged", function()
 		view:LayoutPage()
 	end)
@@ -117,13 +151,19 @@ function Methods:SetInstance(inst, onBoss)
 	self.onBoss = onBoss
 	self.floors = {}
 	local all = ns.DungeonMaps[inst.map]
+	local openmap, missing = HasOpenMap(), false
 	if all then
 		for _, index in ipairs(inst.floors or {}) do
-			if all[index] then
+			local floor = all[index]
+			if floor and floor.openmap and not openmap then
+				missing = true
+			elseif floor then
 				self.floors[#self.floors + 1] = index
 			end
 		end
 	end
+	self.empty:SetText(missing and L["The game has no map of this dungeon. OpenMap has one: install it to see it here."]
+		or L["The game has no map of this dungeon."])
 	-- (the floor with the most of its bosses first)
 	local places = ns.BossPlaces[inst.map] or {}
 	local count = {}
@@ -151,6 +191,7 @@ function Methods:ShowFloor(i)
 	self.next:SetShown(#floors > 1)
 	if not has then
 		self.floorName:SetText("")
+		self.credit:SetText("")
 		for _, pin in ipairs(self.pins) do
 			pin:Hide()
 		end
@@ -162,6 +203,8 @@ function Methods:ShowFloor(i)
 	for k, tile in ipairs(self.tiles) do
 		tile:SetTexture(floor.tiles[k], nil, nil, "TRILINEAR")
 	end
+	self.credit:SetText(floor.openmap and (floor.credit and L["Map by %s, from OpenMap"]:format(floor.credit)
+		or L["Map from OpenMap"]) or "")
 	local name = floor.name or ns.InstanceName(self.inst)
 	self.floorName:SetText(#floors > 1 and ("%s  |cff998866%d / %d|r"):format(name, self.index, #floors) or name)
 	-- the pins
@@ -176,13 +219,9 @@ function Methods:ShowFloor(i)
 			pin.boss = boss
 			pin.place = place
 			pin.number:SetText(order)
-			local look = place[4]
-			local drawn = false
-			if look and SetPortraitTextureFromCreatureDisplayID then
-				drawn = pcall(SetPortraitTextureFromCreatureDisplayID, pin.portrait, look)
-			end
-			if not drawn then
-				pin.portrait:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-Skull")
+			pin.label:SetText(ns.BossName(boss))
+			if not Widgets.Portrait(pin.portrait, boss.look or place[4]) then
+				pin.portrait:SetTexture(Widgets.SKULL)
 			end
 			pin:Show()
 		end

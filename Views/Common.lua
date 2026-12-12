@@ -1,5 +1,6 @@
--- What the views share: an item's row and tooltip, a quest's row, tooltip and chain, and the index
--- of where every item comes from (the search and the item tooltips read it).
+-- What the views share: an item's cell and tooltip (with the item a recipe makes, and the recipe
+-- that makes an item), the groups loot is sorted into, a quest's row, tooltip and chain, and the
+-- index of where every item comes from (the search and the item tooltips read it).
 
 local _, ns = ...
 local L = ns.L
@@ -8,11 +9,607 @@ local Widgets = ns.Widgets
 local Views = {}
 ns.Views = Views
 
+local GREY = { 0.6, 0.6, 0.6 }
+
+------------------------------------------------------------------------
+-- Recipes and what they make
+------------------------------------------------------------------------
+
+local GetSpellName = (C_Spell and C_Spell.GetSpellName) or function(id)
+	return (GetSpellInfo(id))
+end
+local GetSpellTexture = (C_Spell and C_Spell.GetSpellTexture) or _G.GetSpellTexture
+
+function Views.SpellName(id)
+	return GetSpellName(id) or ("#" .. id)
+end
+
+function Views.SpellIcon(id)
+	return GetSpellTexture and GetSpellTexture(id) or 134400
+end
+
+local teaches, madeBy
+
+local function BuildRecipes()
+	teaches, madeBy = {}, {}
+	for _, prof in ipairs(ns.Professions) do
+		for _, recipe in ipairs(prof.recipes) do
+			if recipe.r and not teaches[recipe.r] then
+				teaches[recipe.r] = { prof = prof, recipe = recipe }
+			end
+			if recipe.i then
+				local list = madeBy[recipe.i]
+				if not list then
+					list = {}
+					madeBy[recipe.i] = list
+				end
+				list[#list + 1] = { prof = prof, recipe = recipe }
+			end
+		end
+	end
+end
+
+-- The recipe an item teaches: { prof, recipe }, or nil.
+function Views.Teaches(id)
+	if not teaches then
+		BuildRecipes()
+	end
+	return teaches[id]
+end
+
+-- The recipes that make an item: { { prof, recipe }, ... }, or nil.
+function Views.MadeBy(id)
+	if not madeBy then
+		BuildRecipes()
+	end
+	return madeBy[id]
+end
+
+-- The skill a recipe is learnt at, then where it turns yellow, green and grey, in those colours.
+function Views.SkillColors(recipe)
+	local parts = { ("|cffff8040%d|r"):format(recipe.k or 0) }
+	if recipe.y then
+		parts[#parts + 1] = ("|cffffff00%d|r"):format(recipe.y)
+		local green = recipe.g and math.floor((recipe.y + recipe.g) / 2)
+		if green then
+			parts[#parts + 1] = ("|cff40c040%d|r"):format(green)
+		end
+	end
+	if recipe.g then
+		parts[#parts + 1] = ("|cff808080%d|r"):format(recipe.g)
+	end
+	return table.concat(parts, " ")
+end
+
+-- What a recipe needs, on one line: "6× Bolt of Woolen Cloth, 4× Fine Thread".
+function Views.MaterialsText(recipe)
+	local parts = {}
+	local re = recipe.re or {}
+	for i = 1, #re, 2 do
+		parts[#parts + 1] = ("%d× %s"):format(re[i + 1], ns.ItemName(re[i]))
+	end
+	return table.concat(parts, ", ")
+end
+
+-- The place a recipe item's source is at, as ns.Place takes it: the vendor or creature ("n123"), the
+-- chest ("o456"), the quest's giver; nil for a world drop's count, or a giver that isn't anywhere.
+function Views.OriginRef(source)
+	local kind = source[1]
+	if kind == "v" or kind == "d" then
+		return "n" .. source[2]
+	elseif kind == "o" then
+		return "o" .. source[2]
+	elseif kind == "q" then
+		local quest = ns.Quests[source[2]]
+		local start = quest and quest.s and quest.s[1]
+		if start and start:sub(1, 1) ~= "i" then
+			return start
+		end
+	end
+	return nil
+end
+
+-- A recipe item's source as a line: "Sold by Name — Zone (45, 61)", "Quest: Title", "Dropped by
+-- Name — Zone (1.6%)", "In Chest (0.5%)", "Dropped by 580 creatures in all".
+function Views.OriginText(source)
+	local kind = source[1]
+	local chance = ns.ChanceText(source[3])
+	chance = chance and (" (" .. chance .. ")") or ""
+	if kind == "v" then
+		return L["Sold by %s"]:format(ns.PlaceText("n" .. source[2]))
+	elseif kind == "q" then
+		return L["Quest: %s"]:format(ns.QuestTitle(source[2]))
+	elseif kind == "d" then
+		return L["Dropped by %s"]:format(ns.PlaceText("n" .. source[2])) .. chance
+	elseif kind == "o" then
+		return L["In %s"]:format(ns.PlaceText("o" .. source[2])) .. chance
+	elseif kind == "w" then
+		return L["Dropped by %d creatures in all"]:format(source[2])
+	end
+	return nil
+end
+
+-- What a recipe item's first source is, in a word: "vendor", "quest", "drop", "chest", "world drop";
+-- nil when not known.
+function Views.OriginKind(item)
+	local first = ns.RecipeSources[item] and ns.RecipeSources[item][1]
+	local kind = first and first[1]
+	if kind == "v" then
+		return L["vendor"]
+	elseif kind == "q" then
+		return L["quest"]
+	elseif kind == "o" then
+		return L["chest"]
+	elseif kind == "d" then
+		local list = ns.RecipeSources[item]
+		return list[#list][1] == "w" and L["world drop"] or L["drop"]
+	end
+	return nil
+end
+
+-- Where a recipe item comes from, a line each.
+function Views.RecipeSourceLines(item)
+	local lines = {}
+	for _, source in ipairs(ns.RecipeSources[item] or {}) do
+		lines[#lines + 1] = Views.OriginText(source)
+	end
+	return lines
+end
+
+-- A recipe in a tooltip: its profession and skill, its materials, and how it's learnt (the recipe
+-- item and where it comes from, a trainer, the skill itself).
+function Views.AddRecipeLines(tooltip, recipe, prof, noRecipeItem)
+	tooltip:AddLine(L["%s: %s"]:format(ns.SkillName(prof), Views.SkillColors(recipe)), 1, 1, 1)
+	if recipe.re then
+		tooltip:AddLine(L["Reagents:"], 1, 0.82, 0)
+		for i = 1, #recipe.re, 2 do
+			tooltip:AddLine(("  %d × %s"):format(recipe.re[i + 1], ns.ItemText(recipe.re[i])), 1, 1, 1)
+		end
+	end
+	if recipe.r and not noRecipeItem then
+		tooltip:AddLine(L["Recipe: %s"]:format(ns.ItemText(recipe.r)), 1, 1, 1, true)
+		local lines = Views.RecipeSourceLines(recipe.r)
+		if #lines == 0 and not recipe.t then
+			lines[1] = L["Where it comes from isn't known"]
+		end
+		for _, line in ipairs(lines) do
+			tooltip:AddLine("  " .. line, 0.8, 0.8, 0.8, true)
+		end
+	end
+	if recipe.t then
+		tooltip:AddLine(L["A trainer teaches it"], 0.8, 0.8, 0.8)
+	elseif recipe.a then
+		tooltip:AddLine(L["Learnt with the skill"], 0.8, 0.8, 0.8)
+	end
+end
+
+-- What Alchemy's items and the enchantments raise (the data's st: tools/build_data.py's keys), in
+-- the order their groups are listed: { key, the game's name for it (a global), English }.
+Views.STATS = {
+	{ "str", "SPELL_STAT1_NAME", "Strength" },
+	{ "agi", "SPELL_STAT2_NAME", "Agility" },
+	{ "sta", "SPELL_STAT3_NAME", "Stamina" },
+	{ "int", "SPELL_STAT4_NAME", "Intellect" },
+	{ "spi", "SPELL_STAT5_NAME", "Spirit" },
+	{ "stats", nil, "All stats" },
+	{ "health", nil, "Maximum health" },
+	{ "mana", nil, "Maximum mana" },
+	{ "hp", nil, "Restores health" },
+	{ "mp", nil, "Restores mana" },
+	{ "rage", nil, "Rage" },
+	{ "hregen", nil, "Health regeneration" },
+	{ "mregen", nil, "Mana regeneration" },
+	{ "ap", nil, "Attack power" },
+	{ "crit", nil, "Critical strike" },
+	{ "hit", nil, "Hit" },
+	{ "haste", nil, "Haste" },
+	{ "weapon", nil, "Weapon damage" },
+	{ "sp", nil, "Spell power" },
+	{ "sp_fire", nil, "Fire spell power" },
+	{ "sp_frost", nil, "Frost spell power" },
+	{ "sp_shadow", nil, "Shadow spell power" },
+	{ "sp_arcane", nil, "Arcane spell power" },
+	{ "sp_nature", nil, "Nature spell power" },
+	{ "sp_holy", nil, "Holy spell power" },
+	{ "heal", nil, "Healing" },
+	{ "armor", "ARMOR", "Armor" },
+	{ "defense", nil, "Defense" },
+	{ "dodge", nil, "Dodge" },
+	{ "parry", nil, "Parry" },
+	{ "block", nil, "Block" },
+	{ "res", nil, "All resistances" },
+	{ "res_fire", nil, "Fire resistance" },
+	{ "res_frost", nil, "Frost resistance" },
+	{ "res_nature", nil, "Nature resistance" },
+	{ "res_shadow", nil, "Shadow resistance" },
+	{ "res_arcane", nil, "Arcane resistance" },
+	{ "res_holy", nil, "Holy resistance" },
+	{ "absorb", nil, "Damage absorption" },
+	{ "immune", nil, "Immunity" },
+	{ "cure", nil, "Removes effects" },
+	{ "damage", nil, "Damage" },
+	{ "slay", nil, "Against creature types" },
+	{ "proc", nil, "Special effects" },
+	{ "threat", nil, "Threat" },
+	{ "speed", nil, "Movement speed" },
+	{ "water", nil, "In and on water" },
+	{ "stealth", nil, "Stealth" },
+	{ "detect", nil, "Detection" },
+	{ "skill", nil, "Skills" },
+}
+
+local statLabel, statOrder
+-- A stat's name ("Intellect"; the game's own where it has one), and where its group goes.
+function Views.StatLabel(key)
+	if not statLabel then
+		statLabel, statOrder = {}, {}
+		for i, def in ipairs(Views.STATS) do
+			local game = def[2] and _G[def[2]]
+			statLabel[def[1]] = type(game) == "string" and game ~= "" and game or L[def[3]]
+			statOrder[def[1]] = i
+		end
+	end
+	return statLabel[key] or L["Other"], statOrder[key] or (#Views.STATS + 1)
+end
+
+-- An item set's name in the player's language (Data/Names, else the data's English one).
+function Views.SetName(id)
+	local names = ns.Names.set
+	return names and names[id] or ns.ItemSets and ns.ItemSets[id] or tostring(id)
+end
+
+-- What a recipe's item or enchantment raises, on one line ("Intellect, Spirit"); nil if not known.
+function Views.StatsText(recipe)
+	if not recipe.st then
+		return nil
+	end
+	local names = {}
+	for i, key in ipairs(recipe.st) do
+		names[i] = (Views.StatLabel(key))
+	end
+	return table.concat(names, ", ")
+end
+
+-- Copper as gold, silver and copper: the game's coin text, or "1g 20s 5c" without it.
+function Views.MoneyText(copper)
+	copper = math.floor((copper or 0) + 0.5)
+	if GetCoinTextureString then
+		return GetCoinTextureString(copper)
+	end
+	local gold, silver, rest = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+	local parts = {}
+	if gold > 0 then
+		parts[#parts + 1] = gold .. "g"
+	end
+	if silver > 0 then
+		parts[#parts + 1] = silver .. "s"
+	end
+	if rest > 0 or #parts == 0 then
+		parts[#parts + 1] = rest .. "c"
+	end
+	return table.concat(parts, " ")
+end
+
+-- The small icon beside an item for its other half: the item a recipe makes (or the enchantment it
+-- teaches), the recipe that makes an item (or its profession, for a trainer's recipe). Hovered:
+-- that one's tooltip with the recipe; a click opens the recipe in the Professions tab.
+local function SecondEnter(entry, button)
+	local second = entry.second
+	GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+	ns.ownTooltip = true
+	if second.item then
+		if not pcall(GameTooltip.SetItemByID, GameTooltip, second.item) then
+			GameTooltip:AddLine(ns.ItemName(second.item))
+		end
+	elseif second.spell then
+		if not pcall(GameTooltip.SetSpellByID, GameTooltip, second.spell) then
+			GameTooltip:AddLine(Views.SpellName(second.spell))
+		end
+	else
+		GameTooltip:AddLine(Views.SpellName(second.recipe.s), 1, 0.82, 0)
+	end
+	GameTooltip:AddLine(" ")
+	Views.AddRecipeLines(GameTooltip, second.recipe, second.prof, second.item == second.recipe.r)
+	if second.item == second.recipe.r then
+		for _, line in ipairs(Views.RecipeSourceLines(second.item)) do
+			GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true)
+		end
+	end
+	GameTooltip:AddLine(L["Click: the recipe's page (reagents, prices, where it's learnt) · Shift-click: link it"], 0.5, 0.5, 0.5, true)
+	GameTooltip:Show()
+end
+
+local function SecondClick(entry, button)
+	local second = entry.second
+	if second.item and ns.ItemClick(second.item) then
+		return
+	end
+	if button == "LeftButton" and ns.Browser then
+		ns.Browser:Open("professions", second.prof.id, nil, nil, second.recipe)
+		ns.Browser:ShowRecipe(second.recipe, second.prof)
+	end
+end
+
+local function Second(item, recipe, prof)
+	local second = { recipe = recipe, prof = prof, onEnter = SecondEnter, onClick = SecondClick }
+	if item then
+		local _, quality, icon = ns.Item(item)
+		second.item, second.icon, second.quality = item, icon, quality
+	elseif recipe.i == nil and recipe.s then
+		second.spell, second.icon = recipe.s, Views.SpellIcon(recipe.s)
+	else
+		second.icon = prof.icon
+	end
+	return second
+end
+
+------------------------------------------------------------------------
+-- The groups loot is sorted into (as NeedRoll and the game's journal do)
+------------------------------------------------------------------------
+
+Views.GROUPS = {
+	{ "quest", L["Quest items"] },
+	{ "weapon", L["Weapons"] },
+	{ "armor", L["Armor"] },
+	{ "accessory", L["Accessories"] },
+	{ "recipe", L["Recipes"] },
+	{ "other", L["Other"] },
+}
+
+local ACCESSORY = { INVTYPE_NECK = true, INVTYPE_FINGER = true, INVTYPE_TRINKET = true }
+local HELD = {
+	INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true, INVTYPE_RELIC = true, INVTYPE_RANGED = true,
+	INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true,
+}
+
+-- The group an item goes in: "quest", "weapon", "armor", "accessory", "recipe" or "other".
+function Views.ItemGroup(id)
+	local classID, _, equipLoc = ns.ItemClass(id)
+	if classID == 12 then
+		return "quest"
+	elseif classID == 9 or Views.Teaches(id) then
+		return "recipe"
+	elseif classID == 2 or HELD[equipLoc] then
+		return "weapon"
+	elseif ACCESSORY[equipLoc] then
+		return "accessory"
+	elseif classID == 4 and equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" then
+		return "armor"
+	end
+	return "other"
+end
+
+-- Cells for items, sorted into their groups, each group under its header with how many it has:
+-- items = { { id, chance, extra }, ... } in the order they're shown in (the window's grouping's
+-- groups when it isn't the default: Views.Regroup).
+function Views.GroupedEntries(items, entries)
+	entries = entries or {}
+	if Views.Grouping() ~= "default" then
+		local cells = {}
+		for _, item in ipairs(items) do
+			cells[#cells + 1] = Views.ItemEntry(item[1], item[2], item[3])
+		end
+		for _, entry in ipairs(Views.Regroup(cells)) do
+			entries[#entries + 1] = entry
+		end
+		return entries
+	end
+	local groups = {}
+	for _, item in ipairs(items) do
+		local group = Views.ItemGroup(item[1])
+		groups[group] = groups[group] or {}
+		table.insert(groups[group], item)
+	end
+	for _, def in ipairs(Views.GROUPS) do
+		local list = groups[def[1]]
+		if list then
+			entries[#entries + 1] = { kind = "header", text = def[2], right = tostring(#list) }
+			for _, item in ipairs(list) do
+				entries[#entries + 1] = Views.ItemEntry(item[1], item[2], item[3])
+			end
+		end
+	end
+	return entries
+end
+
+------------------------------------------------------------------------
+-- How the windows group their lists (the window's Group button, every window the same): "default"
+-- (each list's own groups), "level" (the level an item needs, five at a time), "skill" (what it
+-- takes: a recipe's skill, 25 points at a time; gear's weapon skill or kind of armour; a recipe
+-- item's profession) and "class" (what the player's class can use)
+------------------------------------------------------------------------
+
+Views.GROUPINGS = { "default", "level", "skill", "class" }
+
+function Views.Grouping()
+	local mode = ns.db and ns.db.groupBy
+	for _, known in ipairs(Views.GROUPINGS) do
+		if known == mode then
+			return mode
+		end
+	end
+	return "default"
+end
+
+-- (classes by ID: 1 Warrior, 2 Paladin, 3 Hunter, 4 Rogue, 5 Priest, 7 Shaman, 8 Mage, 9 Warlock,
+-- 11 Druid) the weapons each can learn (the weapon's subclass: 0 one-handed axes .. 20 fishing poles)
+local WEAPONS = {}
+for class, list in pairs({
+	[1] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 16, 18, 20 },
+	[2] = { 0, 1, 4, 5, 6, 7, 8, 14, 20 },
+	[3] = { 0, 1, 2, 3, 6, 7, 8, 10, 13, 14, 15, 16, 18, 20 },
+	[4] = { 2, 3, 4, 7, 13, 14, 15, 16, 18, 20 },
+	[5] = { 4, 10, 14, 15, 19, 20 },
+	[7] = { 0, 1, 4, 5, 10, 13, 14, 15, 20 },
+	[8] = { 7, 10, 14, 15, 19, 20 },
+	[9] = { 7, 10, 14, 15, 19, 20 },
+	[11] = { 4, 5, 10, 13, 14, 15, 20 },
+}) do
+	WEAPONS[class] = {}
+	for _, sub in ipairs(list) do
+		WEAPONS[class][sub] = true
+	end
+end
+-- the best armour each wears (1 cloth, 2 leather, 3 mail, 4 plate), and from level 40 (mail, plate)
+local ARMOUR = { [1] = { 3, 4 }, [2] = { 3, 4 }, [3] = { 2, 3 }, [7] = { 2, 3 }, [4] = { 2, 2 }, [11] = { 2, 2 },
+	[5] = { 1, 1 }, [8] = { 1, 1 }, [9] = { 1, 1 } }
+-- shields, and the relics only one class holds (librams, idols, totems)
+local HELD_BY = { [6] = { [1] = true, [2] = true, [7] = true }, [7] = { [2] = true }, [8] = { [11] = true }, [9] = { [7] = true } }
+-- (worn by anyone whatever its kind: a cloak is cloth)
+local ANY_CLASS = { INVTYPE_CLOAK = true, INVTYPE_BODY = true, INVTYPE_TABARD = true, INVTYPE_HOLDABLE = true }
+
+local function Bit(mask, class)
+	return math.floor(mask / 2 ^ (class - 1)) % 2 == 1
+end
+
+-- How an item sits with the player's class: "for" (theirs: its weapons, its best armour, the rest
+-- of what anyone wears, what's only for it and some others), "wear" (armour below its best), "not"
+-- (what it can't use) or "other" (not gear).
+function Views.ClassFit(id, class, level)
+	class = class or select(3, UnitClass("player"))
+	level = level or UnitLevel("player") or 1
+	local mask = ns.ItemClasses and ns.ItemClasses[id]
+	if mask and class and not Bit(mask, class) then
+		return "not"
+	end
+	local classID, sub, equipLoc = ns.ItemClass(id)
+	local gear = classID == 2 or (classID == 4 and equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE")
+	if not gear then
+		return mask and "for" or "other"
+	elseif not (class and WEAPONS[class]) or ANY_CLASS[equipLoc] then
+		return "for"
+	elseif classID == 2 then
+		return WEAPONS[class][sub] and "for" or "not"
+	elseif sub and sub >= 1 and sub <= 4 then
+		local best = ARMOUR[class][level >= 40 and 2 or 1]
+		return sub == best and "for" or sub < best and "wear" or "not"
+	elseif HELD_BY[sub] then
+		return HELD_BY[sub][class] and "for" or "not"
+	end
+	return "for"
+end
+
+local CLASS_GROUPS = {
+	["for"] = { 1, "For your class" },
+	wear = { 2, "Your class can wear it" },
+	["not"] = { 3, "Not for your class" },
+	other = { 4, "Other" },
+}
+
+local CHECK = "  |TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
+
+-- An entry's group under a grouping: its key, its place among the others (then by label) and its
+-- header. A recipe's is what it makes (its skill: its own).
+function Views.GroupOf(entry, mode)
+	local recipe = entry.recipe
+	local id = recipe and recipe.i or (not recipe and entry.item)
+	if mode == "level" then
+		local level = id and (ns.ItemLevel and ns.ItemLevel[id] or ns.ItemMinLevel(id))
+		if not level or level <= 1 then
+			return "any", 1000, L["Any level"]
+		end
+		local from = math.floor((level - 1) / 5) * 5 + 1
+		local label = L["Levels %d–%d"]:format(from, from + 4)
+		local mine = UnitLevel("player") or 0
+		if mine >= from and mine <= from + 4 then
+			label = label .. CHECK
+		end
+		return "level" .. from, from, label
+	elseif mode == "skill" then
+		if recipe then
+			local from = math.floor((recipe.k or 0) / 25) * 25
+			return "skill" .. from, from, L["Skill %d–%d"]:format(math.max(1, from), from + 24)
+		end
+		local taught = id and Views.Teaches(id)
+		if taught then
+			return "prof" .. taught.prof.id, 300, ns.SkillName(taught.prof)
+		end
+		local classID, sub, equipLoc = ns.ItemClass(id or 0)
+		local subName = id and ns.ItemSubName(id)
+		if classID == 2 then
+			return "weapon" .. sub, 100 + sub, subName or L["Weapons"]
+		elseif classID == 4 and equipLoc and equipLoc ~= "" and equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" then
+			if sub == 0 or sub == 5 then
+				return "accessory", 250, L["Accessories"]
+			end
+			return "armor" .. sub, 200 + sub, subName or L["Armor"]
+		end
+		return "other", 900, L["Other"]
+	elseif mode == "class" then
+		local fit = id and Views.ClassFit(id) or "other"
+		local group = CLASS_GROUPS[fit]
+		return fit, group[1], L[group[2]]
+	end
+	return "all", 0, ""
+end
+
+-- A list's entries under the window's grouping (mode; the default: as they are): what isn't a cell
+-- (a boss's title, vendors and their header, a note) first, as it was; the cells (items, recipes)
+-- each once, under their groups' headers, in the order they came; the list's own headers over
+-- cells left out. small: the groups' names as small lines, not headers (inside a boss's loot in
+-- the narrow panels).
+function Views.Regroup(entries, mode, small)
+	mode = mode or Views.Grouping()
+	if mode == "default" then
+		return entries
+	end
+	local out, groups, keys, seen = {}, {}, {}, {}
+	local function IsCell(entry)
+		return entry and entry.cell and (entry.kind or "row") == "row"
+	end
+	for i, entry in ipairs(entries) do
+		if IsCell(entry) then
+			local id = entry.recipe or entry.item
+			if id == nil or not seen[id] then
+				if id ~= nil then
+					seen[id] = true
+				end
+				local key, order, label = Views.GroupOf(entry, mode)
+				local group = groups[key]
+				if not group then
+					group = { order = order, label = label }
+					groups[key] = group
+					keys[#keys + 1] = key
+				end
+				group[#group + 1] = entry
+			end
+		elseif entry.kind ~= "header" then
+			out[#out + 1] = entry
+		else
+			-- (a header over what isn't cells stays with it: "Quartermasters" over the vendors)
+			local after = entries[i + 1]
+			if after and not IsCell(after) and after.kind ~= "header" then
+				out[#out + 1] = entry
+			end
+		end
+	end
+	if #keys == 0 then
+		return entries
+	end
+	table.sort(keys, function(a, b)
+		local ga, gb = groups[a], groups[b]
+		if ga.order ~= gb.order then
+			return ga.order < gb.order
+		end
+		return ga.label < gb.label
+	end)
+	for _, key in ipairs(keys) do
+		local group = groups[key]
+		if small then
+			out[#out + 1] = { kind = "text", text = ("%s  |cff998866%d|r"):format(group.label, #group), font = "GameFontNormalSmall", indent = 1, group = key }
+		else
+			out[#out + 1] = { kind = "header", text = group.label, right = tostring(#group), group = key }
+		end
+		for _, entry in ipairs(group) do
+			out[#out + 1] = entry
+		end
+	end
+	return out
+end
+
 ------------------------------------------------------------------------
 -- Items
 ------------------------------------------------------------------------
-
-local GREY = { 0.6, 0.6, 0.6 }
 
 local function ItemEnter(entry, row)
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
@@ -22,7 +619,10 @@ local function ItemEnter(entry, row)
 		GameTooltip:AddLine(ns.ItemName(entry.item))
 	end
 	local chance = entry.chance
-	if chance and chance > 0 then
+	if entry.own then
+		-- (what the player saw that the data lacks: Drops.lua)
+		GameTooltip:AddLine(L["Drop chance %s: from your own loot windows (%d)"]:format(ns.ChanceText(chance) or "?", entry.own), 0.5, 0.8, 1, true)
+	elseif chance and chance > 0 then
 		if entry.seen and entry.seen > 0 then
 			GameTooltip:AddLine(L["Drop chance %s: seen in WoW Forever (%d loot windows)"]:format(ns.ChanceText(chance), entry.seen), 0.5, 0.9, 0.5, true)
 		else
@@ -35,6 +635,24 @@ local function ItemEnter(entry, row)
 	end
 	for _, line in ipairs(entry.lines or {}) do
 		GameTooltip:AddLine(line[1], line[2] or 1, line[3] or 1, line[4] or 1, true)
+	end
+	-- (a recipe: what it makes and needs; an item a profession makes: how)
+	local taught = Views.Teaches(entry.item)
+	if taught then
+		local made = taught.recipe.i and ns.ItemText(taught.recipe.i) or Views.SpellName(taught.recipe.s)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L["Creates: %s"]:format(made), 1, 1, 1, true)
+		Views.AddRecipeLines(GameTooltip, taught.recipe, taught.prof, true)
+	end
+	local made = Views.MadeBy(entry.item)
+	if made then
+		GameTooltip:AddLine(" ")
+		for i, how in ipairs(made) do
+			if i > 2 then
+				break
+			end
+			Views.AddRecipeLines(GameTooltip, how.recipe, how.prof)
+		end
 	end
 	GameTooltip:AddLine(L["Shift-click: link it · Ctrl-click: try it on"], 0.5, 0.5, 0.5)
 	GameTooltip:Show()
@@ -52,11 +670,29 @@ local function ItemClick(entry, button)
 	end
 end
 
--- A row for an item: its icon, name in its quality's colour, what kind of item it is under it, and
--- on the right `right` (or its drop chance).
+local function MinLevelText(level)
+	local format = type(_G.ITEM_MIN_LEVEL) == "string" and _G.ITEM_MIN_LEVEL:find("%d", 1, true) and _G.ITEM_MIN_LEVEL or L["Requires level %d"]
+	return format:format(level)
+end
+
+-- A cell for an item, as AtlasLoot's and NeedRoll's: its icon, name in its quality's colour, its
+-- drop chance on the right; under it what kind of item it is ("Leather · Head"), and under that
+-- the level it needs, or for a recipe what it creates, or for an item a profession makes, by whom;
+-- at the right end the small icon of the other half (the item the recipe creates, the recipe that
+-- makes the item). extra.compact: two lines (the narrow panels), the recipe's item on the second.
+-- Anything else in extra goes onto the entry (sub2: a third line of the caller's).
 function Views.ItemEntry(id, chance, extra)
 	local name, quality, icon = ns.Item(id)
 	local r, g, b = ns.QualityColor(quality)
+	local compact = extra and extra.compact
+	-- (the grid: the slot or category as a gold tag beside the chance, the kind under the name;
+	-- the OpenMap panel has no room for the tag, so "Leather · Head" goes under the name there)
+	local tag, kind
+	if compact then
+		kind = ns.ItemKind(id)
+	else
+		tag, kind = ns.ItemSlot(id)
+	end
 	local entry = {
 		item = id,
 		chance = chance,
@@ -64,12 +700,39 @@ function Views.ItemEntry(id, chance, extra)
 		quality = quality,
 		text = name,
 		textColor = { r, g, b },
-		sub = ns.ItemKind(id),
+		sub = kind,
+		tag = tag,
 		right = ns.ChanceText(chance),
 		rightColor = chance and chance < 0 and GREY or nil,
+		cell = true,
 		onEnter = ItemEnter,
 		onClick = ItemClick,
 	}
+	local detail
+	local taught, made = Views.Teaches(id), Views.MadeBy(id)
+	if taught then
+		local recipe = taught.recipe
+		detail = L["Creates: %s"]:format(recipe.i and ns.ItemText(recipe.i) or Views.SpellName(recipe.s))
+		entry.sub = L["%s (%d)"]:format(ns.SkillName(taught.prof), recipe.k or 0)
+		-- (a recipe's tag is what it makes: "Hands" for gloves, "Potion"; the profession is under it)
+		entry.tag = not compact and recipe.i and (ns.ItemSlot(recipe.i)) or nil
+		entry.second = Second(recipe.i, recipe, taught.prof)
+	elseif made then
+		local how = made[1]
+		detail = L["Made by %s (%d)"]:format(ns.SkillName(how.prof), how.recipe.k or 0)
+		entry.second = Second(how.recipe.r, how.recipe, how.prof)
+	else
+		local level = ns.ItemMinLevel(id)
+		detail = level and MinLevelText(level)
+	end
+	if compact then
+		if taught then
+			entry.sub = detail
+		end
+	else
+		-- (always three lines: the grid's cells all of a height)
+		entry.sub2 = detail or ""
+	end
 	if extra then
 		for key, value in pairs(extra) do
 			entry[key] = value
@@ -409,7 +1072,7 @@ local function BuildSources()
 	end
 	for _, faction in ipairs(ns.Factions) do
 		for i = 1, #faction.items, 2 do
-			Add(faction.items[i + 1], { kind = "faction", faction = faction, standing = faction.items[i] })
+			Add(faction.items[i + 1], { kind = "faction", faction = faction, standing = faction.items[i], item = faction.items[i + 1] })
 		end
 	end
 	for rank, items in pairs(ns.PvP.ranks) do
@@ -426,6 +1089,11 @@ local function BuildSources()
 		end
 	end
 end
+
+-- (the player's own loot windows add to the bosses' loot: built again)
+ns.On("Drops", function()
+	sources = nil
+end)
 
 -- Everything known about where an item comes from, or nil.
 function Views.Sources(id)

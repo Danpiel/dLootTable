@@ -2,6 +2,10 @@
 # packager, uploads it to CurseForge and publishes a GitHub release with the zip. The release notes
 # are the "## 1.0.0" section of CHANGELOG.md.
 #
+# It also runs by workflow_dispatch on a tag: the daily raid-loot workflow starts it that way (a tag
+# pushed with a workflow's own token starts no workflow), and so can you, for a tag whose release failed:
+# gh workflow run release.yml --ref v1.0.0
+#
 # CurseForge needs two things: the project ID in "## X-Curse-Project-ID" of dLootTable.toc and an
 # API token of the project's author in the repository secret CF_API_KEY
 # (gh secret set CF_API_KEY --repo Danpiel/dLootTable). Without either of them the packager skips
@@ -12,6 +16,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -30,7 +35,7 @@ jobs:
           HAS_CF_KEY: ${{ secrets.CF_API_KEY != '' }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if ! [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          if [[ $GITHUB_REF_TYPE != tag ]] || ! [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
             echo "::error::Tag $GITHUB_REF_NAME is not v<version>"
             exit 1
           fi
@@ -62,6 +67,7 @@ jobs:
           lua5.1 tests/run.lua enUS
           lua5.1 tests/run.lua ruRU
           lua5.1 tests/run.lua enUS plain
+          lua5.1 tests/run.lua deDE plain
 
       - name: Package and upload
         uses: BigWigsMods/packager@v2

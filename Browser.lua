@@ -11,9 +11,12 @@ local Browser = { state = {} }
 ns.Browser = Browser
 
 local TABS = { "dungeons", "raids", "professions", "factions", "pvp", "events" }
-local WIDTH, HEIGHT = 900, 600
-local NAV_W = 250
+-- (wide enough for the loot grid's two columns beside the bosses; narrower, it's one)
+local WIDTH, HEIGHT = 1000, 640
+ns.BROWSER_WIDTH = WIDTH
+local NAV_W = 220
 local TOP = 60
+local PAGE_TOP, PAGE_TABS_TOP = 46, 72   -- (the page's list under its title; under its tabs too)
 local BOTTOM = 36
 
 local QUALITIES = { 0, 2, 3, 4 }
@@ -49,6 +52,57 @@ local function QualityText()
 	return L["Quality: %s"]:format((hex or "") .. L[QUALITY_LABEL[min]] .. "|r")
 end
 
+-- (the window's grouping, Views/Common.lua's: every window's lists)
+local GROUPING_LABEL = {
+	default = "Grouping: as is",
+	level = "Grouping: by level",
+	skill = "Grouping: by skill",
+	class = "Grouping: by class",
+}
+
+local GROUPING_HELP = {
+	default = "As is: each list's own groups (the kind of loot, what a recipe raises, the standing)",
+	level = "By level: the level an item needs, five levels at a time",
+	skill = "By skill: recipes by the skill they need, gear by weapon skill or kind of armour, recipe items by profession",
+	class = "By class: what's for your class, what it can wear, what it can't use",
+}
+
+local function GroupingText()
+	return L[GROUPING_LABEL[ns.Views.Grouping()]]
+end
+
+-- The next grouping (step 1) or the one before (-1); every window's lists in its groups.
+function Browser:StepGrouping(step)
+	local modes = ns.Views.GROUPINGS
+	local now = ns.Views.Grouping()
+	for i, mode in ipairs(modes) do
+		if mode == now then
+			ns.db.groupBy = modes[(i - 1 + step) % #modes + 1]
+			break
+		end
+	end
+	if self.frame then
+		self.frame.grouping:SetText(GroupingText())
+	end
+	ns.Fire("Changed")
+	if self.frame and self.frame:IsShown() and self.frame.page:IsShown() then
+		self:ShowSelection()
+	end
+end
+
+local function GroupingEnter(button)
+	GameTooltip:SetOwner(button, "ANCHOR_TOP")
+	GameTooltip:AddLine(L["Grouping"], 1, 0.82, 0)
+	local now = ns.Views.Grouping()
+	for _, mode in ipairs(ns.Views.GROUPINGS) do
+		local on = mode == now
+		local shade = on and 1 or 0.7
+		GameTooltip:AddLine((on and "> " or "   ") .. L[GROUPING_HELP[mode]], shade, shade, shade, true)
+	end
+	GameTooltip:AddLine(L["Every window's lists. Click: the next · Right-click: the one before"], 0.5, 0.5, 0.5, true)
+	GameTooltip:Show()
+end
+
 local function CreatePage(parent)
 	local page = CreateFrame("Frame", nil, parent)
 	page.title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -63,18 +117,37 @@ local function CreatePage(parent)
 	page.info:SetJustifyH("LEFT")
 	Skin:Font(page.info)
 	page.list = Widgets.List(page)
-	page.list:SetPoint("TOPLEFT", 0, -46)
+	page.list:SetPoint("TOPLEFT", 0, -PAGE_TOP)
 	page.list:SetPoint("BOTTOMRIGHT", -Widgets.BAR_ROOM, 2)
+	-- (a page in parts, each a tab of its own over the list: a holiday's quests and its items)
+	page.tabs = Widgets.Tabs(page, { { "quests", L["Quests"] }, { "items", L["Items"] } }, function(key)
+		Browser:SetPageTab(key)
+	end)
+	page.tabs[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
+	page.tabs.SetShown(false)
 	return page
 end
 
-local function CreateSettings(frame, anchor)
-	local box = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-	box:SetSize(380, 222)
-	box:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 4)
-	box:SetFrameLevel(frame:GetFrameLevel() + 30)
-	box:EnableMouse(true)
-	Skin:Apply("Panel", box, { popup = true })
+-- The page's tabs: parts = { selected = key, labels = { [key] = text } } from the tab's Content, or
+-- nil (none: the list right under the title).
+local function ShowPageTabs(page, parts)
+	page.tabs.SetShown(parts ~= nil)
+	if parts then
+		for key, text in pairs(parts.labels or {}) do
+			page.tabs.SetLabel(key, text)
+		end
+		page.tabs.Select(parts.selected)
+	end
+	page.list:SetPoint("TOPLEFT", 0, -(parts and PAGE_TABS_TOP or PAGE_TOP))
+end
+
+-- The Settings tab: every setting, in sections, where the lists are. A section that works with
+-- another addon (EllesmereUI's colours, OpenMap's maps) only while that addon is there.
+local function CreateSettings(frame)
+	local page = CreateFrame("Frame", nil, frame)
+	page:SetPoint("TOPLEFT", 10, -TOP)
+	page:SetPoint("BOTTOMRIGHT", -10, BOTTOM)
+	Skin:Inset(page)
 	local function Flag(key)
 		return function()
 			return ns.db[key]
@@ -84,31 +157,78 @@ local function CreateSettings(frame, anchor)
 			ns.Fire("Changed")
 		end
 	end
-	local options = {
-		{ L["Flat look (EllesmereUI's colours when it's installed)"], function()
-			return Skin:Flat()
-		end, function(on)
-			Skin:SetFlat(on)
-		end },
-		{ L["Loot beside OpenMap's dungeon maps"], Flag("dock") },
-		{ L["Drop sources in item tooltips"], Flag("tooltip") },
-		{ L["Quests of the other faction"], Flag("otherFaction") },
-		{ L["Quests of other classes"], Flag("otherClasses") },
+	local sections = {
+		{ L["General"], nil, {
+			{ L["Button on the minimap"], function()
+				return not ns.db.minimap.hide
+			end, function(on)
+				ns.SetMinimapButton(on)
+			end },
+			{ L["Drop sources in item tooltips"], Flag("tooltip") },
+		} },
+		{ L["Quests"], nil, {
+			{ L["Quests of the other faction"], Flag("otherFaction") },
+			{ L["Quests of other classes"], Flag("otherClasses") },
+		} },
+		{ "EllesmereUI", function()
+			return Skin:HasEllesmere()
+		end, {
+			{ L["Flat look (EllesmereUI's colours when it's installed)"], function()
+				return Skin:Flat()
+			end, function(on)
+				Skin:SetFlat(on)
+			end },
+		} },
+		{ "OpenMap", function()
+			return ns.HasOpenMapAPI and ns.HasOpenMapAPI()
+		end, {
+			{ L["Loot table in OpenMap's Loot tab"], Flag("inOpenMap") },
+			{ L["Loot beside OpenMap's dungeon maps"], Flag("dock") },
+		} },
 	}
-	local y = -10
-	for _, option in ipairs(options) do
-		local check = Widgets.Check(box, option[1], option[2], option[3])
-		check:SetPoint("TOPLEFT", 10, y)
-		y = y - 26
+	page.parts = {}
+	for _, section in ipairs(sections) do
+		local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+		title:SetText(section[1])
+		Skin:Font(title)
+		local checks = {}
+		for _, option in ipairs(section[3]) do
+			checks[#checks + 1] = Widgets.Check(page, option[1], option[2], option[3])
+		end
+		page.parts[#page.parts + 1] = { title = title, checks = checks, shown = section[2] }
 	end
-	local credit = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	credit:SetPoint("TOPLEFT", 14, y - 6)
-	credit:SetPoint("TOPRIGHT", -12, y - 6)
-	credit:SetJustifyH("LEFT")
-	credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] .. "\n" .. ns.version)
-	Skin:Font(credit)
-	box:Hide()
-	return box
+	page.credit = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	page.credit:SetJustifyH("LEFT")
+	page.credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] .. "\n" .. ns.version)
+	Skin:Font(page.credit)
+	-- (the sections whose addon is there, one under another)
+	function page.Layout()
+		local y = -14
+		for _, part in ipairs(page.parts) do
+			local on = not part.shown or part.shown() and true or false
+			part.title:SetShown(on)
+			for _, check in ipairs(part.checks) do
+				check:SetShown(on)
+			end
+			if on then
+				part.title:ClearAllPoints()
+				part.title:SetPoint("TOPLEFT", 18, y)
+				y = y - 26
+				for _, check in ipairs(part.checks) do
+					check:ClearAllPoints()
+					check:SetPoint("TOPLEFT", 16, y)
+					y = y - 26
+				end
+				y = y - 12
+			end
+		end
+		page.credit:ClearAllPoints()
+		page.credit:SetPoint("TOPLEFT", 18, y - 4)
+		page.credit:SetPoint("TOPRIGHT", -18, y - 4)
+	end
+	page:SetScript("OnShow", page.Layout)
+	page:Hide()
+	return page
 end
 
 function Browser:Create()
@@ -138,16 +258,26 @@ function Browser:Create()
 	for _, key in ipairs(TABS) do
 		defs[#defs + 1] = { key, ns.Providers[key].label }
 	end
+	defs[#defs + 1] = { "settings", L["Settings"] }
 	frame.tabs = Widgets.Tabs(frame, defs, function(key)
+		if key == "settings" then
+			Browser:ShowSettings(true)
+			return
+		end
 		Browser:ClearSearch()
 		Browser:SelectTab(key)
 	end)
-	frame.tabs[1]:SetPoint("TOPLEFT", 14, -28)
+	-- (on their bottom edge, just above the lists: the game's tabs are taller than the flat ones)
+	frame.tabs[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 14, -(TOP - 2))
 
 	frame.search = Widgets.Search(frame, 220, L["Search everything"], function(text)
 		Browser:OnSearch(text)
 	end)
-	frame.search:SetPoint("TOPRIGHT", -16, -32)
+	-- (the items' names in the player's language asked for as soon as a search may come)
+	frame.search:HookScript("OnEditFocusGained", function()
+		ns.WarmItemNames()
+	end)
+	frame.search:SetPoint("TOPRIGHT", -16, -(TOP - 23))
 
 	frame.nav = CreateFrame("Frame", nil, frame)
 	frame.nav:SetPoint("TOPLEFT", 10, -TOP)
@@ -181,15 +311,21 @@ function Browser:Create()
 		Browser:Refresh()
 	end)
 	frame.quality:SetPoint("BOTTOMLEFT", 12, 9)
-	frame.settingsButton = Widgets.Button(frame, L["Settings"], 110, function()
-		frame.settings:SetShown(not frame.settings:IsShown())
+	frame.grouping = Widgets.Button(frame, GroupingText(), 200, function(_, mouseButton)
+		Browser:StepGrouping(mouseButton == "RightButton" and -1 or 1)
+		if GameTooltip:IsOwned(frame.grouping) then
+			GroupingEnter(frame.grouping)
+		end
 	end)
-	frame.settingsButton:SetPoint("LEFT", frame.quality, "RIGHT", 6, 0)
-	frame.settings = CreateSettings(frame, frame.quality)
+	frame.grouping:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	frame.grouping:SetScript("OnEnter", GroupingEnter)
+	frame.grouping:SetScript("OnLeave", GameTooltip_Hide)
+	frame.grouping:SetPoint("LEFT", frame.quality, "RIGHT", 6, 0)
+	frame.settings = CreateSettings(frame)
 
 	frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	-- (both ends on the buttons' middle line: 9 up, half of their 22)
-	frame.hint:SetPoint("LEFT", frame.settingsButton, "RIGHT", 12, 0)
+	frame.hint:SetPoint("LEFT", frame.grouping, "RIGHT", 12, 0)
 	frame.hint:SetPoint("RIGHT", frame, "BOTTOMRIGHT", -30, 20)
 	frame.hint:SetJustifyH("RIGHT")
 	frame.hint:SetWordWrap(false)
@@ -215,13 +351,14 @@ function Browser:Create()
 			PlaySound(SOUNDKIT.IG_CHARACTER_INFO_OPEN)
 		end
 		Browser:Refresh()
+		Browser:ShowLevelFit()
 		ns.Fire("BrowserShown", true)
 	end)
 	frame:SetScript("OnHide", function()
 		if PlaySound and SOUNDKIT then
 			PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
 		end
-		frame.settings:Hide()
+		Browser:ShowSettings(false)
 		ns.Fire("BrowserShown", false)
 	end)
 
@@ -231,6 +368,12 @@ function Browser:Create()
 			if frame.page:IsShown() then
 				Browser:ShowSelection(true)
 			end
+		end
+	end)
+	-- (more items' names in the player's language: the search finds them now)
+	ns.On("ItemNames", function()
+		if frame:IsShown() and Browser.searchText then
+			Browser:ShowSelection(true)
 		end
 	end)
 	ns.On("ResetWindow", function()
@@ -252,57 +395,200 @@ function Browser:Provider()
 	return ns.Providers[self.tab] or ns.Providers.dungeons
 end
 
+-- Whether the tab has key (one of its sub-sections' too).
+function Browser:Known(key)
+	if key == nil then
+		return false
+	end
+	local provider = self:Provider()
+	if provider.Resolve then
+		return provider.Resolve(key) ~= nil
+	end
+	for _, entry in ipairs(provider.Nav("")) do
+		if entry.key == key then
+			return true
+		end
+	end
+	return false
+end
+
+-- The Settings tab over the lists (on), or the lists again, at the tab they were on.
+function Browser:ShowSettings(on)
+	local frame = self.frame
+	if not frame then
+		return
+	end
+	on = on and true or false
+	self.settingsShown = on
+	frame.settings:SetShown(on)
+	frame.nav:SetShown(not on)
+	frame.content:SetShown(not on)
+	frame.tabs.Select(on and "settings" or self.tab)
+end
+
+-- The window at its Settings tab; again (the tab up): back at the lists.
+function Browser:ToggleSettings()
+	if self:IsShown() and self.settingsShown then
+		self:ShowSettings(false)
+		return
+	end
+	if not self:IsShown() then
+		ns.Toggle()
+	end
+	self:ShowSettings(true)
+end
+
 function Browser:SelectTab(tab)
 	if not ns.Providers[tab] then
 		tab = "dungeons"
 	end
+	if self.settingsShown then
+		self:ShowSettings(false)
+	end
 	self.tab = tab
 	ns.db.tab = tab
 	self.frame.tabs.Select(tab)
-	local entries = self:RefreshNav()
 	local key = ns.db.selected[tab]
-	local found = false
-	for _, entry in ipairs(entries) do
-		if entry.key ~= nil and entry.key == key then
-			found = true
-		end
-	end
-	if not found then
+	if not self:Known(key) then
+		-- (the first dungeon for the player's level, else the first entry)
 		key = nil
-		for _, entry in ipairs(entries) do
+		local first
+		for _, entry in ipairs(self:Provider().Nav("")) do
 			if entry.key ~= nil then
-				key = entry.key
-				break
+				first = first or entry.key
+				if entry.fit then
+					key = entry.key
+					break
+				end
 			end
 		end
+		key = key or first
 	end
 	self:Select(key)
+	self:ShowLevelFit()
 end
 
-function Browser:Select(key)
+-- The dungeons (raids) for the player's level in sight without scrolling: the list scrolled to the
+-- first of them (none: to the first still ahead), as the tab or the window opens. They're in order of
+-- their lowest level, and coloured by how they sit with the player's (Lists.lua).
+function Browser:ShowLevelFit()
+	if not (self.frame and self:Provider().instances) then
+		return
+	end
+	local list = self.frame.navList
+	if not list:ScrollTo(function(entry)
+		return entry.fit
+	end) then
+		list:ScrollTo(function(entry)
+			return entry.level == "soon" or entry.level == "high"
+		end)
+	end
+end
+
+-- Opens key: in a tab with sub-sections, an entry's key opens its first sub-section (or the one
+-- hint is in: a recipe, an item) and unfolds it under the entry, the others folded.
+function Browser:Select(key, hint)
+	local provider = self:Provider()
+	local branch
+	if provider.Resolve and key ~= nil then
+		local page, under = provider.Resolve(key, hint)
+		if page ~= nil then
+			key, branch = page, under
+		end
+	end
 	self.key = key
+	self.branch = branch   -- (the entry the page is under)
+	self.open = branch     -- (the entry unfolded in the list: that one, or none)
+	self.recipes = nil     -- (the recipes' pages over it: ShowRecipe)
 	ns.db.selected[self.tab] = key
 	self:RefreshNav()
 	self:ShowSelection()
 end
 
+-- A recipe's own page over the one shown (Views/Recipe.lua): what it makes, its reagents and what
+-- they cost, where it's learnt. A reagent's recipe opens over that one; Back returns to the page
+-- under each, the list at the recipe.
+function Browser:ShowRecipe(recipe, prof)
+	if not (recipe and prof) then
+		return
+	end
+	if not self.frame then
+		self:Create()
+	end
+	self.frame:Show()
+	self:ClearSearch()
+	self.recipes = self.recipes or {}
+	local under = self.frame.page.title:GetText()
+	table.insert(self.recipes, { recipe = recipe, prof = prof, under = under })
+	self:ShowSelection()
+end
+
+function Browser:Back()
+	local shown = self.recipes and table.remove(self.recipes)
+	if self.recipes and #self.recipes == 0 then
+		self.recipes = nil
+	end
+	self:ShowSelection()
+	if shown and not self.recipes then
+		self.frame.page.list:ScrollTo(function(entry)
+			return entry.recipe == shown.recipe
+		end)
+	end
+end
+
+-- An entry with sub-sections clicked: unfolded at its first sub-section; the one whose page is
+-- open, folded (the page stays) or unfolded again; from a search, back at its page, unfolded.
+function Browser:Branch(key)
+	local searching = self.searchText ~= nil
+	self:ClearSearch()
+	if self.branch ~= key then
+		self:Select(key)
+		return
+	end
+	self.open = (searching or self.open ~= key) and key or nil
+	self:RefreshNav()
+	if searching then
+		self:ShowSelection()
+	end
+end
+
+local function NavClick(entry)
+	if entry.branch then
+		Browser:Branch(entry.key)
+	else
+		Browser:ClearSearch()
+		Browser:Select(entry.key)
+	end
+end
+
 function Browser:RefreshNav()
-	local entries = self:Provider().Nav("")
+	local entries = self:Provider().Nav("", self.open)
 	for _, entry in ipairs(entries) do
 		if entry.key ~= nil then
-			entry.selected = entry.key == self.key
-			entry.onClick = function(e)
-				Browser:ClearSearch()
-				Browser:Select(e.key)
+			if entry.branch then
+				entry.folded = entry.key ~= self.open
+				-- (folded with the page open under it: marked, as the page is)
+				entry.selected = entry.folded and entry.key == self.branch
+			else
+				entry.selected = entry.key == self.key
 			end
+			entry.onClick = NavClick
 		end
 	end
 	self.frame.navList:SetEntries(entries, true)
 	return entries
 end
 
+-- A part of the page (a holiday's quests or items), kept for the tab's next pages.
+function Browser:SetPageTab(key)
+	self.state[self.tab] = self.state[self.tab] or {}
+	self.state[self.tab].part = key
+	self:ShowSelection()
+end
+
 function Browser:ShowSelection(keep)
 	local frame = self.frame
+	ShowPageTabs(frame.page, nil)
 	if self.searchText then
 		frame.instance:Hide()
 		frame.page:Show()
@@ -311,6 +597,21 @@ function Browser:ShowSelection(keep)
 		frame.page.list:SetEntries(ns.SearchEntries(self.searchText, function(...)
 			Browser:Open(...)
 		end), keep)
+		return
+	end
+	local recipe = self.recipes and self.recipes[#self.recipes]
+	if recipe then
+		frame.instance:Hide()
+		frame.page:Show()
+		local title, info, entries = ns.Views.RecipePage(recipe.recipe, recipe.prof, {
+			text = recipe.under,
+			go = function()
+				Browser:Back()
+			end,
+		})
+		frame.page.title:SetText(title)
+		frame.page.info:SetText(info)
+		frame.page.list:SetEntries(entries, keep)
 		return
 	end
 	local provider = self:Provider()
@@ -326,9 +627,10 @@ function Browser:ShowSelection(keep)
 	frame.instance:Hide()
 	frame.page:Show()
 	self.state[self.tab] = self.state[self.tab] or {}
-	local title, info, entries = provider.Content(self.key, "", self.state[self.tab], function()
+	local title, info, entries, parts = provider.Content(self.key, "", self.state[self.tab], function()
 		Browser:ShowSelection(true)
 	end)
+	ShowPageTabs(frame.page, parts)
 	frame.page.title:SetText(title or "")
 	frame.page.info:SetText(info or "")
 	frame.page.list:SetEntries(entries or {}, keep)
@@ -339,6 +641,7 @@ function Browser:Refresh()
 		return
 	end
 	self.frame.quality:SetText(QualityText())
+	self.frame.grouping:SetText(GroupingText())
 	self:RefreshNav()
 	self:ShowSelection(true)
 end
@@ -347,8 +650,15 @@ end
 -- Search
 ------------------------------------------------------------------------
 
+-- text: folded (Widgets.Fold); a search from two letters on (not bytes: a Cyrillic letter is two).
 function Browser:OnSearch(text)
-	local searching = text and #text >= 2 and text or nil
+	if text and text ~= "" then
+		ns.WarmItemNames()
+	end
+	local searching = text and Widgets.Length(text) >= 2 and text or nil
+	if searching and self.settingsShown then
+		self:ShowSettings(false)
+	end
 	if searching == self.searchText then
 		return
 	end
@@ -377,8 +687,9 @@ end
 -- Opening
 ------------------------------------------------------------------------
 
--- Opens the window at a tab and what's in it (a boss's loot, a quest's chain).
-function Browser:Open(tab, key, boss, quest)
+-- Opens the window at a tab and what's in it (a boss's loot, a quest's chain, a recipe or an
+-- item, on the sub-section they're in).
+function Browser:Open(tab, key, boss, quest, recipe, item)
 	if not self.frame then
 		self:Create()
 	end
@@ -388,7 +699,13 @@ function Browser:Open(tab, key, boss, quest)
 		self:SelectTab(tab)
 	end
 	if key ~= nil then
-		self:Select(key)
+		self:Select(key, recipe or item)
+		-- (a dungeon opened from elsewhere: in sight in the list, whatever its level)
+		if self:Provider().instances then
+			self.frame.navList:ScrollTo(function(entry)
+				return entry.key == self.key
+			end)
+		end
 	end
 	local view = self.frame.instance
 	if boss and view:IsShown() then
@@ -406,6 +723,14 @@ function Browser:Open(tab, key, boss, quest)
 			state.open[quest] = true
 			self:ShowSelection(true)
 		end
+	elseif recipe and self.frame.page:IsShown() then
+		self.frame.page.list:ScrollTo(function(entry)
+			return entry.recipe == recipe
+		end)
+	elseif item and self.frame.page:IsShown() then
+		self.frame.page.list:ScrollTo(function(entry)
+			return entry.item == item
+		end)
 	end
 end
 
