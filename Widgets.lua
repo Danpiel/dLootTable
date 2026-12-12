@@ -42,7 +42,9 @@ function Widgets.Portrait(texture, look)
 		return false
 	end
 	texture:SetTexture(nil)
-	texture:SetTexCoord(0, 1, 0, 1)
+	-- (an item icon's crop undone; a masked texture, like a pin's round one, refuses tex coords
+	-- with an error and has none to undo)
+	pcall(texture.SetTexCoord, texture, 0, 1, 0, 1)
 	local ok = pcall(SetPortraitTextureFromCreatureDisplayID, texture, look)
 	local drawn = ok and texture:GetTexture()
 	return drawn ~= nil and drawn ~= 0 and drawn ~= ""

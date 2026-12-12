@@ -645,6 +645,19 @@ end
 function Widget:GetTexture()
 	return self.__texture
 end
+-- (a texture with a mask refuses tex coords, as the game does)
+function Widget:SetMask(mask)
+	self.__mask = mask ~= "" and mask or nil
+end
+function Widget:AddMaskTexture(mask)
+	self.__mask = mask
+end
+function Widget:SetTexCoord(...)
+	if self.__mask then
+		error("Texture:SetTextCoord(): Cannot set tex coords when texture has mask.", 2)
+	end
+	self.__texCoord = { ... }
+end
 function SetPortraitTextureFromCreatureDisplayID(texture, look)
 	texture.__texture = "portrait:" .. look
 end

@@ -429,6 +429,13 @@ end)()
 	local Portrait = ns.Widgets.Portrait
 	local texture = frame:CreateTexture()
 	Check(Portrait(texture, 2044) and texture:GetTexture() == "portrait:2044", "a portrait drawn")
+	texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	Check(Portrait(texture, 2044) and texture.__texCoord[1] == 0 and texture.__texCoord[2] == 1,
+		"an item icon's crop undone for the portrait")
+	-- (a pin's round texture: the game refuses its tex coords, the portrait is drawn all the same)
+	local round = frame:CreateTexture()
+	round:SetMask("Interface\\CharacterFrame\\TempPortraitAlphaMask")
+	Check(Portrait(round, 2044) and round:GetTexture() == "portrait:2044", "a round texture: its portrait")
 	Check(not Portrait(texture, nil), "no look: none")
 	local draw = SetPortraitTextureFromCreatureDisplayID
 	SetPortraitTextureFromCreatureDisplayID = function() end
