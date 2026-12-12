@@ -411,6 +411,35 @@ end)()
 				end
 			end
 			Check(drawn >= 1, "the boss column drawn with portraits")
+			-- another boss chosen: its row lit, with its entrance (the light sweeping it); the others not
+			local other
+			for _, boss in ipairs(inst.bosses) do
+				if boss ~= view:Chosen() and not boss.trash and not boss.shared then
+					other = other or boss
+				end
+			end
+			if other then
+				view:Choose(other)
+				local lit, dark = 0, 0
+				for _, row in ipairs(view.bosses.rows or {}) do
+					if row:IsShown() and row.entry then
+						if row.entry.boss == other then
+							lit = lit + 1
+							Check(row.sel.fill:IsShown() and row.sel.bar:IsShown() and row.sel.shineL:IsShown(),
+								"the chosen boss's row: lit, the light sweeping it")
+						elseif row.sel.fill:IsShown() or row.sel.shineL:IsShown() then
+							dark = dark + 1
+						end
+					end
+				end
+				Check(lit == 1 and dark == 0, "one row lit in the boss column: " .. lit .. ", " .. dark)
+				view:Refresh(true)
+				for _, row in ipairs(view.bosses.rows or {}) do
+					if row:IsShown() and row.entry and row.entry.boss == other then
+						Check(row.sel.fill:IsShown() and not row.sel.shineL:IsShown(), "the same boss again: lit, no second entrance")
+					end
+				end
+			end
 			view:SetTab("map")
 			local shown = 0
 			for _, pin in ipairs(view.map.pins) do
@@ -883,6 +912,19 @@ Wing(brs, brsFloors, "minimap", 2, "Lower Blackrock Spire")
 	Check(focused == vishas and before == 1, "a click on OpenMap's pin: its loot in our panel, OpenMap's own click as well")
 	ours[thalnos]:Click()
 	Check(focused == thalnos and ns.db.collapsed["189:Bloodmage Thalnos"] == false, "a click on ours: its loot, unfolded")
+	-- its name lit, and once the list is there a light over it and its loot
+	Mock.RunTimers()
+	local header, lit
+	for _, entry in ipairs(dock.list.entries) do
+		if entry.kind == "header" and entry.selected then
+			lit = (lit or 0) + 1
+			header = entry
+		end
+	end
+	Check(lit == 1 and header.boss == thalnos, "the boss picked on the map: its name lit")
+	local spot = dock.list.spot
+	Check(spot and spot:IsShown() and select(5, spot:GetPoint(1)) == -header._y and spot:GetHeight() > header._h,
+		"a light over the boss picked on the map and its loot")
 	dock.FocusBoss = focus
 	-- no panel beside the map: OpenMap's Loot tab brought up, our list in it at the boss
 	ns.db.dock = false

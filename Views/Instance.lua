@@ -127,6 +127,7 @@ function InstanceView:Create(parent, compact, bare)
 	view.filter = ""
 	view.openQuests = {}
 	view.chosen = {}
+	view.focused = {}
 
 	view.title = view:CreateFontString(nil, "OVERLAY", compact and "GameFontNormal" or "GameFontNormalLarge")
 	view.title:SetPoint("TOPLEFT", 6, -6)
@@ -293,30 +294,51 @@ function Methods:Chosen()
 	return inst.bosses[1] or ALL
 end
 
+-- (another boss's loot fades in where the one before's was; its row in the column lights up)
 function Methods:Choose(boss)
+	local another = self:Chosen() ~= boss
 	self.chosen[self.inst] = boss
 	self:Refresh(false, true)
+	if another and self.tab == "loot" then
+		self.list:FadeIn()
+	end
 end
 
--- Opens a boss's loot: chosen in the full view, unfolded at the top in the narrow ones.
+-- Opens a boss's loot (a boss picked on the map, a link): chosen in the full view, its row lit up in
+-- the boss column; unfolded at the top in the narrow ones, its name lit (until another boss is
+-- picked) and a light over it and its loot that draws the eye there.
 function Methods:FocusBoss(boss)
 	if not self.compact then
+		local another = self:Chosen() ~= boss
 		self.chosen[self.inst] = boss
 		if self.tab ~= "loot" then
 			self:SetTab("loot")
 		else
 			self:Refresh(false, true)
+			if another then
+				self.list:FadeIn()
+			end
 		end
+		local function Row(entry)
+			return entry.boss == boss
+		end
+		self.bosses:ScrollTo(Row, function()
+			self.bosses:Flash(Row)
+		end)
 		return
 	end
+	self.focused[self.inst] = boss
 	ns.db.collapsed[FoldKey(self.inst, boss)] = false
 	if self.tab ~= "loot" then
 		self:SetTab("loot")
 	else
 		self:Refresh(true)
 	end
-	self.list:ScrollTo(function(entry)
+	local function Header(entry)
 		return entry.kind == "header" and entry.boss == boss
+	end
+	self.list:ScrollTo(Header, function()
+		self.list:Flash(Header, true)
 	end)
 end
 
@@ -463,6 +485,7 @@ function Methods:FoldedEntries()
 				text = name,
 				right = #items > 0 and tostring(#items) or nil,
 				folded = FoldState(#items > 0, folded),
+				selected = self.focused[inst] == boss or nil,
 				onEnter = BossEnter,
 				onClick = function(entry)
 					local key = FoldKey(inst, entry.boss)

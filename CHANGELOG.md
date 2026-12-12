@@ -1,5 +1,13 @@
 # dLootTable changelog
 
+## Unreleased
+
+- **The boss you pick stands out**: a boss picked on the dungeon map keeps its name lit in the panel
+  beside the map, and once the list is there a light over it and its loot pulses twice and fades,
+  a lighter band sweeping across its name. The chosen row in any list is lit from its left edge (a
+  bright bar, a glow fading to the right, hairlines above and below, the boss's portrait framed in
+  the accent), with the light sweeping it when it's newly chosen; another boss's loot fades in.
+
 ## 1.2.0
 
 - **Cleaner boss loot**: world drops (items six or more creatures drop in the open world or in other

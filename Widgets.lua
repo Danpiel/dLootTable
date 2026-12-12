@@ -19,7 +19,9 @@
 --             mail in the second), when the width holds cols; the cells of a run between headers
 --             without one flow under them
 --   status    a small texture before the icon (a quest's state); indent: steps to the right
---   folded    a header's fold state (nil: it doesn't fold); selected: drawn as chosen
+--   folded    a header's fold state (nil: it doesn't fold); selected: drawn as chosen (lit from
+--             its left edge; a light sweeps across it when it's newly chosen: selectKey, else its
+--             boss, key or text, tells it from the one chosen before)
 --   onClick(entry, mouseButton), onEnter(entry, row), height
 -- and anything else the view keeps on it.
 
@@ -34,6 +36,7 @@ local CELL_W, MAX_COLUMNS, CELL_GAP = 250, 3, 3
 local INDENT = 14
 local TAG_W = 90 -- (a tag longer than this ends in "...")
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+local GLOW_W, SHINE_W = 28, 56 -- (the chosen row's glow off its left edge; the light that sweeps it)
 
 -- A creature's portrait on texture, from its look (a CreatureDisplayInfo ID); false where the game
 -- can't draw it (no look, or the client lacks the call).
@@ -70,6 +73,141 @@ end
 ------------------------------------------------------------------------
 -- Rows
 ------------------------------------------------------------------------
+
+-- A horizontal fade of r, g, b on a white texture: alpha a1 at its left edge, a2 at its right
+-- (SetGradient takes colours in today's clients, SetGradientAlpha the numbers in older ones).
+local function Fade(texture, r, g, b, a1, a2)
+	if CreateColor and texture.SetGradient
+		and pcall(texture.SetGradient, texture, "HORIZONTAL", CreateColor(r, g, b, a1), CreateColor(r, g, b, a2))
+	then
+		return
+	end
+	if not (texture.SetGradientAlpha and pcall(texture.SetGradientAlpha, texture, "HORIZONTAL", r, g, b, a1, r, g, b, a2)) then
+		texture:SetVertexColor(r, g, b, (a1 + a2) / 2)
+	end
+end
+
+-- An animation group on region that fades it in.
+local function FadeIn(region, duration)
+	local group = region:CreateAnimationGroup()
+	local alpha = group:CreateAnimation("Alpha")
+	alpha:SetFromAlpha(0)
+	alpha:SetToAlpha(1)
+	alpha:SetDuration(duration)
+	alpha:SetSmoothing("OUT")
+	return group
+end
+
+-- The chosen row's look: a fill and a glow from its left edge that fade out to the right, a bright
+-- bar on that edge and hairlines above and below it; and the light that sweeps across it, two halves
+-- of a soft band (the list's scroll frame clips it to the row's width).
+local function CreateSelection(row)
+	local function Tex(layer, sub, blend)
+		local t = row:CreateTexture(nil, layer, nil, sub)
+		t:SetTexture(WHITE)
+		if blend then
+			t:SetBlendMode(blend)
+		end
+		t:Hide()
+		return t
+	end
+	local sel = {}
+	sel.fill = Tex("BACKGROUND", 1)
+	sel.fill:SetAllPoints()
+	sel.glow = Tex("BACKGROUND", 2, "ADD")
+	sel.glow:SetPoint("TOPLEFT")
+	sel.glow:SetPoint("BOTTOMLEFT")
+	sel.glow:SetWidth(GLOW_W)
+	sel.top = Tex("BORDER", 0)
+	sel.top:SetPoint("TOPLEFT")
+	sel.top:SetPoint("TOPRIGHT")
+	sel.top:SetHeight(1)
+	sel.bottom = Tex("BORDER", 0)
+	sel.bottom:SetPoint("BOTTOMLEFT")
+	sel.bottom:SetPoint("BOTTOMRIGHT")
+	sel.bottom:SetHeight(1)
+	sel.bar = Tex("BORDER", 1)
+	sel.bar:SetPoint("TOPLEFT")
+	sel.bar:SetPoint("BOTTOMLEFT")
+	sel.bar:SetWidth(3)
+	sel.shineR = Tex("BORDER", 2, "ADD")
+	sel.shineR:SetPoint("TOPRIGHT", row, "TOPLEFT")
+	sel.shineR:SetPoint("BOTTOMRIGHT", row, "BOTTOMLEFT")
+	sel.shineR:SetWidth(SHINE_W / 2)
+	sel.shineL = Tex("BORDER", 2, "ADD")
+	sel.shineL:SetPoint("TOPRIGHT", sel.shineR, "TOPLEFT")
+	sel.shineL:SetPoint("BOTTOMRIGHT", sel.shineR, "BOTTOMLEFT")
+	sel.shineL:SetWidth(SHINE_W / 2)
+	sel.parts = { sel.fill, sel.glow, sel.top, sel.bottom, sel.bar }
+	-- (newly chosen: it all fades in, the bar first, and the light sweeps across once)
+	sel.fades = {}
+	for i, t in ipairs(sel.parts) do
+		sel.fades[i] = FadeIn(t, t == sel.bar and 0.15 or 0.35)
+	end
+	sel.sweeps = {}
+	for i, t in ipairs({ sel.shineL, sel.shineR }) do
+		local group = t:CreateAnimationGroup()
+		local move = group:CreateAnimation("Translation")
+		move:SetDuration(0.6)
+		move:SetStartDelay(0.08)
+		move:SetSmoothing("IN_OUT")
+		group.move = move
+		group:SetScript("OnFinished", function()
+			t:Hide()
+		end)
+		group:SetScript("OnStop", function()
+			t:Hide()
+		end)
+		sel.sweeps[i] = group
+	end
+	return sel
+end
+
+-- Draws the chosen look on a row (or takes it off); r, g, b the accent.
+local function ShowSelection(row, selected, r, g, b)
+	local sel = row.sel
+	for _, group in ipairs(sel.sweeps) do
+		group:Stop()
+	end
+	for _, group in ipairs(sel.fades) do
+		group:Stop()
+	end
+	sel.shineL:Hide()
+	sel.shineR:Hide()
+	for _, t in ipairs(sel.parts) do
+		t:SetShown(selected)
+	end
+	if not selected then
+		return
+	end
+	Fade(sel.fill, r, g, b, 0.32, 0.03)
+	Fade(sel.glow, r, g, b, 0.45, 0)
+	Fade(sel.top, r, g, b, 0.85, 0)
+	Fade(sel.bottom, r, g, b, 0.85, 0)
+	sel.bar:SetVertexColor(r, g, b, 1)
+	-- (the light: the accent near white)
+	local lr, lg, lb = 0.55 + r * 0.45, 0.55 + g * 0.45, 0.55 + b * 0.45
+	Fade(sel.shineL, lr, lg, lb, 0, 0.4)
+	Fade(sel.shineR, lr, lg, lb, 0.4, 0)
+end
+
+-- A newly chosen row's entrance (once it shows: a hidden frame plays no animation).
+local function PlaySelection(row, width)
+	local sel = row.sel
+	for _, group in ipairs(sel.fades) do
+		group:Play()
+	end
+	for i, t in ipairs({ sel.shineL, sel.shineR }) do
+		sel.sweeps[i].move:SetOffset(width + SHINE_W, 0)
+		t:Show()
+		sel.sweeps[i]:Play()
+	end
+end
+
+-- What tells a chosen entry from the one chosen before (a refresh makes new entry tables).
+local function SelectKey(entry)
+	return entry.selectKey or entry.boss or entry.key or entry.text
+end
 
 local function OnEnter(row)
 	local entry = row.entry
@@ -144,11 +282,7 @@ local function CreateRow(list)
 	row.band = row:CreateTexture(nil, "BACKGROUND")
 	row.band:SetAllPoints()
 	row.band:SetTexture(WHITE)
-	row.mark = row:CreateTexture(nil, "BORDER")
-	row.mark:SetPoint("TOPLEFT")
-	row.mark:SetPoint("BOTTOMLEFT")
-	row.mark:SetWidth(2)
-	row.mark:SetTexture(WHITE)
+	row.sel = CreateSelection(row)
 	local hl = row:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetAllPoints()
 	hl:SetColorTexture(1, 1, 1, 0.08)
@@ -176,6 +310,7 @@ local function CreateRow(list)
 	row.tag:SetJustifyH("RIGHT")
 	row.tag:SetWordWrap(false)
 	row.second = CreateSecond(row)
+	row.list = list
 	Skin:Font(row.text)
 	Skin:Font(row.sub)
 	Skin:Font(row.sub2)
@@ -193,16 +328,20 @@ local function SetRow(row, entry, width)
 	local x = 4 + (entry.indent or 0) * INDENT
 	local r, g, b = Skin:Accent()
 
-	row.band:SetShown(kind == "header" or entry.selected or (entry.band or entry.cell) and true or false)
+	row.band:SetShown(kind == "header" or (entry.band or entry.cell) and true or false)
 	if kind == "header" then
 		row.band:SetVertexColor(r, g, b, 0.14)
-	elseif entry.selected then
-		row.band:SetVertexColor(r, g, b, 0.22)
 	elseif entry.band or entry.cell then
 		row.band:SetVertexColor(1, 1, 1, 0.04)
 	end
-	row.mark:SetShown(entry.selected and true or false)
-	row.mark:SetVertexColor(r, g, b, 1)
+	ShowSelection(row, entry.selected and true or false, r, g, b)
+	local fresh = row.list.fresh
+	if entry.selected and fresh and fresh[SelectKey(entry)] then
+		fresh[SelectKey(entry)] = nil
+		row.entrance = width
+	else
+		row.entrance = nil
+	end
 
 	if entry.folded ~= nil then
 		row.fold:SetTexture(entry.folded and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
@@ -242,6 +381,9 @@ local function SetRow(row, entry, width)
 		if entry.quality and entry.quality >= 2 then
 			local qr, qg, qb = ns.QualityColor(entry.quality)
 			row.edge:SetVertexColor(qr, qg, qb, 0.9)
+		elseif entry.selected then
+			-- (the chosen boss's portrait framed in the accent)
+			row.edge:SetVertexColor(r, g, b, 1)
 		else
 			row.edge:SetVertexColor(0, 0, 0, 0.9)
 		end
@@ -634,6 +776,19 @@ function List:SetEntries(entries, keep)
 	local columns = math.max(1, math.min(MAX_COLUMNS, math.floor(width / CELL_W)))
 	self.given = entries
 	self.entries = Arrange(entries, columns)
+	-- (the entries chosen now that weren't before: their rows' entrance plays when they're drawn)
+	local chosen, fresh = {}, nil
+	for _, entry in ipairs(entries) do
+		if entry.selected then
+			local key = SelectKey(entry)
+			chosen[key] = true
+			if not (self.chosen and self.chosen[key]) then
+				fresh = fresh or {}
+				fresh[key] = true
+			end
+		end
+	end
+	self.chosen, self.fresh = chosen, fresh
 	local y = 0
 	local line, lineH, lineCols, lineLast = {}, 0, nil, 0
 	local function EndLine()
@@ -740,13 +895,29 @@ function List:Layout()
 		row:SetSize(entry._w or width, entry._h)
 		SetRow(row, entry, entry._w or width)
 		row:Show()
+		if row.entrance then
+			PlaySelection(row, row.entrance)
+			row.entrance = nil
+		end
 		table.insert(self.rows, row)
 	end
+	-- (a chosen row out of sight now gets no entrance later, when it's scrolled to)
+	self.fresh = nil
+end
+
+-- The list's rows fading in (another boss's loot in place of the one before).
+function List:FadeIn()
+	if not self.fade then
+		self.fade = FadeIn(self.child, 0.25)
+	end
+	self.fade:Stop()
+	self.fade:Play()
 end
 
 -- Scrolls so the entry for which match(entry) is true is at the top. Again a frame later: the game
 -- clamps the scroll to the range it had, and it only learns a list just made taller next frame.
-function List:ScrollTo(match)
+-- done(): then, once it's there (not when another scroll came first).
+function List:ScrollTo(match, done)
 	for _, entry in ipairs(self.entries) do
 		if match(entry) then
 			local function Scroll()
@@ -761,12 +932,124 @@ function List:ScrollTo(match)
 				if self.scrollTarget == entry then
 					self.scrollTarget = nil
 					Scroll()
+					if done then
+						done()
+					end
 				end
 			end)
 			return true
 		end
 	end
 	return false
+end
+
+-- The light Flash puts over entries: under the rows (their text stays clear), the list's own, so
+-- drawing the rows again (a scroll) leaves it be.
+local function CreateSpot(list)
+	local spot = CreateFrame("Frame", nil, list.child)
+	spot:SetFrameLevel(list.child:GetFrameLevel())
+	local function Tex(sub, blend)
+		local t = spot:CreateTexture(nil, "ARTWORK", nil, sub)
+		t:SetTexture(WHITE)
+		if blend then
+			t:SetBlendMode(blend)
+		end
+		return t
+	end
+	spot.fill = Tex(0, "ADD")
+	spot.fill:SetAllPoints()
+	spot.bar = Tex(2)
+	spot.bar:SetPoint("TOPLEFT")
+	spot.bar:SetPoint("BOTTOMLEFT")
+	spot.bar:SetWidth(3)
+	spot.top = Tex(1)
+	spot.top:SetPoint("TOPLEFT")
+	spot.top:SetPoint("TOPRIGHT")
+	spot.top:SetHeight(1)
+	spot.bottom = Tex(1)
+	spot.bottom:SetPoint("BOTTOMLEFT")
+	spot.bottom:SetPoint("BOTTOMRIGHT")
+	spot.bottom:SetHeight(1)
+	spot.shineR = Tex(3, "ADD")
+	spot.shineR:SetPoint("TOPRIGHT", spot, "TOPLEFT")
+	spot.shineR:SetWidth(SHINE_W / 2)
+	spot.shineL = Tex(3, "ADD")
+	spot.shineL:SetPoint("TOPRIGHT", spot.shineR, "TOPLEFT")
+	spot.shineL:SetPoint("BOTTOMRIGHT", spot.shineR, "BOTTOMLEFT")
+	spot.shineL:SetWidth(SHINE_W / 2)
+	-- (in, two pulses, a while lit, out)
+	local anim = spot:CreateAnimationGroup()
+	local steps = { { 0, 1, 0.2 }, { 1, 0.35, 0.3 }, { 0.35, 1, 0.3 }, { 1, 0.35, 0.3 }, { 0.35, 1, 0.3 }, { 1, 0, 0.9, 0.8 } }
+	for order, step in ipairs(steps) do
+		local alpha = anim:CreateAnimation("Alpha")
+		alpha:SetFromAlpha(step[1])
+		alpha:SetToAlpha(step[2])
+		alpha:SetDuration(step[3])
+		alpha:SetStartDelay(step[4] or 0)
+		alpha:SetSmoothing("IN_OUT")
+		alpha:SetOrder(order)
+	end
+	anim:SetScript("OnFinished", function()
+		spot:Hide()
+	end)
+	spot.anim = anim
+	spot.sweeps = {}
+	for i, t in ipairs({ spot.shineL, spot.shineR }) do
+		local group = t:CreateAnimationGroup()
+		local move = group:CreateAnimation("Translation")
+		move:SetDuration(0.7)
+		move:SetStartDelay(0.15)
+		move:SetSmoothing("IN_OUT")
+		group.move = move
+		spot.sweeps[i] = group
+	end
+	spot:Hide()
+	return spot
+end
+
+-- Draws the eye to an entry (a boss picked on the map): a light over it that fades in, pulses twice
+-- and fades out, a lighter band sweeping across its first row; block: over the entries after it as
+-- well, up to the next header (a boss's loot under its name). False where no entry matches.
+function List:Flash(match, block)
+	local first, last
+	for _, entry in ipairs(self.entries) do
+		if not first then
+			if match(entry) then
+				first, last = entry, entry
+			end
+		elseif block and entry.kind ~= "header" then
+			last = entry
+		else
+			break
+		end
+	end
+	if not first then
+		return false
+	end
+	local spot = self.spot or CreateSpot(self)
+	self.spot = spot
+	local r, g, b = Skin:Accent()
+	Fade(spot.fill, r, g, b, 0.5, 0.12)
+	spot.bar:SetVertexColor(r, g, b, 1)
+	Fade(spot.top, r, g, b, 0.9, 0.1)
+	Fade(spot.bottom, r, g, b, 0.9, 0.1)
+	local lr, lg, lb = 0.55 + r * 0.45, 0.55 + g * 0.45, 0.55 + b * 0.45
+	Fade(spot.shineL, lr, lg, lb, 0, 0.55)
+	Fade(spot.shineR, lr, lg, lb, 0.55, 0)
+	local width = self.child:GetWidth()
+	spot:ClearAllPoints()
+	spot:SetPoint("TOPLEFT", self.child, "TOPLEFT", 0, -first._y)
+	spot:SetSize(width, last._y + last._h - first._y)
+	spot.shineR:SetHeight(first._h)
+	spot.anim:Stop()
+	spot:Show()
+	spot.anim:Play()
+	for _, group in ipairs(spot.sweeps) do
+		group:Stop()
+		group.move:SetOffset(width + SHINE_W, 0)
+		group:Play()
+	end
+	return true
 end
 
 -- Draws the rows in sight again (their entries changed in place).
