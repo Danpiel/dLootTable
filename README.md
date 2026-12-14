@@ -176,7 +176,7 @@ python3 tools/build_data.py --cache cache
 | `OpenMap.lua` | таблица во вкладке «Добыча» OpenMap, панель рядом с картами подземелий, раздел в карточке, кнопки OpenMap |
 | `Drops.lua` | своя добыча: окна добычи с боссов |
 | `Minimap.lua` | кнопка у миникарты |
-| `Media/` | иконка (рисует `tools/make_logo.py`) и картинки этажей подземелий в `Media/Maps` (собирает `tools/build_maps.py`) |
+| `Media/` | картинки этажей подземелий в `Media/Maps` (собирает `tools/build_maps.py`); иконка аддона — игровой сундук `Interface\Icons\INV_Box_01`, а `tools/make_logo.py` рисует только логотип `.github/logo.png` |
 | `Tooltip.lua` | источники в подсказках предметов |
 | `Locales/` | текст аддона на всех языках клиента (ключ — английский текст, `ruRU.lua` полный образец) |
 | `Professions.lua`, `Factions.lua` | рецепты и фракции из встроенных библиотек LibForeverProfessions и LibForeverFactions (`Libs/`) |

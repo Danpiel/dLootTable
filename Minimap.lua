@@ -5,7 +5,8 @@
 local addonName, ns = ...
 local L = ns.L
 
-local ICON = "Interface\\AddOns\\dLootTable\\Media\\Icon"
+-- (the game's own treasure chest icon)
+local ICON = "Interface\\Icons\\INV_Box_01"
 ns.ICON = ICON
 
 local button        -- ours, when LibDBIcon isn't there

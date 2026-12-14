@@ -2,10 +2,10 @@
 it and an epic gem on top, lit by its own glow against a torch-lit dungeon wall. Drawn from
 shapes and gradients here, nothing taken from the game's art.
 
-Writes the two files the repository keeps:
+Writes the logo the repository keeps:
     .github/logo.png   400x400, in a gold bevelled frame (CurseForge, GitHub)
-    Media/Icon.tga     128x128, the art with a dark bevelled edge as the game's icons have (the
-                       toc's IconTexture, the minimap button); uncompressed 32-bit TGA
+In the game the addon shows the game's own treasure chest icon instead (Interface\\Icons\\INV_Box_01:
+the toc's IconTexture, the minimap button).
 Run from the repository root with Pillow installed:
     python3 tools/make_logo.py
 """
@@ -300,24 +300,6 @@ def vignette(image):
     image.alpha_composite(Image.blend(solid((0, 0, 0, 0)), dark, 0.75))
 
 
-def icon_edge(image):
-    """The game's icons: a dark edge, lit inside along the top and left, shaded along the others."""
-    e = 0.028
-    d = ImageDraw.Draw(image)
-    lit = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(lit)
-    w = int(S * 0.016)
-    ld.line([P(e, e + 0.008), P(1 - e, e + 0.008)], fill=(255, 230, 180, 70), width=w)
-    ld.line([P(e + 0.008, e), P(e + 0.008, 1 - e)], fill=(255, 230, 180, 50), width=w)
-    ld.line([P(e, 1 - e - 0.008), P(1 - e, 1 - e - 0.008)], fill=(0, 0, 0, 120), width=w)
-    ld.line([P(1 - e - 0.008, e), P(1 - e - 0.008, 1 - e)], fill=(0, 0, 0, 110), width=w)
-    image.alpha_composite(lit.filter(ImageFilter.GaussianBlur(S * 0.004)))
-    edge = int(e * S)
-    for i in range(edge):
-        a = int(255 * (1 - i / edge) ** 0.6)
-        d.rectangle([i, i, S - 1 - i, S - 1 - i], outline=(8, 4, 2, a))
-
-
 def art():
     image = wall()
     glow(image)
@@ -361,13 +343,7 @@ def gold_frame(inner):
 def main():
     picture = art()
     os.makedirs(os.path.join(ROOT, ".github"), exist_ok=True)
-    os.makedirs(os.path.join(ROOT, "Media"), exist_ok=True)
     gold_frame(picture).resize((400, 400), Image.LANCZOS).convert("RGB").save(os.path.join(ROOT, ".github", "logo.png"), optimize=True)
-    # (closer in: the chest larger where the icon is small)
-    icon = picture.crop((int(S * 0.05), int(S * 0.05), int(S * 0.95), int(S * 0.95))).resize((S, S), Image.LANCZOS)
-    icon_edge(icon)
-    # (bottom-left origin, no RLE: the plainest TGA, which the game reads)
-    icon.resize((128, 128), Image.LANCZOS).save(os.path.join(ROOT, "Media", "Icon.tga"), compression=None)
 
 
 if __name__ == "__main__":

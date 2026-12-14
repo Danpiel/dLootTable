@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The game's treasure chest as the icon**: the minimap button, the addon list and the data
+  broker now show the game's own chest icon (INV_Box_01) instead of the drawn one, and the addon
+  no longer ships an icon file of its own.
 - **Two more bosses on the dungeon maps**: The Vault in Blackrock Depths and the Spirestone Butcher
   in Lower Blackrock Spire. Players fought them where two floors lie one over the other, next to a
   boss the map already has, so they go on that boss's floor.

@@ -14,7 +14,7 @@
 ## Author: Danpiel
 ## Version: 1.3.0
 ## Category: Dungeons & Raids
-## IconTexture: Interface\AddOns\dLootTable\Media\Icon
+## IconTexture: Interface\Icons\INV_Box_01
 ## SavedVariables: dLootTableDB
 ## OptionalDeps: EllesmereUI, OpenMap, TomTom, LibForeverProfessions, LibForeverFactions
 ## X-License: GPL-3.0
