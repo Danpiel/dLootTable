@@ -310,6 +310,8 @@ L["on now"] = "läuft gerade"
 L["On now"] = "Läuft gerade"
 L["Quests (%d)"] = "Quests (%d)"
 L["Items (%d)"] = "Gegenstände (%d)"
+L["Turn it in for: %s"] = "Eintauschen gegen: %s"
+L["Goes into: %s"] = "Gehört zu: %s"
 L["No items known for it."] = "Keine Gegenstände dafür bekannt."
 
 -- item sets

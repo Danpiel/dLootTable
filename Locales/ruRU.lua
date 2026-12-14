@@ -310,6 +310,8 @@ L["on now"] = "идёт сейчас"
 L["On now"] = "Идёт сейчас"
 L["Quests (%d)"] = "Задания (%d)"
 L["Items (%d)"] = "Предметы (%d)"
+L["Turn it in for: %s"] = "Обменивается на: %s"
+L["Goes into: %s"] = "Собирается в: %s"
 L["No items known for it."] = "Предметов для этого не известно."
 
 -- item sets

@@ -11,6 +11,10 @@
   with the rares no one has seen fought in WoW Forever yet (Jed Runewatcher, Bannok Grimaxe). Their
   loot no longer mixes into the trash's. Hyjal Summit's 25 items nobody knows the boss of are in
   its Shared loot. These items show no chance until they're seen dropping.
+- **Darkmoon decks with their cards**: the Darkmoon Faire's Items tab puts each deck under a header
+  of its own: the deck (it says what it's turned in for), its Darkmoon Card trinket, and its eight
+  cards from the Ace to the Eight, each saying which deck it goes into. The Faire's other items
+  follow in their usual groups.
 - **The game's treasure chest as the icon**: the minimap button, the addon list and the data
   broker now show the game's own chest icon (INV_Box_01) instead of the drawn one, and the addon
   no longer ships an icon file of its own.

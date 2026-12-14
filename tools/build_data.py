@@ -2185,16 +2185,32 @@ class Builder:
                     if r["kind"] in ("item", "choice") and r["id"] in self.items and (self.items[r["id"]]["q"] or 0) >= 2:
                         e["items"].add(r["id"])
         # (the items that start its quests, and those they're made of: AllTheThings' cost for them. The
-        # Darkmoon decks and their cards, which drop all over the world and nowhere in particular)
+        # Darkmoon decks and their cards, which drop all over the world and nowhere in particular; each
+        # deck with its cards and what its quest gives for it, the Darkmoon Card trinket, in decks)
         starters = collections.defaultdict(list)
         for iid, it in self.items.items():
             if it["startQuest"]:
                 starters[it["startQuest"]].append(iid)
+
+        def kept(i):
+            return i in self.items and (self.items[i]["q"] or 0) >= 2
         for e in events.values():
-            for qid in e["quests"]:
-                for s in starters.get(qid, []):
-                    made = [s] + [c for w in self.att_things.get(s, []) for k, c, _ in w.get("cost") or [] if k == "i"]
-                    e["items"] |= {i for i in made if i in self.items and (self.items[i]["q"] or 0) >= 2}
+            e["decks"] = []
+            for qid in sorted(e["quests"]):
+                for s in sorted(starters.get(qid, [])):
+                    parts = [c for w in self.att_things.get(s, []) for k, c, _ in w.get("cost") or [] if k == "i"]
+                    e["items"] |= {i for i in [s] + parts if kept(i)}
+                    cards = sorted({i for i in parts if kept(i)})
+                    if kept(s) and cards:
+                        rewards = sorted({r["id"] for r in self.q_rew.get(qid, [])
+                                          if r["kind"] in ("item", "choice") and kept(r["id"])})
+                        e["decks"].append({"item": s, "cards": cards, "rewards": rewards})
+            e["decks"].sort(key=lambda d: (self.items[d["item"]]["name"] or "", d["item"]))
+            if e["decks"]:
+                self.note("%s: %d decks (%s)" % (e["name"], len(e["decks"]), ", ".join(
+                    "%s: %d cards, for %s" % (self.items[d["item"]]["name"], len(d["cards"]),
+                                              "/".join(self.items[r]["name"] or str(r) for r in d["rewards"]))
+                    for d in e["decks"])))
         self.events =[e for e in events.values() if e["quests"] or e["items"]]
         self.event_quests = set()
         for e in self.events:
@@ -2498,12 +2514,16 @@ class Builder:
         lines = ["ns.Events = {"]
         for e in self.events:
             items = sorted(e["items"], key=lambda i: (-(self.items[i]["q"] or 0), i))
-            lines.append("\t" + luaout.value({"id": e["id"], "name": e["name"], "quests": sorted(e["quests"]), "items": items}) + ",")
+            rec = {"id": e["id"], "name": e["name"], "quests": sorted(e["quests"]), "items": items}
+            if e["decks"]:
+                rec["decks"] = e["decks"]
+            lines.append("\t" + luaout.value(rec) + ",")
         lines.append("}")
         luaout.write(os.path.join(DATA, "Events.lua"), [
             "Holidays (HolidayNames): their quests (QuestSort, and the words of the seasonal ones) and items",
             "  (ItemSparse.RequiredHoliday, the quests' rewards, what Darkmoon tickets buy, the items that start",
-            "  its quests and what they're made of: the Darkmoon decks and their cards).",
+            "  its quests and what they're made of: the Darkmoon decks and their cards). decks = { { item = the",
+            "  item that starts a quest, cards = { the items it's made of }, rewards = { what the quest gives } } }.",
             GENERATED], lines)
 
         # Sets.lua

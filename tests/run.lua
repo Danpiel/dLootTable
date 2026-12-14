@@ -2478,7 +2478,43 @@ Check(Browser.recipes == nil, "another tab: closed")
 		items = items + (entry.item and 1 or 0)
 	end
 	Check(quests == 0 and items > 0 and Browser.state.events.part == "items", "the items' tab: its items, no quests")
-	-- in the window's grouping
+	-- each Darkmoon deck under a header of its own: the deck, the trinket its quest gives for it, its
+	-- cards from the Ace to the Eight, each saying which deck it goes into; none of them again after
+	local function DecksShown()
+		local list, at, count = page.list.entries, {}, {}
+		for i, entry in ipairs(list) do
+			if entry.kind == "header" and entry.deck then
+				at[entry.deck] = i
+			end
+			if entry.item then
+				count[entry.item] = (count[entry.item] or 0) + 1
+			end
+		end
+		for _, deck in ipairs(darkmoon.decks) do
+			local h = at[deck.item]
+			if not (h and list[h].right == tostring(2 + #deck.cards) and list[h + 1].item == deck.item
+					and list[h + 2].item == deck.rewards[1] and count[deck.item] == 1 and count[deck.rewards[1]] == 1
+					and (list[h + 1].sub2 or ""):find(ns.ItemName(deck.rewards[1]), 1, true)) then
+				return false
+			end
+			for n, card in ipairs(deck.cards) do
+				local cell = list[h + 2 + n]
+				if not (cell and cell.item == card and count[card] == 1 and (cell.sub2 or ""):find(ns.ItemName(deck.item), 1, true)) then
+					return false
+				end
+			end
+		end
+		return true
+	end
+	Check(#(darkmoon.decks or {}) == 4 and #darkmoon.decks[1].cards == 8 and ns.ItemNames[darkmoon.decks[1].cards[1]]:find("Ace", 1, true)
+		and ns.ItemNames[darkmoon.decks[1].cards[8]]:find("Eight", 1, true), "the Faire's four decks, eight cards each from the Ace")
+	Check(DecksShown(), "each deck under its own header: the deck, its trinket, its cards")
+	local rest = false
+	for _, entry in ipairs(page.list.entries) do
+		rest = rest or (entry.kind == "header" and not entry.deck and entry.text == ns.L["Accessories"])
+	end
+	Check(rest, "the Faire's other items after the decks, in their groups")
+	-- in the window's grouping (the decks as they are)
 	ns.db.groupBy = "skill"
 	Browser:ShowSelection()
 	local grouped = false
@@ -2486,6 +2522,7 @@ Check(Browser.recipes == nil, "another tab: closed")
 		grouped = grouped or (entry.kind == "header" and entry.group ~= nil)
 	end
 	Check(grouped, "the items in the window's grouping")
+	Check(DecksShown(), "the decks under their headers in the window's grouping too")
 	ns.db.groupBy = nil
 	-- a holiday with no items: its quests, whatever was chosen last
 	Browser:Select(harvest.id)
@@ -2497,14 +2534,19 @@ Check(Browser.recipes == nil, "another tab: closed")
 	Check(quests > 0, "no items: its quests")
 	Browser:Select(darkmoon.id)
 	Mock.RunTimers()
-	Check(page.list.entries[1] and page.list.entries[1].item ~= nil, "back at the Faire: the items, chosen last")
+	local first = page.list.entries[1]
+	Check(first and first.deck and page.list.entries[2].item == first.deck, "back at the Faire: the items, chosen last")
 	-- one with no quests: its items, though quests were chosen last
 	local itemsOnly = { id = 9999, name = "Items Only", quests = {}, items = { darkmoon.items[1] } }
 	table.insert(ns.Events, itemsOnly)
 	Browser.state.events.part = "quests"
 	Browser:Select(itemsOnly.id)
 	Mock.RunTimers()
-	Check(page.list.entries[1] and page.list.entries[1].item == darkmoon.items[1], "no quests: its items")
+	local shown
+	for _, entry in ipairs(page.list.entries) do
+		shown = shown or entry.item
+	end
+	Check(shown == darkmoon.items[1], "no quests: its items")
 	table.remove(ns.Events)
 	-- other pages: no tabs, the list right under the title
 	Browser:Search("spell")

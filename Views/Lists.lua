@@ -1062,15 +1062,47 @@ Providers.events = {
 				entries[#entries + 1] = Note(#event.quests == 0 and L["No quests known for it."] or L["No quests here for your character."])
 			end
 		else
-			for _, id in ipairs(event.items) do
-				if Views.ItemShown(id, filter) then
-					entries[#entries + 1] = Views.ItemEntry(id)
+			-- (each deck under a header of its own, whatever the window's grouping: the deck and what
+			-- its quest gives for it, then its cards from the Ace to the Eight; the rest of the items
+			-- after them, in their groups)
+			local inDeck = {}
+			for _, deck in ipairs(event.decks or {}) do
+				local cells = {}
+				local function Add(id, extra)
+					inDeck[id] = true
+					if Views.ItemShown(id, filter) then
+						cells[#cells + 1] = Views.ItemEntry(id, nil, extra)
+					end
+				end
+				local rewards = {}
+				for _, id in ipairs(deck.rewards or {}) do
+					rewards[#rewards + 1] = ns.ItemText(id)
+				end
+				Add(deck.item, #rewards > 0 and { sub2 = L["Turn it in for: %s"]:format(table.concat(rewards, ", ")) } or nil)
+				for _, id in ipairs(deck.rewards or {}) do
+					Add(id)
+				end
+				local name, _, icon = ns.Item(deck.item)
+				for _, id in ipairs(deck.cards) do
+					Add(id, { sub2 = L["Goes into: %s"]:format(ns.ItemText(deck.item)) })
+				end
+				if #cells > 0 then
+					entries[#entries + 1] = { kind = "header", text = name, icon = icon, right = tostring(#cells), deck = deck.item }
+					for _, cell in ipairs(cells) do
+						entries[#entries + 1] = cell
+					end
 				end
 			end
+			local rest = {}
+			for _, id in ipairs(event.items) do
+				if not inDeck[id] and Views.ItemShown(id, filter) then
+					rest[#rest + 1] = { id }
+				end
+			end
+			Views.GroupedEntries(rest, entries)
 			if #entries == 0 then
 				entries[1] = Note(#event.items == 0 and L["No items known for it."] or L["Nothing here matches."])
 			end
-			entries = Views.Regroup(entries)
 		end
 		local info = L["%d quests, %d items"]:format(#event.quests, #event.items)
 		if ActiveEvents()[event.id] then

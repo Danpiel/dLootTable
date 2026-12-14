@@ -310,6 +310,8 @@ L["on now"] = "进行中"
 L["On now"] = "正在进行"
 L["Quests (%d)"] = "任务 (%d)"
 L["Items (%d)"] = "物品 (%d)"
+L["Turn it in for: %s"] = "兑换：%s"
+L["Goes into: %s"] = "所属：%s"
 L["No items known for it."] = "没有与之相关的已知物品。"
 
 -- item sets
