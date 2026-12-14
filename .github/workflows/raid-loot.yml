@@ -10,7 +10,8 @@
 #
 # A build that lost a boss or an instance of the committed data (tools/new_loot.lua: its sources
 # aren't the ones the data was built from, OpenMap's branch say) commits nothing and fails the run,
-# so that it gets looked at.
+# so that it gets looked at. So does new loot that differs from WoW Forever's own tables in a way the
+# committed data doesn't (tools/verify_export.py: the client build's tables and the server's hotfixes).
 #
 # A tag pushed with the workflow's own token starts no workflow, but a workflow_dispatch does: the
 # release is started that way. Run it by hand from the Actions tab (Run workflow) to check now.
@@ -99,13 +100,25 @@ jobs:
           repository: Danpiel/LibForeverFactions
           path: Libs/LibForeverFactions
 
+      - name: Check the new loot against WoW Forever's own tables
+        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          # only the loot: the other data files back as committed
+          git diff --name-only -- Data | grep -Ev '^Data/(Instances|Items)\.lua$' | xargs -r git checkout --
+          # (what the committed data differs in too is known: listed, but only the rest stops it)
+          mkdir -p "$RUNNER_TEMP/committed"
+          git archive HEAD Data | tar -x -C "$RUNNER_TEMP/committed"
+          status=0
+          python3 tools/verify_export.py addon . --cache cache --baseline "$RUNNER_TEMP/committed" \
+            --report "$RUNNER_TEMP/verify.md" || status=$?
+          if [ -f "$RUNNER_TEMP/verify.md" ]; then cat "$RUNNER_TEMP/verify.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit $status
+
       - name: Commit, tag and start the release
         if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # only the loot: the other data files back as committed
-          git diff --name-only -- Data | grep -Ev '^Data/(Instances|Items)\.lua$' | xargs -r git checkout --
           lua5.1 tests/run.lua enUS
           lua5.1 tests/run.lua ruRU
           lua5.1 tests/run.lua enUS plain

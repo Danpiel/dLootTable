@@ -1,31 +1,36 @@
 #!/usr/bin/env python3
 # Checks a library's dataset (an export of tools/build_data.py, as LibForeverLoot, LibForeverProfessions
-# and LibForeverFactions ship it in dataset/*.json) against Blizzard's own data for the client build the
-# dataset names:
+# and LibForeverFactions ship it in dataset/*.json), or dLootTable's own data (Data/*.lua, kind addon:
+# give the addon's folder), against Blizzard's own data for the client build the data names:
 #   - the WoW Forever client's tables (wago.tools' CSVs, as tools/sources.py's Wago reads them);
 #   - the server's hotfixes (tools/hotfixes.json: the items and encounters of raidbots' verified
 #     DBCache.bin, tools/read_hotfixes.py).
-# It reads the finished dataset, not the build's sources, so it also catches what the build got wrong.
+# It reads the finished data, not the build's sources, so it also catches what the build got wrong.
 #
 # Checked: every item exists (the Item table or a hotfix) with the game's name and quality; dungeons:
 # their map, group-finder activities and encounters (and those encounters' map), names in every
 # language; professions: the skill line, each recipe's spell and its place under the profession,
 # yellow and grey skill, reagents, the item made, the recipe item teaching that spell and the skill it
 # asks; factions: name, parent, description, starting reputation by race, and what each reward asks
-# (MinFactionID, MinReputation). The client has no table of creatures, objects or quests: those stay
-# unchecked.
+# (MinFactionID, MinReputation). dLootTable's data, besides: the dungeons' levels, group sizes and
+# raids, the bosses' portraits, the level and classes each item asks, the item sets' pieces and
+# bonuses, the PvP ranks' rewards, the battlegrounds, the holidays and their items, the items quests
+# give and ask for. The client has no table of creatures, objects or quests: those stay unchecked.
 #
 # A problem is "missing" (an ID the game hasn't) or "differs" (a value the game has otherwise). With
-# --baseline (the dataset the last release shipped), the problems that one had too are known: listed,
-# but only new ones fail the run (exit 4), so a release stops before it ships something the game
-# contradicts. --allow-new reports them without failing.
+# --baseline (the data the last release shipped: a dataset, or an addon's folder), the problems that one
+# had too are known: listed, but only new ones fail the run (exit 4), so a release stops before it ships
+# something the game contradicts. --allow-new reports them without failing.
 #
 # usage: python3 tools/verify_export.py loot|professions|factions <dataset.json> [--cache cache]
 #            [--hotfixes tools/hotfixes.json] [--baseline old.json] [--report report.md] [--allow-new]
+#        python3 tools/verify_export.py addon <dLootTable's folder> [--baseline <the last release's folder>] ...
 import argparse
 import collections
+import glob
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +52,8 @@ class Blizzard:
                 hot = json.load(f)
         names = [n for n, _, _ in ITEM_FIELDS]
         self.hot_items = {int(k): dict(zip(names, v)) for k, v in hot.get("ItemSparse", {}).items()}
-        self.hot_enc = {int(r["ID"]): r for r in hot.get("DungeonEncounter", {}).get("enUS", [])}
+        self.hot_enc_loc = {loc: {int(r["ID"]): r for r in rows} for loc, rows in hot.get("DungeonEncounter", {}).items()}
+        self.hot_enc = self.hot_enc_loc.get("enUS", {})
         self._memo = {}
 
     def memo(self, key, make):
@@ -85,14 +91,22 @@ class Blizzard:
         if iid not in self.item_ids():
             return None
         s = self.by_id("ItemSparse").get(iid)
+        # (None: neither the client's table nor a hotfix says)
         out = {"name": s["Display_lang"] if s else None,
                "quality": int(s["OverallQualityID"]) if s else None,
                "faction": int(s["MinFactionID"]) if s else 0,
                "rep": int(s["MinReputation"]) if s else 0,
-               "skill_rank": int(s["RequiredSkillRank"]) if s else 0}
+               "skill_rank": int(s["RequiredSkillRank"]) if s else 0,
+               "level": int(s["RequiredLevel"]) if s else None,
+               "classes": int(s["AllowableClass"]) if s else None,
+               "pvp": int(s["RequiredPVPRank"]) if s else None,
+               "holiday": int(s["RequiredHoliday"]) if s else 0,
+               "set": int(s["ItemSet"]) if s else None}
         h = self.hot_items.get(iid)
         if h:
-            out.update(quality=h["OverallQualityID"], faction=h["MinFactionID"], rep=h["MinReputation"])
+            out.update(quality=h["OverallQualityID"], faction=h["MinFactionID"], rep=h["MinReputation"],
+                       level=h["RequiredLevel"], classes=h["AllowableClass"], pvp=h["RequiredPVPRank"],
+                       holiday=h["RequiredHoliday"], set=h["ItemSet"])
         return out
 
     def item_spells(self, iid):
@@ -350,7 +364,319 @@ def check_factions(bz, p, d):
     check_items(bz, p, d.get("items", {}))
 
 
-CHECKS = {"loot": check_loot, "professions": check_professions, "factions": check_factions}
+# ---------------------------------------------------------------------- dLootTable's own data
+class LuaData:
+    """The tables a generated Data/*.lua file sets (ns.Name = { ... }), as Python values: a table with
+    keys is a dict (its list part under 1, 2, ...), one without a list. Only what tools/luaout.py writes:
+    strings, numbers, booleans, tables; every other statement is skipped."""
+
+    TOKEN = re.compile(r'--\[(=*)\[.*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|[A-Za-z_][A-Za-z0-9_.]*'
+                       r'|\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|~=|\.\.\.|[{}\[\]=,;()-]|\S', re.S)
+    ESCAPES = {"n": "\n", "t": "\t", "\\": "\\", '"': '"', "'": "'"}
+
+    def __init__(self, text):
+        self.toks = [m.group(0) for m in self.TOKEN.finditer(text) if not m.group(0).startswith("--")]
+        self.pos = 0
+        self.tables = {}
+        while self.pos < len(self.toks):
+            t = self.toks[self.pos]
+            if t.startswith("ns.") and self.toks[self.pos + 1:self.pos + 2] == ["="]:
+                self.pos += 2
+                self.tables[t[3:]] = self.value()
+            else:
+                self.pos += 1
+
+    @classmethod
+    def unquote(cls, s):
+        return re.sub(r'\\(\d{1,3}|.)', lambda m: chr(int(m.group(1))) if m.group(1).isdigit()
+                      else cls.ESCAPES.get(m.group(1), m.group(1)), s[1:-1])
+
+    def value(self):
+        t = self.toks[self.pos]
+        self.pos += 1
+        if t == "{":
+            return self.table()
+        if t == "-":
+            return -self.value()
+        if t[0] == '"':
+            return self.unquote(t)
+        if t[0].isdigit():
+            return float(t) if "." in t or "e" in t.lower() else int(t)
+        if t in ("true", "false"):
+            return t == "true"
+        if t == "nil":
+            return None
+        raise ValueError("not data: %r" % t)
+
+    def table(self):
+        keyed, items = {}, []
+        while True:
+            t = self.toks[self.pos]
+            if t == "}":
+                self.pos += 1
+                break
+            if t in (",", ";"):
+                self.pos += 1
+            elif t == "[":
+                self.pos += 1
+                k = self.value()
+                self.pos += 2   # (] =)
+                keyed[k] = self.value()
+            elif self.toks[self.pos + 1] == "=" and (t[:1].isalpha() or t[:1] == "_"):
+                self.pos += 2
+                keyed[t] = self.value()
+            else:
+                items.append(self.value())
+        if not keyed:
+            return items
+        keyed.update((i + 1, v) for i, v in enumerate(items))
+        return keyed
+
+
+def as_map(v):
+    """a Lua table read as a dict (an empty one reads as [])"""
+    return v if isinstance(v, dict) else {}
+
+
+def read_addon(folder):
+    """dLootTable's generated data: every table Data/*.lua sets, Names: { language: Data/Names' table },
+    build: the client build Data/Instances.lua was made from"""
+    data, build = {"Names": {}}, None
+    for path in sorted(glob.glob(os.path.join(folder, "Data", "*.lua"))):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        if build is None or os.path.basename(path) == "Instances.lua":
+            m = re.search(r"\(client build (\d+(?:\.\d+)+)\)", text)
+            build = m.group(1) if m else build
+        data.update(LuaData(text).tables)
+    for path in sorted(glob.glob(os.path.join(folder, "Data", "Names", "*.lua"))):
+        with open(path, encoding="utf-8") as f:
+            data["Names"][os.path.splitext(os.path.basename(path))[0]] = LuaData(f.read()).tables.get("Names", {})
+    if not build:
+        raise SystemExit("%s: no Data/*.lua names the client build it was made from" % folder)
+    data["build"] = build
+    return data
+
+
+# (the class bits of the nine classes WoW Forever has: 1 Warrior .. 1024 Druid, as tools/build_data.py's)
+ALL_CLASSES = 1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 1024
+
+
+def check_addon(bz, p, d):
+    """Data/*.lua: dungeons and raids, items, item sets, PvP, holidays, maps, names in other languages"""
+    maps, lfg = bz.by_id("Map"), bz.by_id("GroupFinderActivity")
+    displays = bz.memo("displays", lambda: set(bz.by_id("CreatureDisplayInfo")) if bz.w.has("CreatureDisplayInfo") else None)
+
+    def check_look(look, what):
+        if look and displays is not None:
+            p.checked("portraits")
+            if look not in displays:
+                p.missing("display %d" % look, "%s: the game has no creature display %d (its portrait)" % (what, look))
+
+    # dungeons and raids (Instances.lua)
+    for inst in d.get("Instances", []):
+        m, gfa = inst.get("map", 0), inst.get("gfa", [])
+        what = "%s (map %d)" % (inst["name"], m)
+        p.checked("instances")
+        rows = []
+        for a in gfa:
+            g = lfg.get(a)
+            if not g:
+                p.missing("lfg %d" % a, "%s: the game has no group-finder activity %d" % (what, a))
+            elif int(g["MapID"]) != m:
+                p.differs("lfg %d map" % a, "%s: group-finder activity %d is for map %s" % (what, a, g["MapID"]))
+            else:
+                rows.append(g)
+        row = maps.get(m)
+        if inst.get("world"):
+            pass
+        elif not row:
+            p.missing("map %d" % m, "%s: the game has no such map" % what)
+        else:
+            names = {row["MapName_lang"]} | {g[f] for g in rows for f in ("FullName_lang", "ShortName_lang")}
+            if inst["name"] not in names:
+                p.differs("map %d name" % m, "%s: the game calls it %r" % (what, row["MapName_lang"]))
+            # (levels and group sizes as the group finder has them; a raid it doesn't list: an instance
+            # map of raids)
+            if rows:
+                game = {"min": min(int(g["MinLevel"]) or 99 for g in rows),
+                        "max": max(int(g["MaxLevelSuggestion"]) for g in rows),
+                        "sizes": sorted({int(g["MaxPlayers"]) or int(row["MaxPlayers"]) for g in rows})}
+                for k in ("min", "max", "sizes"):
+                    if inst.get(k) != game[k]:
+                        p.differs("map %d %s" % (m, k), "%s: %s %s here, %s in the group finder" % (what, k, inst.get(k), game[k]))
+                cats = {int(g["GroupFinderCategoryID"]) for g in rows}
+                raid = 114 in cats and 2 not in cats
+            else:
+                raid = row["InstanceType"] == "2"
+            if bool(inst.get("raid")) != raid:
+                p.differs("map %d raid" % m, "%s: %s here, %s in the game" % (
+                    what, "a raid" if inst.get("raid") else "a dungeon", "a raid" if raid else "a dungeon"))
+        for b in inst.get("bosses", []):
+            bwhat = "%s, %s" % (inst["name"], b["name"])
+            p.checked("bosses")
+            eid = b.get("enc")
+            if eid:
+                e = bz.encounter(eid)
+                if not e:
+                    p.missing("encounter %d" % eid, "%s: the game has no encounter %d" % (bwhat, eid))
+                else:
+                    if not inst.get("world") and int(e["MapID"]) != m:
+                        p.differs("encounter %d map" % eid, "%s: encounter %d is on map %s, not %d" % (bwhat, eid, e["MapID"], m))
+                    if b["name"] != e["Name_lang"]:
+                        p.differs("encounter %d name" % eid, "%s: the game calls encounter %d %r" % (bwhat, eid, e["Name_lang"]))
+            check_look(b.get("look"), bwhat)
+            loot = b.get("loot", [])
+            for iid in loot[0::2]:
+                check_item_ref(bz, p, iid, bwhat)
+
+    # items (Items.lua): quality, the level they need, the classes they're for, English names
+    qual, levels = as_map(d.get("ItemQuality")), as_map(d.get("ItemLevel"))
+    classes, names = as_map(d.get("ItemClasses")), as_map(d.get("ItemNames"))
+    for iid in sorted(set(qual) | set(levels) | set(classes) | set(names)):
+        p.checked("items")
+        g = bz.item(iid)
+        if g is None:
+            p.missing("item %d" % iid, "item %d %r is not in the game" % (iid, names.get(iid)))
+            continue
+        what = "item %d %r" % (iid, names.get(iid) or g["name"])
+        if iid in qual and g["quality"] is not None and qual[iid] != g["quality"]:
+            p.differs("item %d quality" % iid, "%s: quality %s here, %s in the game" % (what, qual[iid], g["quality"]))
+        if g["level"] is not None:
+            want = g["level"] if g["level"] > 1 else None
+            if levels.get(iid) != want:
+                p.differs("item %d level" % iid, "%s: needs level %s here, %s in the game" % (what, levels.get(iid), want))
+        if g["classes"] is not None:
+            mask = g["classes"] & ALL_CLASSES if g["classes"] > 0 else 0
+            want = mask if mask not in (0, ALL_CLASSES) else None
+            if classes.get(iid) != want:
+                p.differs("item %d classes" % iid, "%s: classes %s here, %s in the game" % (what, classes.get(iid), want))
+        if g["name"] and names.get(iid) and names[iid] != g["name"]:
+            p.differs("item %d name" % iid, "item %d is called %r here, %r in the game" % (iid, names[iid], g["name"]))
+
+    # item sets (Sets.lua, and the names in Professions.lua): name, pieces, bonuses
+    sets, bonuses = bz.by_id("ItemSet"), bz.by("ItemSetSpell", "ItemSetID")
+    for s in d.get("Sets", []):
+        sid = s["id"]
+        what = "item set %d %r" % (sid, s.get("name"))
+        p.checked("item sets")
+        row = sets.get(sid)
+        if not row:
+            p.missing("item set %d" % sid, "%s is not in the game" % what)
+            continue
+        if s.get("name") != row["Name_lang"]:
+            p.differs("item set %d name" % sid, "%s: the game calls it %r" % (what, row["Name_lang"]))
+        bonus = s.get("bonus", [])
+        here = sorted(zip(bonus[0::2], bonus[1::2]))
+        game = sorted((int(r["Threshold"]), int(r["SpellID"])) for r in bonuses.get(sid, []))
+        if here != game:
+            p.differs("item set %d bonus" % sid, "%s: bonuses %s here, %s in the game" % (what, here, game))
+        listed = {int(row["ItemID_%d" % k] or 0) for k in range(17)}
+        for iid in s.get("items", []):
+            check_item_ref(bz, p, iid, what + ", a piece")
+            g = bz.item(iid)
+            if g and iid not in listed and g["set"] is not None and g["set"] != sid:
+                p.differs("item set %d piece %d" % (sid, iid), "%s: item %d is a piece here, not in the game" % (what, iid))
+    for sid, name in sorted(as_map(d.get("ItemSets")).items()):
+        p.checked("item sets")
+        if sid not in sets:
+            p.missing("item set %d" % sid, "item set %d %r is not in the game" % (sid, name))
+        elif name != sets[sid]["Name_lang"]:
+            p.differs("item set %d name" % sid, "item set %d is called %r here, %r in the game" % (sid, name, sets[sid]["Name_lang"]))
+    for iid in as_map(d.get("SetSources")):
+        check_item_ref(bz, p, iid, "a set piece's sources")
+    for iid in as_map(d.get("RecipeSourcesExtra")):
+        check_item_ref(bz, p, iid, "a recipe item's sources")
+
+    # PvP (PvP.lua): the ranks' rewards, what honor buys, the battlegrounds
+    pvp = as_map(d.get("PvP"))
+    for rank, items in sorted(as_map(pvp.get("ranks")).items()):
+        for iid in items:
+            check_item_ref(bz, p, iid, "a rank %d reward" % rank)
+            g = bz.item(iid)
+            if g and g["pvp"] is not None and g["pvp"] != rank:
+                p.differs("item %d rank" % iid, "item %d %r: a rank %d reward here, rank %s in the game" % (iid, g["name"], rank, g["pvp"]))
+    for r in pvp.get("honor", []):
+        check_item_ref(bz, p, r[0], "what honor buys")
+        if len(r) > 4 and r[4]:
+            check_item_ref(bz, p, r[4], "a mark of honor item %d costs" % r[0])
+    factions = bz.by_id("Faction")
+    for bg in pvp.get("battlegrounds", []):
+        what = "%s (map %d)" % (bg["name"], bg["map"])
+        p.checked("battlegrounds")
+        g = lfg.get(bg["gfa"])
+        if not g:
+            p.missing("lfg %d" % bg["gfa"], "%s: the game has no group-finder activity %d" % (what, bg["gfa"]))
+        else:
+            rows = [r for r in lfg.values() if r["GroupFinderCategoryID"] == "118" and int(r["MapID"]) == bg["map"]]
+            game = {"map": int(g["MapID"]), "name": g["FullName_lang"], "size": int(g["MaxPlayers"]),
+                    "min": min((int(r["MinLevel"]) for r in rows), default=None),
+                    "max": max((int(r["MaxLevelSuggestion"]) for r in rows), default=None)}
+            for k, v in game.items():
+                if bg.get(k) != v:
+                    p.differs("battleground %d %s" % (bg["map"], k), "%s: %s %r here, %r in the group finder" % (what, k, bg.get(k), v))
+        for fid in bg.get("factions", []):
+            if fid not in factions:
+                p.missing("faction %d" % fid, "%s: the game has no faction %d" % (what, fid))
+
+    # holidays (Events.lua): name, and the holiday its items ask for
+    hnames, holidays = bz.by_id("HolidayNames"), bz.by_id("Holidays")
+    for e in d.get("Events", []):
+        what = "%s (holiday %d)" % (e["name"], e["id"])
+        p.checked("holidays")
+        if e["id"] not in hnames:
+            p.missing("holiday %d" % e["id"], "%s: the game has no such holiday" % what)
+            continue
+        if e["name"] != hnames[e["id"]]["Name_lang"]:
+            p.differs("holiday %d name" % e["id"], "%s: the game calls it %r" % (what, hnames[e["id"]]["Name_lang"]))
+        for iid in e.get("items", []):
+            check_item_ref(bz, p, iid, what)
+            g = bz.item(iid)
+            h = holidays.get(g["holiday"]) if g and g["holiday"] else None
+            if h and int(h["HolidayNameID"]) != e["id"]:
+                p.differs("item %d holiday" % iid, "%s: item %d is for holiday %s in the game" % (what, iid, h["HolidayNameID"]))
+
+    # the bosses' places on the dungeon maps (Maps.lua): their portraits
+    for m, bosses in sorted(as_map(d.get("BossPlaces")).items()):
+        if m not in maps:
+            p.missing("map %d" % m, "boss places: the game has no map %d" % m)
+        for name, place in sorted(as_map(bosses).items()):
+            check_look(place[3] if len(place) > 3 else 0, "%s on map %d" % (name, m))
+    for m in as_map(d.get("DungeonMaps")):
+        p.checked("dungeon maps")
+        if m not in maps:
+            p.missing("map %d" % m, "dungeon maps: the game has no map %d" % m)
+
+    # quests (Quests.lua): the game has no table of them, but of the items they give and ask for
+    for qid, q in sorted(as_map(d.get("Quests")).items()):
+        for iid in q.get("r", []) + q.get("ch", []):
+            check_item_ref(bz, p, iid, "quest %d's reward" % qid)
+        for o in q.get("o", []):
+            if isinstance(o, str) and o[:1] == "i":
+                check_item_ref(bz, p, int(re.match(r"i(\d+)", o).group(1)), "quest %d's objective" % qid)
+
+    # names in the other languages (Data/Names): bosses, dungeons, holidays, professions, item sets
+    tables = {"boss": ("DungeonEncounter", "Name_lang"), "inst": ("GroupFinderActivity", "FullName_lang"),
+              "event": ("HolidayNames", "Name_lang"), "skill": ("SkillLine", "DisplayName_lang"),
+              "set": ("ItemSet", "Name_lang")}
+    for loc, groups in sorted(d.get("Names", {}).items()):
+        for key, names in sorted(as_map(groups).items()):
+            if key not in tables:
+                continue
+            table, field = tables[key]
+            game = bz.localized(table, loc, field)
+            for i, name in sorted(as_map(names).items()):
+                p.checked("names in other languages")
+                want = game.get(i)
+                if key == "boss" and not want:
+                    want = (bz.hot_enc_loc.get(loc, {}).get(i) or {}).get("Name_lang")
+                if want is None:
+                    p.missing("%s %d %s" % (key, i, loc), "%s %d: the game has no %s name (%s)" % (table, i, loc, name))
+                elif name != want:
+                    p.differs("%s %d %s" % (key, i, loc), "%s %d: %s name %r here, %r in the game" % (table, i, loc, name, want))
+
+
+CHECKS = {"loot": check_loot, "professions": check_professions, "factions": check_factions, "addon": check_addon}
 
 
 def verify(kind, data, bz):
@@ -360,8 +686,12 @@ def verify(kind, data, bz):
 
 
 def report(kind, build, p, known):
-    new = {k: v for k, v in p.found.items() if k not in known}
-    old = {k: v for k, v in p.found.items() if k in known}
+    """known: the baseline's problems; one of them is known only as it was (a value that differs
+    otherwise now, or that the baseline lacked, is new)"""
+    def is_known(k, v):
+        return k in known and (v[0] == "missing" or known[k] == v)
+    new = {k: v for k, v in p.found.items() if not is_known(k, v)}
+    old = {k: v for k, v in p.found.items() if is_known(k, v)}
     lines = ["## Checked against WoW Forever's own data (build %s)" % build, "",
              "The client's tables and the server's hotfixes: " + ", ".join(
                  "%d %s" % (n, w) for w, n in sorted(p.counts.items())) + ".", ""]
@@ -382,25 +712,32 @@ def report(kind, build, p, known):
     return "\n".join(lines).rstrip() + "\n", new
 
 
+def load(kind, path):
+    """a library's dataset (JSON), or the Data of the addon in that folder"""
+    if kind == "addon":
+        return read_addon(path)
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Checks a library's dataset against WoW Forever's own data.")
+    ap = argparse.ArgumentParser(description="Checks a library's dataset, or dLootTable's data, against WoW Forever's own data.")
     ap.add_argument("kind", choices=sorted(CHECKS))
-    ap.add_argument("dataset")
+    ap.add_argument("dataset", help="the dataset (JSON); for addon, the addon's folder")
     ap.add_argument("--cache", default=os.path.join(os.path.dirname(HERE), "cache"))
     ap.add_argument("--hotfixes", default=os.path.join(HERE, "hotfixes.json"))
-    ap.add_argument("--baseline", help="the dataset the last release shipped: its problems are known")
+    ap.add_argument("--baseline", help="the data the last release shipped: its problems are known")
     ap.add_argument("--report", help="write the report (Markdown) here as well")
     ap.add_argument("--allow-new", action="store_true", help="report new problems without failing")
     ap.add_argument("--notes", help="when it passes, add a line saying so to these release notes (Markdown)")
     args = ap.parse_args(argv)
-    with open(args.dataset, encoding="utf-8") as f:
-        data = json.load(f)
+    data = load(args.kind, args.dataset)
     bz = Blizzard(args.cache, data["build"], args.hotfixes)
     p = verify(args.kind, data, bz)
-    known = set()
-    if args.baseline and os.path.exists(args.baseline) and os.path.getsize(args.baseline):
-        with open(args.baseline, encoding="utf-8") as f:
-            known = set(verify(args.kind, json.load(f), bz).found)
+    known = {}
+    b = args.baseline
+    if b and (glob.glob(os.path.join(b, "Data", "*.lua")) if os.path.isdir(b) else os.path.exists(b) and os.path.getsize(b)):
+        known = verify(args.kind, load(args.kind, b), bz).found
     text, new = report(args.kind, data["build"], p, known)
     print(text, end="")
     if args.report:

@@ -19,5 +19,7 @@ externals:
 ignore:
   - tests
   - tools
+  # The game's tables the release's data check downloads (tools/verify_export.py).
+  - cache
   # The packager would ship the generated notes; CHANGELOG.md already has them.
   - RELEASE-NOTES.md

@@ -1,6 +1,12 @@
-# Pushing a version tag (v1.0.0) runs the tests, builds dLootTable-1.0.0.zip with the BigWigs
-# packager, uploads it to CurseForge and publishes a GitHub release with the zip. The release notes
-# are the "## 1.0.0" section of CHANGELOG.md.
+# Pushing a version tag (v1.0.0) runs the tests, checks the data against WoW Forever's own tables,
+# builds dLootTable-1.0.0.zip with the BigWigs packager, uploads it to CurseForge and publishes a
+# GitHub release with the zip. The release notes are the "## 1.0.0" section of CHANGELOG.md, and a line
+# saying the check passed.
+#
+# The check (tools/verify_export.py: the client build's tables and the server's hotfixes) stops the
+# release on a difference the last release's data hasn't, with the report in the run's summary. When
+# the game itself is inconsistent there, run it again with allow_differences:
+# gh workflow run release.yml --ref v1.0.0 -f allow_differences=true
 #
 # It also runs by workflow_dispatch on a tag: the daily raid-loot workflow starts it that way (a tag
 # pushed with a workflow's own token starts no workflow), and so can you, for a tag whose release failed:
@@ -20,6 +26,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      allow_differences:
+        description: Release even when the data differs from WoW Forever's own in ways the last release's didn't
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -103,6 +114,33 @@ jobs:
           lua5.1 tests/run.lua deDE plain
           # (the packager embeds the libraries' newest releases itself, .pkgmeta's externals)
           rm -rf Libs
+
+      - name: Pick the client build the data was made from
+        id: build
+        run: echo "build=$(sed -n 's/.*(client build \([0-9.]*\)).*/\1/p' Data/Instances.lua | head -n 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the game's tables between runs
+        uses: actions/cache@v4
+        with:
+          path: cache/db2
+          key: db2-check-${{ steps.build.outputs.build }}-${{ hashFiles('tools/sources.py', 'tools/verify_export.py') }}
+          restore-keys: |
+            db2-check-${{ steps.build.outputs.build }}-
+            db2-${{ steps.build.outputs.build }}-
+
+      - name: Check the data against WoW Forever's own tables
+        run: |
+          # (what the last release's data differs in too is known: listed, but only the rest stops it)
+          mkdir -p "$RUNNER_TEMP/released"
+          if tag=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2> /dev/null); then
+            git archive "$tag" Data | tar -x -C "$RUNNER_TEMP/released"
+          fi
+          status=0
+          python3 tools/verify_export.py addon . --cache cache --baseline "$RUNNER_TEMP/released" \
+            --report "$RUNNER_TEMP/verify.md" --notes RELEASE-NOTES.md \
+            ${{ inputs.allow_differences && '--allow-new' || '' }} || status=$?
+          if [ -f "$RUNNER_TEMP/verify.md" ]; then cat "$RUNNER_TEMP/verify.md" >> "$GITHUB_STEP_SUMMARY"; fi
+          exit $status
 
       - name: Package and upload
         uses: BigWigsMods/packager@v2

@@ -63,6 +63,12 @@
   a lighter band sweeping across its name. The chosen row in any list is lit from its left edge (a
   bright bar, a glow fading to the right, hairlines above and below, the boss's portrait framed in
   the accent), with the light sweeping it when it's newly chosen; another boss's loot fades in.
+- **Checked against the game**: on every change and before every release, the addon's data is
+  checked against WoW Forever's own tables (the client build's tables and the server's hotfixes):
+  every dungeon, boss, item, item set, PvP reward, battleground and holiday is in the game, with the
+  game's names in every language, the items' quality and the level and classes they ask for, the
+  dungeons' levels and group sizes, and the sets' pieces and bonuses. A release with data the game
+  contradicts doesn't go out.
 
 ## 1.2.0
 
