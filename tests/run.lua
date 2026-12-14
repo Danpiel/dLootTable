@@ -1041,7 +1041,7 @@ local khalith = bossOf[3489]
 Check(khalith and khalith.npc and khalith.npc[1] == 259902 and khalith.name == "Khalith the Dreadspinner"
 	and has(khalith, 278934),
 	"a boss AllTheThings lists, now one of the client's encounters too")
-Check(#hyjal.bosses == 14 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
+Check(#hyjal.bosses == 15 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
 -- (the trash's loot AtlasLoot lists and few have seen drop: Rootsilk Cuffs, Barrow Bastion)
 do
 	local trash
@@ -1051,6 +1051,20 @@ do
 		end
 	end
 	Check(has(trash, 279511) and has(trash, 279512) and has(trash, 278992), "The Barrow Deeps' trash loot from AtlasLoot")
+end
+-- (Hyjal's loot AtlasLoot gives no boss for in its Shared loot; the items of that list our data puts
+-- on a boss stay there: Council of Thorns' 278259)
+do
+	local shared, council
+	for _, boss in ipairs(hyjal.bosses) do
+		if boss.shared then
+			shared = boss
+		elseif boss.name == "Council of Thorns" then
+			council = boss
+		end
+	end
+	Check(has(shared, 278223) and has(shared, 280211) and not has(shared, 278259) and has(council, 278259),
+		"Hyjal's loot of no known boss in its Shared loot")
 end
 -- a dungeon's common loot in its Shared loot, off each boss (The Shaper's Terrace's rare beasts share one set);
 -- a boss's own loot that another creature of its encounter drops stays on the boss

@@ -5,7 +5,8 @@
 --     floors = { its floors in Maps.lua }, quests = { quest IDs (Quests.lua) },
 --     bosses = { { name, enc = DungeonEncounter ID, lang = the language of name where it isn't English
 --     (a hotfix's), npc = { creature IDs }, look = its portrait (a CreatureDisplayInfo ID), rare = a rare creature,
---     trash = the trash's own drops, shared = loot two or more of its bosses drop (or its bosses and trash),
+--     trash = the trash's own drops, shared = loot two or more of its bosses drop (or its bosses and trash;
+--     or no source names its boss),
 --     inShared = all its loot is in the shared loot, seen = loot windows looked at,
 --     loot = { item, chance, ... } } } }
 --   chance in percent: > 0 as players saw it drop in WoW Forever (EG Link), 0 not known (AllTheThings
@@ -811,6 +812,7 @@ ns.Instances = {
 			{ enc = 3348, loot = { 278394, 0, 278395, 0, 278405, 0, 278429, 0, 278461, 0, 278464, 0, 278473, 0, 278475, 0 }, name = "Nythus the Dreambound", npc = { 250078 } },
 			{ enc = 3349, loot = { 278427, 0, 278477, 0, 278481, 0, 279024, 0, 279025, 0, 279026, 0, 279482, 0, 280213, 0, 291869, 0 }, name = "The Wild King", npc = { 250079 } },
 			{ loot = { 279513, 0, 279514, 0, 279515, 0, 279516, 0, 279517, 0, 279518, 0 }, name = "Trash", trash = true },
+			{ loot = { 278223, 0, 278321, 0, 278323, 0, 278392, 0, 278393, 0, 278407, 0, 278408, 0, 278409, 0, 278444, 0, 278447, 0, 278448, 0, 278452, 0, 278457, 0, 278458, 0, 278460, 0, 278476, 0, 278478, 0, 278487, 0, 278499, 0, 278507, 0, 278522, 0, 278540, 0, 278544, 0, 280205, 0, 280211, 0 }, name = "Shared", shared = true },
 		},
 	},
 	{ -- Onyxia's Lair

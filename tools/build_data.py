@@ -911,6 +911,7 @@ class Builder:
             extra += self.shared_loot(bosses, wings, [x for x in extra if x.get("trash")], rares,
                                       self.traced_trash(mid, boss_npcs | {n for r in rares for n in r["npcs"]}))
             extra = [x for x in extra if x["loot"] or not x.get("trash")]
+            extra += self.atlasloot_unknown(mid, wings, bosses + extra)
             for b in bosses + extra:
                 if b.get("rare"):
                     self.place_boss(mid, b, fl, pl, bosses + extra)
@@ -1076,6 +1077,7 @@ class Builder:
         self.al_by_map = collections.defaultdict(list)
         self.al_used = set()
         self.al_placed = {}
+        self.al_unknown = collections.defaultdict(list)
         if not self.al.instances:
             return
         by_name = {}
@@ -1102,16 +1104,16 @@ class Builder:
         both lists have (AtlasLoot names some of WoW Forever's own bosses otherwise: Magmatus is
         Infurnus); those it has that none of ours is wait for the rares (rares_and_trash). It only fills
         gaps: an item our sources put on another boss stays there, and a list it gives no boss for
-        ("UNCONFIRMED WICH BOSS DROPS THIS") is left out."""
+        ("UNCONFIRMED WICH BOSS DROPS THIS") waits for the shared loot (atlasloot_unknown)."""
         mine = [b for b in bosses if not b.get("chest")]
         placed = self.al_placed[mid] = collections.defaultdict(set)
         for b in bosses:
             for i, _ in b["loot"]:
                 placed[i].add(id(b))
-        for a in [x for al in self.al_by_map.get(mid, ()) for x in al["bosses"] if not x["trash"]]:
+        for al, a in [(al, x) for al in self.al_by_map.get(mid, ()) for x in al["bosses"] if not x["trash"]]:
             if re.search(r"\b(unconfirmed|unknown)\b", a["name"], re.I):
                 self.al_used.add(id(a))
-                self.note("AtlasLoot's %s (%d, %d items): no boss named, left out" % (a["name"], mid, len(a["items"])))
+                self.al_unknown[mid].append((al, a))
                 continue
             b = next((b for b in mine if set(a["npcs"]) & set(b["npcs"])), None) \
                 or next((b for b in mine if compact(a["name"]) in
@@ -1137,6 +1139,35 @@ class Builder:
         if new:
             b["loot"] = self.loot_order(b["loot"] + [(i, 0) for i in new])
             self.note("loot from AtlasLoot: %s (%d), %d items (%s)" % (b["name"], mid, len(new), what))
+
+    def atlasloot_unknown(self, mid, wings, entries):
+        """The items of AtlasLoot's lists it gives no boss for ("UNCONFIRMED WICH BOSS DROPS THIS") that
+        none of the instance's entries (bosses, rares, trash, shared loot) has: into the shared loot of
+        the wing (the only one, else the one named as AtlasLoot's instance is), chances not known. Returns
+        the shared entries it made."""
+        out = []
+        have = {i for b in entries for i, _ in b["loot"]}
+        for al, a in self.al_unknown.get(mid, ()):
+            w = wings[0] if len(wings) == 1 else \
+                next((w for w in wings if compact(w["name"]) in (compact(al["name"]), compact(al["key"]))), None)
+            if w is None:
+                self.note("AtlasLoot's %s (%d, %d items): no boss named, no wing, left out" % (a["name"], mid, len(a["items"])))
+                continue
+            items = list(dict.fromkeys(a["items"]))
+            new = [i for i in items if i not in have and self.keep_item(i, 0, 0, mid, listed=True)]
+            if not new:
+                continue
+            shared = next((b for b in entries + out if b.get("shared") and b["wing"] is w), None)
+            if shared is None:
+                shared = {"name": "Shared", "shared": True, "npcs": [], "objects": [], "loot": [], "seen": 0,
+                          "wing": w, "pos": []}
+                out.append(shared)
+            shared["loot"] = sorted(shared["loot"] + [(i, 0) for i in new],
+                                    key=lambda t: (-(self.items[t[0]]["q"] or 2), -abs(t[1]), t[0]))
+            have.update(new)
+            self.note("loot from AtlasLoot: %s's shared loot (%d), %d items (%s; %d of its items ours has on a boss)"
+                      % (w["name"], mid, len(new), a["name"], len([i for i in items if i in have and i not in new])))
+        return out
 
     def atlasloot_trash(self, mid, w, wings):
         """the items AtlasLoot lists for the trash of wing w (its entry of the same name, else the map's
@@ -2353,7 +2384,8 @@ class Builder:
             "    floors = { its floors in Maps.lua }, quests = { quest IDs (Quests.lua) },",
             "    bosses = { { name, enc = DungeonEncounter ID, lang = the language of name where it isn't English",
             "    (a hotfix's), npc = { creature IDs }, look = its portrait (a CreatureDisplayInfo ID), rare = a rare creature,",
-            "    trash = the trash's own drops, shared = loot two or more of its bosses drop (or its bosses and trash),",
+            "    trash = the trash's own drops, shared = loot two or more of its bosses drop (or its bosses and trash;",
+            "    or no source names its boss),",
             "    inShared = all its loot is in the shared loot, seen = loot windows looked at,",
             "    loot = { item, chance, ... } } } }",
             "  chance in percent: > 0 as players saw it drop in WoW Forever (EG Link), 0 not known (AllTheThings",

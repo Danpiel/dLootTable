@@ -9,7 +9,8 @@
   their loot: Gyth, Solakar Flamewreath and Goraluk Anvilcrack in Upper Blackrock Spire, the
   Stratholme Courier, Death Knight Darkreaver, Knot Thimblejack's cache, Bossman Toof and more,
   with the rares no one has seen fought in WoW Forever yet (Jed Runewatcher, Bannok Grimaxe). Their
-  loot no longer mixes into the trash's. These items show no chance until they're seen dropping.
+  loot no longer mixes into the trash's. Hyjal Summit's 25 items nobody knows the boss of are in
+  its Shared loot. These items show no chance until they're seen dropping.
 - **The game's treasure chest as the icon**: the minimap button, the addon list and the data
   broker now show the game's own chest icon (INV_Box_01) instead of the drawn one, and the addon
   no longer ships an icon file of its own.

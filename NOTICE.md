@@ -90,8 +90,9 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
   `tools/atlasloot.json`): which items each boss, rare, named creature and the trash of each dungeon
   and raid drop. Only those facts are used (an item ID under a creature; no code, text, layout or
   drop rates), and only to fill gaps: an item none of the other sources puts in that dungeon is
-  added without a chance, one they place on another boss stays there, and a list AtlasLoot gives no
-  boss for is left out. AtlasLoot Forever is licensed under the GNU General Public License, version
+  added without a chance, one they place on another boss stays there, and the items of a list
+  AtlasLoot gives no boss for go to the raid's Shared loot, unless the other sources put them on a
+  boss. AtlasLoot Forever is licensed under the GNU General Public License, version
   2; it is credited here and it comes out with `tools/build_data.py --no-atlasloot`.
 
 - **NeedRoll** (https://www.curseforge.com/wow/addons/needroll), its map pins, as OpenMap's data
