@@ -1,5 +1,11 @@
 # dLootTable changelog
 
+## Unreleased
+
+- **Two more bosses on the dungeon maps**: The Vault in Blackrock Depths and the Spirestone Butcher
+  in Lower Blackrock Spire. Players fought them where two floors lie one over the other, next to a
+  boss the map already has, so they go on that boss's floor.
+
 ## 1.3.0
 
 - **Recipes from LibForeverProfessions**: the professions' recipes, reagents, skill colors, trainers,

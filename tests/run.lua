@@ -1087,10 +1087,11 @@ end
 -- the dungeon's map. The few no source has yet are listed below by name: any other boss without them
 -- fails, and so does a listed one once it has what it lacked (take it off the list then).
 do
-	-- (OpenMap has no place for them, and EG Link's fights fall on no floor whose frame is known)
+	-- (OpenMap has no place for them, and EG Link's fights fall on no floor whose frame is known, or on
+	-- floors one over another with no placed boss near them)
 	local unplaced = {
 		[229] = { "Lord Valthalak", "Mor Grayhoof" },
-		[230] = { "Theldren", "The Vault" },
+		[230] = { "Theldren" },
 		[289] = { "Kormok" },
 		[329] = { "Crimson Hammersmith", "Jarien and Sothos" },
 		[429] = { "Lord Hel'nurath" },

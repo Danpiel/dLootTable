@@ -146,6 +146,9 @@ PVP_FACTIONS = {489: (890, 889), 529: (509, 510), 30: (730, 729), 2997: (2799, 2
 HONOR = 1792
 # The class bits WoW Forever has, all of them (1 Warrior .. 1024 Druid; 32, the Death Knight's, not).
 ALL_CLASSES = 1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 1024
+# (a boss fought where floors lie one over another: on the floor of a boss placed this many yards
+# from it, at most)
+NEAR_BOSS = 15
 # The races WoW Forever's characters can be (ChrRaces IDs): the classic eight and the Skyborne, the High
 # Order's (95, Alliance) and the Windshapers' (96, Horde); and its classes (ChrClasses IDs).
 FOREVER_RACES = [1, 2, 3, 4, 5, 6, 7, 8, 95, 96]
@@ -840,7 +843,7 @@ class Builder:
                     alias = next((n for n in ENCOUNTER_CREATURES.get(b["name"], ()) if n in pl), None)
                     if alias:
                         pl[b["name"]] = pl.pop(alias)
-                self.place_boss(mid, b, fl, pl)
+                self.place_boss(mid, b, fl, pl, bosses)
             # wings: by the floor OpenMap puts each boss on, then by the runs they were fought in
             if len(wings) > 1:
                 def wing_for(text):
@@ -888,7 +891,7 @@ class Builder:
             extra = [x for x in extra if x["loot"] or not x.get("trash")]
             for b in bosses + extra:
                 if b.get("rare"):
-                    self.place_boss(mid, b, fl, pl)
+                    self.place_boss(mid, b, fl, pl, bosses + extra)
                 # its portrait: the journal's (OpenMap's place), else its creature's look in the game's cache
                 p = pl.get(b["name"])
                 b["look"] = (p[3] if p else None) \
@@ -922,18 +925,25 @@ class Builder:
         else:
             self.note("world bosses: no loot known for any, left out")
 
-    def place_boss(self, mid, b, fl, pl):
-        """A boss OpenMap's data has no place of ours for: where players fought it (EG Link's combat
-        logs), on the floor whose picture those points fall in (a point two floors' pictures cover,
-        one over the other, says nothing)."""
-        if b["name"] in pl:
-            return
-        # (where its fights began, where it stood when pulled; else where it was seen or died)
+    def boss_points(self, mid, b):
+        """where players fought a boss in that instance (world yards): where its fights began, where it
+        stood when pulled; else where its creatures were seen or died"""
         pts = [(x, y) for m, x, y in b["pos"] if m == mid and x is not None]
         if not pts:
             for npc in b["npcs"]:
                 pts += [(x, y) for x, y in self.inst_pos.get((npc, mid), []) if x is not None]
+        return pts
+
+    def place_boss(self, mid, b, fl, pl, others=()):
+        """A boss OpenMap's data has no place of ours for: where players fought it (EG Link's combat
+        logs), on the floor whose picture those points fall in. A point two floors' pictures cover,
+        one over the other, says nothing by itself; it goes on the floor of a boss placed within
+        NEAR_BOSS yards of it (others: the instance's bosses), fought in the same room."""
+        if b["name"] in pl:
+            return
+        pts = self.boss_points(mid, b)
         on = collections.defaultdict(list)
+        several = []
         for x, y in pts:
             hits = {}
             for i, f in enumerate(fl, 1):
@@ -944,6 +954,22 @@ class Builder:
             if len(hits) == 1:
                 (i, p), = hits.items()
                 on[i].append(p)
+            elif hits:
+                several.append(hits)
+        if not on and several:
+            mx, my = median(x for x, _ in pts), median(y for _, y in pts)
+            near = []
+            for o in others:
+                op = pl.get(o["name"])
+                ow = self.boss_points(mid, o) if o is not b and op else None
+                if ow:
+                    d = math.hypot(median(x for x, _ in ow) - mx, median(y for _, y in ow) - my)
+                    near.append((d, op[0], o["name"]))
+            if near:
+                d, floor, by = min(near)
+                if d <= NEAR_BOSS:
+                    on[floor] = [h[floor] for h in several if floor in h]
+                    self.note("%s (%d): on floor %d, %.0f yards from %s" % (b["name"], mid, floor, d, by))
         if not on:
             return
         floor = max(sorted(on), key=lambda i: len(on[i]))
