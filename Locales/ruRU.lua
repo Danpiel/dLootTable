@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "Плоский с�
 L["Quests of the other faction"] = "Задания другой фракции"
 L["Quests of other classes"] = "Задания других классов"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ перед шансом: цифра из классической таблицы добычи, в WoW Forever ещё не замечена"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "Добыча в WoW Forever: EG Link от Efficient Games (CC BY 4.0). Классические таблицы добычи: pfQuest / VMaNGOS. Задания: forever-db. Карты: Blizzard, через OpenMap."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "Добыча в WoW Forever: EG Link от Efficient Games (CC BY 4.0). Списки добычи и задания: AllTheThings (MIT). Карты: Blizzard, через OpenMap."
 L["The whole table: /dlt"] = "Вся таблица: /dlt"
 L["The whole table: the panel beside the map"] = "Вся таблица: панель рядом с картой"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "Цены: тол�
 L["How it's learnt"] = "Как изучить"
 L["From %s"] = "Даёт: %s"
 L["A world drop: the ones above drop it most often"] = "Мировая добыча: выше те, с кого падает чаще всего"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "Где взять этот рецепт, неизвестно: в данных WoW Forever (EG Link, pfQuest, forever-db) его нет ни у торговцев, ни в заданиях, ни в добыче."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "Где взять этот рецепт, неизвестно: в данных WoW Forever (EG Link, AllTheThings) его нет ни у торговцев, ни в заданиях, ни в добыче."
 L["How this recipe is learnt isn't known."] = "Как изучается этот рецепт, неизвестно."
 
 -- What Alchemy's items and enchantments raise

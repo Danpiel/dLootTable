@@ -199,7 +199,7 @@ local function CreateSettings(frame)
 	end
 	page.credit = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	page.credit:SetJustifyH("LEFT")
-	page.credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] .. "\n" .. ns.version)
+	page.credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] .. "\n" .. ns.version)
 	Skin:Font(page.credit)
 	-- (the sections whose addon is there, one under another)
 	function page.Layout()

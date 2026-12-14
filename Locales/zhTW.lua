@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "扁平外觀（安
 L["Quests of the other faction"] = "另一陣營的任務"
 L["Quests of other classes"] = "其他職業的任務"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "機率前的~：經典掉落表的數值，尚未在WoW Forever中見到"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "WoW Forever中見到的戰利品：Efficient Games的EG Link (CC BY 4.0)。經典掉落表：pfQuest / VMaNGOS。任務：forever-db。地圖：暴雪，經由OpenMap。"
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "WoW Forever中見到的戰利品：Efficient Games的EG Link (CC BY 4.0)。掉落列表與任務：AllTheThings (MIT)。地圖：暴雪，經由OpenMap。"
 L["The whole table: /dlt"] = "完整表格：/dlt"
 L["The whole table: the panel beside the map"] = "完整表格：地圖旁的面板"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "價格：僅商�
 L["How it's learnt"] = "學習途徑"
 L["From %s"] = "來自：%s"
 L["A world drop: the ones above drop it most often"] = "世界掉落：以上生物掉落機率最高"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "此配方來源未知：WoW Forever的資料（EG Link、pfQuest、forever-db）中，沒有商人、任務或掉落提供它。"
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "此配方來源未知：WoW Forever的資料（EG Link、AllTheThings）中，沒有商人、任務或掉落提供它。"
 L["How this recipe is learnt isn't known."] = "此配方的學習途徑未知。"
 
 -- What Alchemy's items and enchantments raise

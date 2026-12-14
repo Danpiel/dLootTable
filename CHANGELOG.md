@@ -2,7 +2,24 @@
 
 ## Unreleased
 
-- **Item sets**: a new Sets tab lists the 190 sets you can put together in WoW Forever. Each class
+- **No private servers' data**: nothing in the addon comes from the emulators private servers run on
+  (CMaNGOS, VMaNGOS, TrinityCore) any more, nor from what's built from them (pfQuest's classic loot
+  tables, forever-db's quests). A boss's loot is what players saw drop in WoW Forever (EG Link) and
+  what AllTheThings lists for it, so the classic chances marked `~` are gone: an item no one has seen
+  drop yet shows no chance. The quests are the server's records (EG Link) and AllTheThings': who
+  gives them, the quests before them (one of several, where no one could do them all), their side
+  and classes. Where no one was seen turning a quest in, it ends at whoever its objectives send you
+  to ("Return to Marshal Dughan"): that matches 99% of those players saw. Quests no one gives and
+  AllTheThings doesn't list (Season of Discovery's, the ones of raids WoW Forever hasn't opened)
+  are gone, and a dungeon's quests now include those AllTheThings files under it (Blackrock
+  Depths, Gnomeregan, Scholomance, Onyxia's Lair have many more).
+- **Shared loot from AllTheThings**: Dire Maul's class books and its guards' loot, and the loot
+  Scholomance's crypt bosses share, are in the Shared lists again; Ring of Law's creatures each
+  have their own; the Tribute run chest lists what AllTheThings has in it.
+- **Ahn'Qiraj and Naxxramas are gone**, with their sets, like Molten Core, Blackwing Lair and
+  Zul'Gurub before them: WoW Forever hasn't opened them. The world bosses are left out while no
+  one knows what any of them drops.
+- **Item sets**: a new Sets tab lists the 160 sets you can put together in WoW Forever. Each class
   has a page (yours opens first) with its dungeon sets, PvP sets and the ones professions make for
   it; the sets anyone wears have pages of their own (professions, PvP, boss and creature drops,
   other). A set shows its bonuses, lit for the pieces you wear, how many of its slots you have a

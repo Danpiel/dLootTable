@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "Estilo plano (colo
 L["Quests of the other faction"] = "Misiones de la otra facción"
 L["Quests of other classes"] = "Misiones de otras clases"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ ante una probabilidad: cifra de la tabla de botín clásica, aún no vista en WoW Forever"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "Botín visto en WoW Forever: EG Link de Efficient Games (CC BY 4.0). Tablas de botín clásicas: pfQuest / VMaNGOS. Misiones: forever-db. Mapas: Blizzard, a través de OpenMap."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "Botín visto en WoW Forever: EG Link de Efficient Games (CC BY 4.0). Listas de botín y misiones: AllTheThings (MIT). Mapas: Blizzard, a través de OpenMap."
 L["The whole table: /dlt"] = "La tabla completa: /dlt"
 L["The whole table: the panel beside the map"] = "La tabla completa: el panel junto al mapa"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "Precios: solo ven
 L["How it's learnt"] = "Cómo se aprende"
 L["From %s"] = "La ofrece: %s"
 L["A world drop: the ones above drop it most often"] = "Botín mundial: los de arriba son quienes más lo sueltan"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "No se sabe de dónde sale esta receta: no la tiene ningún vendedor, misión ni botín de los datos de WoW Forever (EG Link, pfQuest, forever-db)."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "No se sabe de dónde sale esta receta: no la tiene ningún vendedor, misión ni botín de los datos de WoW Forever (EG Link, AllTheThings)."
 L["How this recipe is learnt isn't known."] = "No se sabe cómo se aprende esta receta."
 
 -- What Alchemy's items and enchantments raise

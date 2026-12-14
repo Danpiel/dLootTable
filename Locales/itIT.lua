@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "Aspetto piatto (co
 L["Quests of the other faction"] = "Missioni dell'altra fazione"
 L["Quests of other classes"] = "Missioni di altre classi"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ prima di una probabilità: il valore della tabella del bottino classica, non ancora visto in WoW Forever"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "Bottino visto in WoW Forever: EG Link di Efficient Games (CC BY 4.0). Tabelle del bottino classiche: pfQuest / VMaNGOS. Missioni: forever-db. Mappe: Blizzard, tramite OpenMap."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "Bottino visto in WoW Forever: EG Link di Efficient Games (CC BY 4.0). Elenchi del bottino e missioni: AllTheThings (MIT). Mappe: Blizzard, tramite OpenMap."
 L["The whole table: /dlt"] = "Tabella completa: /dlt"
 L["The whole table: the panel beside the map"] = "Tabella completa: il pannello accanto alla mappa"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "Prezzi: solo vend
 L["How it's learnt"] = "Come si impara"
 L["From %s"] = "Da %s"
 L["A world drop: the ones above drop it most often"] = "Bottino mondiale: quelli in alto lo lasciano più spesso"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "Non si sa da dove provenga questa ricetta: nei dati di WoW Forever (EG Link, pfQuest, forever-db) non compare presso venditori, in missioni o nel bottino."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "Non si sa da dove provenga questa ricetta: nei dati di WoW Forever (EG Link, AllTheThings) non compare presso venditori, in missioni o nel bottino."
 L["How this recipe is learnt isn't known."] = "Non si sa come si impara questa ricetta."
 
 -- What Alchemy's items and enchantments raise

@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "Flacher Stil (Farb
 L["Quests of the other faction"] = "Quests der anderen Fraktion"
 L["Quests of other classes"] = "Quests anderer Klassen"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ vor einer Chance: Wert aus der klassischen Beutetabelle, in WoW Forever noch nicht beobachtet"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "In WoW Forever beobachtete Beute: EG Link von Efficient Games (CC BY 4.0). Klassische Beutetabellen: pfQuest / VMaNGOS. Quests: forever-db. Karten: Blizzard, über OpenMap."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "In WoW Forever beobachtete Beute: EG Link von Efficient Games (CC BY 4.0). Beutelisten und Quests: AllTheThings (MIT). Karten: Blizzard, über OpenMap."
 L["The whole table: /dlt"] = "Die ganze Tabelle: /dlt"
 L["The whole table: the panel beside the map"] = "Die ganze Tabelle: das Fenster neben der Karte"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "Preise: nur Händ
 L["How it's learnt"] = "Wie man es erlernt"
 L["From %s"] = "Von %s"
 L["A world drop: the ones above drop it most often"] = "Weltdrop: Die Kreaturen oben lassen es am häufigsten fallen"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "Woher dieses Rezept stammt, ist unbekannt: Kein Händler, keine Quest und keine Beute in den Daten von WoW Forever (EG Link, pfQuest, forever-db) enthält es."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "Woher dieses Rezept stammt, ist unbekannt: Kein Händler, keine Quest und keine Beute in den Daten von WoW Forever (EG Link, AllTheThings) enthält es."
 L["How this recipe is learnt isn't known."] = "Wie dieses Rezept erlernt wird, ist unbekannt."
 
 -- What Alchemy's items and enchantments raise

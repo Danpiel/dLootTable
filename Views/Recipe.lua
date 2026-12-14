@@ -270,7 +270,7 @@ local function Learning(recipe, prof, entries)
 			entries[#entries + 1] = SourceEntry(source)
 		end
 		if not sources and not recipe.t then
-			entries[#entries + 1] = Note(L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."])
+			entries[#entries + 1] = Note(L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."])
 		end
 	end
 	if recipe.t then

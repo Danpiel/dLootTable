@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "Visual plano (core
 L["Quests of the other faction"] = "Missões da outra facção"
 L["Quests of other classes"] = "Missões de outras classes"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ antes de uma chance: o valor da tabela de saque clássica, ainda não visto no WoW Forever"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "Saque visto no WoW Forever: EG Link da Efficient Games (CC BY 4.0). Tabelas de saque clássicas: pfQuest / VMaNGOS. Missões: forever-db. Mapas: Blizzard, via OpenMap."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "Saque visto no WoW Forever: EG Link da Efficient Games (CC BY 4.0). Listas de saque e missões: AllTheThings (MIT). Mapas: Blizzard, via OpenMap."
 L["The whole table: /dlt"] = "Tabela completa: /dlt"
 L["The whole table: the panel beside the map"] = "Tabela completa: o painel ao lado do mapa"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "Preços: só vend
 L["How it's learnt"] = "Como se aprende"
 L["From %s"] = "De %s"
 L["A world drop: the ones above drop it most often"] = "Saque mundial: os de cima o deixam cair com mais frequência"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "Não se sabe de onde vem esta receita: nenhum vendedor, missão ou saque nos dados do WoW Forever (EG Link, pfQuest, forever-db) a tem."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "Não se sabe de onde vem esta receita: nenhum vendedor, missão ou saque nos dados do WoW Forever (EG Link, AllTheThings) a tem."
 L["How this recipe is learnt isn't known."] = "Não se sabe como esta receita é aprendida."
 
 -- What Alchemy's items and enchantments raise

@@ -1107,8 +1107,8 @@ do
 	end
 	unplaced, lootless = Keys(unplaced), Keys(lootless)
 	local seen = {}
-	-- (the classic raids WoW Forever hasn't opened)
-	local closed = { [409] = true, [469] = true, [309] = true }
+	-- (the classic raids WoW Forever hasn't opened: Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj's two, Naxxramas)
+	local closed = { [409] = true, [469] = true, [309] = true, [509] = true, [531] = true, [533] = true }
 	local bosses, placed = 0, 0
 	for _, inst in ipairs(ns.Instances) do
 		Check(not closed[inst.map], "a raid WoW Forever hasn't opened isn't listed: " .. inst.name)
@@ -1156,7 +1156,7 @@ do
 	for key in pairs(lootless) do
 		Check(seen[key], "a boss the test lists without loot is one of the data's: " .. key)
 	end
-	Check(bosses >= 300 and placed >= 220, ("the bosses and their places: %d, %d placed"):format(bosses, placed))
+	Check(bosses >= 260 and placed >= 200, ("the bosses and their places: %d, %d placed"):format(bosses, placed))
 end
 -- WoW Forever's own items on classic bosses, as Questie's players saw them drop (no chance known)
 do
@@ -1288,8 +1288,8 @@ do
 			without[#without + 1] = inst.map
 		end
 	end
-	-- (no map anywhere: Alcaz Prison, Hyjal Summit, Naxxramas, the Barrow Deeps; World Bosses has none to have)
-	Check(mapped >= 37 and #without <= 5, ("a map for nearly every dungeon: %d, %d without"):format(mapped, #without))
+	-- (no map anywhere: Alcaz Prison, Hyjal Summit, the Barrow Deeps)
+	Check(mapped >= 34 and #without <= 3, ("a map for nearly every dungeon: %d, %d without"):format(mapped, #without))
 	local dalaran
 	for _, inst in ipairs(ns.Instances) do
 		if inst.map == 2959 then
@@ -2279,7 +2279,7 @@ end)
 Browser:ShowRecipe(lost, lostProf)
 local said = false
 for _, entry in ipairs(PageRows()) do
-	said = said or entry.text == L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."]
+	said = said or entry.text == L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."]
 end
 Check(said, "a recipe item from nowhere known: said so")
 local enchantment, enchantmentProf = First(function(r)

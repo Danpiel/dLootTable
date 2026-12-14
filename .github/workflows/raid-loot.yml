@@ -1,6 +1,6 @@
 # Twice a day: builds the data again from its sources (tools/fetch_sources.sh, tools/build_data.py),
-# each at its newest: the newest WoW Forever client build wago.tools has, forever-db's newest data
-# release, and EG Link, AllTheThings, QuestieDB's traces and OpenMap as they are. EG Link puts out
+# each at its newest: the newest WoW Forever client build wago.tools has, and EG Link, AllTheThings,
+# QuestieDB's traces and OpenMap as they are. EG Link puts out
 # its day's data at about 11:30 UTC, so a run follows it, and AllTheThings changes all day, so
 # another runs twelve hours on.
 # When the raids' bosses drop items they didn't in the committed data (seen dropping in WoW Forever,
@@ -53,8 +53,6 @@ jobs:
             db2-
 
       - name: Fetch the sources
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: bash tools/fetch_sources.sh cache
 
       - name: Build the data

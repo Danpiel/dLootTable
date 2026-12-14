@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "Style plat (couleu
 L["Quests of the other faction"] = "Quêtes de l'autre faction"
 L["Quests of other classes"] = "Quêtes des autres classes"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "~ devant une chance : valeur de la table de butin classique, pas encore observée dans WoW Forever"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "Butin observé dans WoW Forever : EG Link d'Efficient Games (CC BY 4.0). Tables de butin classiques : pfQuest / VMaNGOS. Quêtes : forever-db. Cartes : Blizzard, via OpenMap."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "Butin observé dans WoW Forever : EG Link d'Efficient Games (CC BY 4.0). Listes de butin et quêtes : AllTheThings (MIT). Cartes : Blizzard, via OpenMap."
 L["The whole table: /dlt"] = "Toute la table : /dlt"
 L["The whole table: the panel beside the map"] = "Toute la table : le panneau à côté de la carte"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "Prix : marchands 
 L["How it's learnt"] = "Comment l'apprendre"
 L["From %s"] = "Auprès de %s"
 L["A world drop: the ones above drop it most often"] = "Butin mondial : ceux du haut le lâchent le plus souvent"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "La provenance de cette recette est inconnue : aucun marchand, aucune quête ni aucun butin dans les données de WoW Forever (EG Link, pfQuest, forever-db) ne la propose."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "La provenance de cette recette est inconnue : aucun marchand, aucune quête ni aucun butin dans les données de WoW Forever (EG Link, AllTheThings) ne la propose."
 L["How this recipe is learnt isn't known."] = "On ne sait pas comment s'apprend cette recette."
 
 -- What Alchemy's items and enchantments raise

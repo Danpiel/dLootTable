@@ -49,7 +49,7 @@ L["Flat look (EllesmereUI's colours when it's installed)"] = "플랫 스타일 (
 L["Quests of the other faction"] = "다른 진영의 퀘스트"
 L["Quests of other classes"] = "다른 직업의 퀘스트"
 L["~ before a chance: the classic loot table's figure, not yet seen in WoW Forever"] = "확률 앞의 ~: 클래식 전리품 목록의 수치로, WoW Forever에서는 아직 확인되지 않음"
-L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Classic loot tables: pfQuest / VMaNGOS. Quests: forever-db. Maps: Blizzard, through OpenMap."] = "WoW Forever에서 확인된 전리품: Efficient Games의 EG Link (CC BY 4.0). 클래식 전리품 목록: pfQuest / VMaNGOS. 퀘스트: forever-db. 지도: Blizzard (OpenMap 경유)."
+L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] = "WoW Forever에서 확인된 전리품: Efficient Games의 EG Link (CC BY 4.0). 전리품 목록과 퀘스트: AllTheThings (MIT). 지도: Blizzard (OpenMap 경유)."
 L["The whole table: /dlt"] = "전체 목록: /dlt"
 L["The whole table: the panel beside the map"] = "전체 목록: 지도 옆 패널"
 
@@ -211,7 +211,7 @@ L["Prices: vendors only (no Auctionator or MasterCrafter)"] = "가격: 상인 �
 L["How it's learnt"] = "배우는 방법"
 L["From %s"] = "제공: %s"
 L["A world drop: the ones above drop it most often"] = "월드 드롭: 위의 몬스터가 가장 자주 떨어뜨림"
-L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, pfQuest, forever-db) has it."] = "이 제조법의 획득처를 알 수 없습니다. WoW Forever 데이터(EG Link, pfQuest, forever-db)의 상인, 퀘스트, 전리품 어디에도 없습니다."
+L["Where this recipe comes from isn't known: no vendor, quest or loot in WoW Forever's data (EG Link, AllTheThings) has it."] = "이 제조법의 획득처를 알 수 없습니다. WoW Forever 데이터(EG Link, AllTheThings)의 상인, 퀘스트, 전리품 어디에도 없습니다."
 L["How this recipe is learnt isn't known."] = "이 제조법을 배우는 방법을 알 수 없습니다."
 
 -- What Alchemy's items and enchantments raise
