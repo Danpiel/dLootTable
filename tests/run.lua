@@ -389,7 +389,8 @@ end)()
 		if inst.map == 189 then
 			wings = wings + 1
 			for _, boss in ipairs(inst.bosses) do
-				if not boss.trash and not boss.shared then
+				-- (but a rare no one has seen fought there yet: AtlasLoot's Fallen Champion)
+				if not boss.trash and not boss.shared and boss.name ~= "Fallen Champion" then
 					local place = ns.BossPlaces[189][boss.name]
 					Check(place and place[1] == inst.floors[1] and place[2] > 0 and place[2] < 1 and place[3] > 0 and place[3] < 1,
 						boss.name .. ": on its wing's floor")
@@ -1040,7 +1041,17 @@ local khalith = bossOf[3489]
 Check(khalith and khalith.npc and khalith.npc[1] == 259902 and khalith.name == "Khalith the Dreadspinner"
 	and has(khalith, 278934),
 	"a boss AllTheThings lists, now one of the client's encounters too")
-Check(#hyjal.bosses == 13 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
+Check(#hyjal.bosses == 14 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
+-- (the trash's loot AtlasLoot lists and few have seen drop: Rootsilk Cuffs, Barrow Bastion)
+do
+	local trash
+	for _, boss in ipairs(barrow.bosses) do
+		if boss.trash then
+			trash = boss
+		end
+	end
+	Check(has(trash, 279511) and has(trash, 279512) and has(trash, 278992), "The Barrow Deeps' trash loot from AtlasLoot")
+end
 -- a dungeon's common loot in its Shared loot, off each boss (The Shaper's Terrace's rare beasts share one set);
 -- a boss's own loot that another creature of its encounter drops stays on the boss
 do
@@ -1092,11 +1103,15 @@ do
 	-- (OpenMap has no place for them, and EG Link's fights fall on no floor whose frame is known, or on
 	-- floors one over another with no placed boss near them)
 	local unplaced = {
-		[229] = { "Lord Valthalak", "Mor Grayhoof" },
+		-- (and the creatures AtlasLoot lists loot for: summoned ones, those no one has seen fought
+		-- here yet, and those fought on more than one floor)
+		[90] = { "Techbot" },
+		[229] = { "Lord Valthalak", "Mor Grayhoof", "Solakar Flamewreath", "Gyth" },
 		[230] = { "Theldren" },
-		[289] = { "Kormok" },
+		[289] = { "Kormok", "Death Knight Darkreaver" },
 		[329] = { "Crimson Hammersmith", "Jarien and Sothos" },
-		[429] = { "Lord Hel'nurath" },
+		[349] = { "Veng", "Maraudos" },
+		[429] = { "Lord Hel'nurath", "Knot Thimblejack" },
 		[2959] = { "Mana Elemental", "Mana Wraith" },
 		[2970] = { "Zul'Alai", "Var'Taka", "Captain Dreadrise", "Deathless Guardians", "Primeval Elemental",
 			"Min'loth the Serpent" },
@@ -1104,7 +1119,8 @@ do
 		[2999] = { "Lordaeron Captain" },
 		[3001] = { "Titanosaur", "Ravasaur Hunters", "Thunderhoof", "Venomridge", "Direhorn Matriarch", "Cinder",
 			"King Op", "Snowtalon", "Bolt", "Vitrix", "Nanaya" },
-		[3039] = { "Slavecrusher Grox", "Twilight Commander Zarmok", "Handler Ashka", "Nar'gurk", "Overseer Mugg" },
+		[3039] = { "Slavecrusher Grox", "Twilight Commander Zarmok", "Handler Ashka", "Nar'gurk", "Overseer Mugg",
+			"Bossman Toof" },
 	}
 	-- (nobody has seen them die yet, and AllTheThings lists nothing for them)
 	local lootless = {

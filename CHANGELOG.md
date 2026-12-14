@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Loot from AtlasLoot Forever where the other sources have none**: the trash of the new dungeons
+  and raids gets the items few players have seen drop (The Barrow Deeps: Rootsilk Cuffs, Ring of
+  Feral Hunger, Barrow Bastion; Hyjal Summit's six), bosses get the items nobody has seen them drop
+  yet, and the named creatures that aren't one of the game's encounters get a line of their own with
+  their loot: Gyth, Solakar Flamewreath and Goraluk Anvilcrack in Upper Blackrock Spire, the
+  Stratholme Courier, Death Knight Darkreaver, Knot Thimblejack's cache, Bossman Toof and more,
+  with the rares no one has seen fought in WoW Forever yet (Jed Runewatcher, Bannok Grimaxe). Their
+  loot no longer mixes into the trash's. These items show no chance until they're seen dropping.
 - **The game's treasure chest as the icon**: the minimap button, the addon list and the data
   broker now show the game's own chest icon (INV_Box_01) instead of the drawn one, and the addon
   no longer ships an icon file of its own.

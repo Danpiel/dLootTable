@@ -19,6 +19,11 @@
 #     pieces the client doesn't tie to one;
 #   - QuestieDB's WoW Forever item traces (no licence; the facts only, credited, --no-questie leaves
 #     them out): which creatures and objects players saw each item drop from, no counts;
+#   - AtlasLoot Forever (GPL-2.0; the facts only, credited, --no-atlasloot leaves them out), as
+#     tools/read_atlasloot.py took them into tools/atlasloot.json: the items each boss, rare, named
+#     creature and instance's trash drop, chances not known (the new instances' trash above all, which
+#     few players have seen drop), where the other sources have none of them; the addon's data only:
+#     the libraries' exports (MIT) leave it out unless --atlasloot names the file;
 #   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches or raidbots' copy of
 #     them): the encounters the server adds by hotfix, the new raids' bosses, which the client build's
 #     tables lack.
@@ -47,7 +52,7 @@ sys.path.insert(0, HERE)
 import json  # noqa: E402
 import luaout  # noqa: E402
 from read_hotfixes import Names as names_creature  # noqa: E402
-from sources import (ATT, ERA_BUILD, LOCALES, EGLink, GameCaches, OpenMapData, QuestieTraces, Wago,  # noqa: E402
+from sources import (ATT, ERA_BUILD, LOCALES, AtlasLoot, EGLink, GameCaches, OpenMapData, QuestieTraces, Wago,  # noqa: E402
                      map_frames, newest_build, on_frame)
 
 REPO = os.path.dirname(HERE)
@@ -357,6 +362,17 @@ def norm(s):
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
+def compact(s):
+    """a name without its spaces, signs and leading "the": "Dire Maul (East)" and "DireMaulEast" alike"""
+    s = re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    return s[3:] if s.startswith("the") and len(s) > 6 else s
+
+
+# AtlasLoot Forever's names for instances whose name is another (compact) and no map's ID given
+ATLASLOOT_NAMES = {"mounthyjal": "hyjalsummit", "barrowdeeps": "barrowdeeps", "onyxiaslair": "onyxiaslair",
+                   "templeofatalhakkar": "sunkentemple"}
+
+
 def words(s):
     return set(norm(s).split()) - {"the", "of", "s"}
 
@@ -400,6 +416,10 @@ class Builder:
         self.qt = QuestieTraces(None if args.no_questie else args.questie or os.path.join(cache, "questie"))
         self.questie = not args.no_questie
         self.needroll = not args.no_needroll
+        # AtlasLoot Forever's loot lists (tools/read_atlasloot.py): the addon's data's, not the libraries'
+        exporting = args.export or args.export_professions or args.export_factions
+        self.al = AtlasLoot(None if args.no_atlasloot or exporting and not args.atlasloot
+                            else args.atlasloot or os.path.join(HERE, "atlasloot.json"))
         # the encounters the server adds by hotfix (tools/read_hotfixes.py): the new raids' bosses
         path = os.path.join(HERE, "hotfixes.json")
         self.hot = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
@@ -797,6 +817,7 @@ class Builder:
         wings_of = collections.defaultdict(list)
         for e in inst.values():
             wings_of[e["map"]].append(e)
+        self.atlasloot_maps(maps, wings_of)
 
         # each map's bosses: its encounters of the normal difficulty where it has others too
         # (Season of Discovery's leftovers: other creatures, not in this game)
@@ -835,6 +856,7 @@ class Builder:
                         bosses[-1]["after"] = b
             if mid in hot_maps:
                 bosses = self.att_extra(mid, bosses)
+            self.atlasloot_bosses(mid, bosses)
             pl = places.setdefault(mid, {})
             fl = floors.get(mid, [])
             for b in bosses:
@@ -909,6 +931,9 @@ class Builder:
                             or words(label) & (words(w["name"]) - common):
                         w["floors"].append(i)
                 self.instances.append(w)
+        for mid, al in sorted(self.al_by_map.items()):
+            for x in [x for a in al for x in a["bosses"] if id(x) not in self.al_used]:
+                self.note("AtlasLoot's %s (%d, %d items): none of our bosses, rares or trash" % (x["name"], mid, len(x["items"])))
         self.pool_recipes()
         self.instances.sort(key=lambda w: (w["raid"] and not w["dungeon"], w["min"], w["max"], w["name"]))
         world = {"map": 0, "name": "World Bosses", "gfa": [], "dungeon": False, "raid": True, "min": 60, "max": 60,
@@ -967,7 +992,8 @@ class Builder:
                     near.append((d, op[0], o["name"]))
             if near:
                 d, floor, by = min(near)
-                if d <= NEAR_BOSS:
+                # (and only a floor those points can be on)
+                if d <= NEAR_BOSS and any(floor in h for h in several):
                     on[floor] = [h[floor] for h in several if floor in h]
                     self.note("%s (%d): on floor %d, %.0f yards from %s" % (b["name"], mid, floor, d, by))
         if not on:
@@ -1042,6 +1068,95 @@ class Builder:
         first"""
         return sorted(loot, key=lambda t: (-(self.items[t[0]]["q"] if self.items[t[0]]["q"] is not None else 2),
                                            self.items[t[0]]["cls"] in (12, 13), -abs(t[1]), t[0]))
+
+    def atlasloot_maps(self, maps, wings_of):
+        """AtlasLoot's instances on the maps of ours (al_by_map): by the map's ID where AtlasLoot gives it,
+        else by name (a wing's, the map's, ATLASLOOT_NAMES); on a map AtlasLoot has a WoW Forever entry
+        for (a new instance, a reworked one: its Onyxia), only that one"""
+        self.al_by_map = collections.defaultdict(list)
+        self.al_used = set()
+        self.al_placed = {}
+        if not self.al.instances:
+            return
+        by_name = {}
+        for mid, wings in wings_of.items():
+            by_name[compact(maps[mid]["MapName_lang"])] = mid
+            for w in wings:
+                by_name[compact(w["name"])] = mid
+        for a in self.al.instances:
+            name = ATLASLOOT_NAMES.get(compact(a["name"]), compact(a["name"]))
+            mid = a["instance"] if a["instance"] in wings_of else by_name.get(name) or by_name.get(compact(a["key"]))
+            if mid is None:
+                if not (a["instance"] in CLOSED_MAPS or a["instance"] in maps and a["instance"] not in wings_of):
+                    self.note("AtlasLoot's %s: no instance of ours" % a["name"])
+                continue
+            a["map"] = mid
+            self.al_by_map[mid].append(a)
+        for mid, al in self.al_by_map.items():
+            if any(a["forever"] for a in al):
+                self.al_by_map[mid] = [a for a in al if a["forever"]]
+
+    def atlasloot_bosses(self, mid, bosses):
+        """AtlasLoot's list for each boss on the instance's map onto ours: the items no one has seen drop
+        from it yet, chances not known. Its boss is ours by a creature, else by name, else by the items
+        both lists have (AtlasLoot names some of WoW Forever's own bosses otherwise: Magmatus is
+        Infurnus); those it has that none of ours is wait for the rares (rares_and_trash). It only fills
+        gaps: an item our sources put on another boss stays there, and a list it gives no boss for
+        ("UNCONFIRMED WICH BOSS DROPS THIS") is left out."""
+        mine = [b for b in bosses if not b.get("chest")]
+        placed = self.al_placed[mid] = collections.defaultdict(set)
+        for b in bosses:
+            for i, _ in b["loot"]:
+                placed[i].add(id(b))
+        for a in [x for al in self.al_by_map.get(mid, ()) for x in al["bosses"] if not x["trash"]]:
+            if re.search(r"\b(unconfirmed|unknown)\b", a["name"], re.I):
+                self.al_used.add(id(a))
+                self.note("AtlasLoot's %s (%d, %d items): no boss named, left out" % (a["name"], mid, len(a["items"])))
+                continue
+            b = next((b for b in mine if set(a["npcs"]) & set(b["npcs"])), None) \
+                or next((b for b in mine if compact(a["name"]) in
+                         {compact(n) for n in [b["name"]] + ENCOUNTER_CREATURES.get(b["name"], [])}), None)
+            if b is None:
+                both = [(len(set(a["items"]) & {i for i, _ in b["loot"]}), b) for b in mine]
+                best = max(both, key=lambda t: t[0], default=(0, None))
+                if best[0] >= 2 or (best[0] == 1 and len(a["items"]) <= 3):
+                    b = best[1]
+            if b is None:
+                continue
+            self.al_used.add(id(a))
+            self.atlasloot_onto(b, a["items"], mid, "boss %s" % a["name"])
+
+    def atlasloot_onto(self, b, items, mid, what):
+        """AtlasLoot's items onto boss (or rare) b, those its loot lacks and no other boss of ours has,
+        chances not known"""
+        placed = self.al_placed.get(mid, {})
+        listed = [i for i in items if not placed.get(i, set()) - {id(b)} and self.keep_item(i, 0, 0, mid, listed=True)]
+        have = {i for i, _ in b["loot"]}
+        new = [i for i in listed if i not in have]
+        b["listed"] = set(b.get("listed", ())) | set(listed)
+        if new:
+            b["loot"] = self.loot_order(b["loot"] + [(i, 0) for i in new])
+            self.note("loot from AtlasLoot: %s (%d), %d items (%s)" % (b["name"], mid, len(new), what))
+
+    def atlasloot_trash(self, mid, w, wings):
+        """the items AtlasLoot lists for the trash of wing w (its entry of the same name, else the map's
+        only one; on a map of several wings, an entry none of them is named for: each wing's) that our
+        list lacks and none of our bosses has, world drops left out (many creatures elsewhere drop them:
+        no one dungeon's)"""
+        al = self.al_by_map.get(mid, [])
+        placed = self.al_placed.get(mid, {})
+        if len(wings) > 1:
+            named = [a for a in al if any(compact(a["name"]) == compact(x["name"]) or compact(a["key"]) == compact(x["name"])
+                                          for x in wings)]
+            al = [a for a in named if compact(a["name"]) == compact(w["name"]) or compact(a["key"]) == compact(w["name"])] \
+                or [a for a in al if a not in named]
+        out = []
+        for a in al:
+            for t in a["bosses"]:
+                if t["trash"]:
+                    self.al_used.add(id(t))
+                    out += [i for i in t["items"] if i not in out and not placed.get(i) and self.keep_item(i, 0, 0, mid)]
+        return out
 
     def att_extra(self, mid, bosses):
         """A raid the game's data knows only partly (encounters the server adds by hotfix, those the
@@ -1221,9 +1336,27 @@ class Builder:
                             best, dist = b["wing"], d
             return best
 
+        # the creatures AtlasLoot lists loot for that none of our bosses is (its creature, else the one
+        # fought inside of its name): a rare, else a named one (Gyth, the Stratholme Courier), each its
+        # own entry; one no one has seen fought here yet, by AtlasLoot's word only (unseen)
+        al_of = {id(x): a for a in self.al_by_map.get(mid, ()) for x in a["bosses"] if not x["trash"]}
+        al_for, named, unseen = {}, set(), []
+        for x in [x for a in self.al_by_map.get(mid, ()) for x in a["bosses"]
+                  if not x["trash"] and id(x) not in self.al_used]:
+            npcs = [n for n in x["npcs"] or [n for n in inside if compact((self.npcs.get(n) or {}).get("name") or "")
+                                             == compact(x["name"])] if n not in boss_npcs]
+            if len(npcs) != 1 or npcs[0] in al_for:
+                continue
+            npc = npcs[0]
+            al_for[npc] = x
+            if npc in inside:
+                if (self.npcs.get(npc) or {}).get("rank") not in (2, 4):
+                    named.add(npc)
+            elif npc in self.npcs:
+                unseen.append(npc)
         for npc in sorted(inside - boss_npcs):
             n = self.npcs.get(npc)
-            if n and n.get("rank") in (2, 4):
+            if n and (n.get("rank") in (2, 4) or npc in named):
                 loot, seen, _ = self.boss_loot([npc], [], [], mid)
                 # (and what AllTheThings lists for it, chances not known)
                 a = self.att_npc.get(npc)
@@ -1231,10 +1364,36 @@ class Builder:
                     have = dict(loot)
                     loot = self.loot_order(loot + [(i, 0) for i in a["items"]
                                                    if i not in have and self.keep_item(i, 0, 0, mid, listed=True)])
+                rare = {"name": n["name"], "npcs": [npc], "objects": [], "loot": loot, "seen": seen,
+                        "rare": True, "pos": []}
+                if npc in named:
+                    rare["named"] = True
+                # (and what AtlasLoot lists for it)
+                for x in [x for al in self.al_by_map.get(mid, ()) for x in al["bosses"]
+                          if not x["trash"] and id(x) not in self.al_used and (npc in x["npcs"] or al_for.get(npc) is x)]:
+                    self.al_used.add(id(x))
+                    self.atlasloot_onto(rare, x["items"], mid, "rare %s" % x["name"])
                 w = nearest_wing(where(npc))
-                if loot and w is not None:
-                    out.append({"name": n["name"], "npcs": [npc], "objects": [], "loot": loot, "seen": seen,
-                                "rare": True, "wing": w, "pos": []})
+                if rare["loot"] and w is not None:
+                    rare["wing"] = w
+                    out.append(rare)
+        for npc in unseen:
+            x, n = al_for[npc], self.npcs[npc]
+            a = al_of[id(x)]
+            w = wings[0] if len(wings) == 1 else \
+                next((w for w in wings if compact(w["name"]) in (compact(a["name"]), compact(a["key"]))), None)
+            if w is None:
+                continue
+            att = self.att_npc.get(npc)
+            loot = [(i, 0) for i in (att["items"] if att else []) if self.keep_item(i, 0, 0, mid, listed=True)]
+            rare = {"name": n["name"], "npcs": [npc], "objects": [], "loot": self.loot_order(loot), "seen": 0,
+                    "rare": True, "pos": [], "wing": w}
+            if n.get("rank") not in (2, 4):
+                rare["named"] = True
+            self.al_used.add(id(x))
+            self.atlasloot_onto(rare, x["items"], mid, "unseen %s" % x["name"])
+            if rare["loot"]:
+                out.append(rare)
         # trash: items only creatures inside drop
         outside = collections.defaultdict(set)
         for npc, acc in self.eg_npc.items():
@@ -1244,7 +1403,7 @@ class Builder:
         per_wing = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0]))
         for npc in sorted(inside - boss_npcs):
             n = self.npcs.get(npc) or {}
-            if n.get("rank") in (2, 4):
+            if n.get("rank") in (2, 4) or npc in named:
                 continue
             acc = self.eg_npc.get(npc)
             if not acc or not acc["windows"]:
@@ -1264,12 +1423,18 @@ class Builder:
                 t[0] += d
                 t[1] += acc["windows"]
         for w in wings:
-            items = per_wing.get(id(w))
-            if not items:
-                continue
+            items = per_wing.get(id(w), {})
             loot = [(i, round(min(100.0, 100.0 * d / win), 2)) for i, (d, win) in items.items()]
             loot.sort(key=lambda t: (-(self.items[t[0]]["q"] or 2), -t[1], t[0]))
-            out.append({"name": "Trash", "trash": True, "npcs": [], "objects": [], "loot": loot[:60], "seen": 0, "wing": w, "pos": []})
+            loot = loot[:60]
+            # (and what AtlasLoot lists for it, chances not known)
+            listed = [i for i in self.atlasloot_trash(mid, w, wings) if i not in dict(loot)]
+            if listed:
+                self.note("trash loot from AtlasLoot: %s (%d), %d items" % (w["name"], mid, len(listed)))
+                loot += self.loot_order([(i, 0) for i in listed])
+            if not loot:
+                continue
+            out.append({"name": "Trash", "trash": True, "npcs": [], "objects": [], "loot": loot, "seen": 0, "wing": w, "pos": []})
         return out
 
     # ------------------------------------------------------------------ quests
@@ -2158,7 +2323,7 @@ class Builder:
                     br["enc"] = b["enc"]
                 if b.get("lang"):
                     br["lang"] = b["lang"]
-                if b.get("rare"):
+                if b.get("rare") and not b.get("named"):
                     br["rare"] = True
                 if b.get("trash"):
                     br["trash"] = True
@@ -2523,7 +2688,7 @@ class Builder:
                 rec["names"] = names(w["name"], map_names, w["map"])
             for b in w["bosses"]:
                 bk = "trash" if b.get("trash") else "shared" if b.get("shared") else "chest" if b.get("chest") \
-                    else "rare" if b.get("rare") else "boss"
+                    else "rare" if b.get("rare") and not b.get("named") else "boss"
                 br = {"kind": bk, "name": b["name"], "loot": [[i, c] for i, c in b["loot"]]}
                 if b.get("enc"):
                     br["encounter"] = b["enc"]
@@ -2918,6 +3083,9 @@ def main():
     ap.add_argument("--questie", help="the folder with QuestieDB's foreverItemTraces.lua (default: <cache>/questie)")
     ap.add_argument("--no-questie", action="store_true", help="build without QuestieDB's traces")
     ap.add_argument("--no-needroll", action="store_true", help="build without the boss places OpenMap took from NeedRoll")
+    ap.add_argument("--atlasloot", help="AtlasLoot Forever's facts (default: tools/atlasloot.json, tools/read_atlasloot.py; "
+                    "the exports leave them out unless this names the file)")
+    ap.add_argument("--no-atlasloot", action="store_true", help="build without AtlasLoot Forever's loot lists")
     ap.add_argument("--no-emulators", action="store_true",
                     help="(no effect: the build never reads the private-server emulators' data now; kept for "
                          "LibForeverLoot's workflow)")

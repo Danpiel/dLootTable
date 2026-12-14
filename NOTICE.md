@@ -84,11 +84,22 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
   reserved (https://github.com/Questie/Questie/issues/4447), so nothing of its files is copied, it
   is credited here, and it comes out if they ask: `tools/build_data.py --no-questie`.
 
+- **AtlasLoot Forever** (AtlasLoot Classic for WoW: Forever, by Sliccer;
+  https://www.curseforge.com/wow/addons/atlasloot-forever), its dungeon and raid loot lists
+  (`AtlasLootClassic_DungeonsAndRaids`, version v1.6.9, as `tools/read_atlasloot.py` reads them into
+  `tools/atlasloot.json`): which items each boss, rare, named creature and the trash of each dungeon
+  and raid drop. Only those facts are used (an item ID under a creature; no code, text, layout or
+  drop rates), and only to fill gaps: an item none of the other sources puts in that dungeon is
+  added without a chance, one they place on another boss stays there, and a list AtlasLoot gives no
+  boss for is left out. AtlasLoot Forever is licensed under the GNU General Public License, version
+  2; it is credited here and it comes out with `tools/build_data.py --no-atlasloot`.
+
 - **NeedRoll** (https://www.curseforge.com/wow/addons/needroll), its map pins, as OpenMap's data
   holds them: where about 80 bosses stand on their dungeon's map picture, for the bosses neither
   OpenMap nor the game's journals place. Only those facts are used (a boss's floor and its spot on
-  the picture; no code, text or pictures). NeedRoll is all rights reserved on CurseForge, so it is
-  credited here and it comes out if its author asks: `tools/build_data.py --no-needroll`.
+  the picture; no code, text or pictures). NeedRoll is all rights reserved on CurseForge (its
+  package ships a GPL-3.0 licence file), so it is credited here and it comes out if its author asks:
+  `tools/build_data.py --no-needroll`.
 
 - **The game client's tables** (DB2, WoW Forever's newest build; the data's files name theirs),
   read through wago.tools: dungeons, encounters, items, item sets and their bonuses, professions

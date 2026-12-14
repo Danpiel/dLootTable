@@ -516,6 +516,22 @@ class LuaData:
                 stack += reversed(list(v.keys.values()))
 
 
+class AtlasLoot:
+    """AtlasLoot Forever's dungeon and raid loot (AtlasLoot Classic for WoW: Forever by Sliccer, GPL-2.0),
+    the facts tools/read_atlasloot.py took from it into tools/atlasloot.json: instances, [{key, name,
+    instance (the map's ID where AtlasLoot gives it), forever (WoW Forever's own or reworked instance),
+    bosses: [{name, npcs, items, trash}]}], and source (where and which version it came from). None, or
+    a file that isn't there: none."""
+
+    def __init__(self, path):
+        data = {}
+        if path and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        self.instances = data.get("instances", [])
+        self.source = data.get("source", {})
+
+
 class ATT:
     """AllTheThings' database for WoW Forever (.contrib/.db/forever, MIT), its dungeons and raids: the
     items listed under each boss, an encounter (e(<encounter>)) or a creature (n(<creature>)), and the
