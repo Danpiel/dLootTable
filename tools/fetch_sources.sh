@@ -9,11 +9,16 @@
 #                 OPENMAP_REF (default feat/boss-markers, which has the boss places; main once
 #                 they're merged): the wings of a dungeon go by them, so a build from another
 #                 branch puts bosses in other wings.
-#   att/          AllTheThings' database for WoW Forever, only its dungeons and raids: MIT. What the
-#                 bosses drop where no one has seen them die yet (the new raids).
+#   att/          AllTheThings' database for WoW Forever, only its dungeons and raids and its PvP: MIT.
+#                 What the bosses drop where no one has seen them die yet (the new raids), the dungeon
+#                 set 2 quests' rewards, what the battlegrounds' quartermasters sell, the Premier PvP
+#                 gear.
 #   questie/      QuestieDB's WoW Forever item traces (foreverItemTraces.lua): which creatures and
 #                 objects Questie's players saw each item drop from. No licence: build_data.py reads
 #                 only those facts, credited; QUESTIE=0 skips it (build_data.py --no-questie).
+#
+# NO_EMULATORS=1 leaves out forever-db and pfQuest, whose data comes from private-server emulators
+# (CMaNGOS, VMaNGOS, ForeverTDB): for build_data.py --no-emulators (LibForeverLoot's data).
 #
 # The game's own tables (DB2) come from wago.tools; build_data.py downloads those itself into
 # <cache>/db2 the first time, for the newest client build wago.tools has. Needs git, curl and python3
@@ -43,13 +48,17 @@ update() {
 	fi
 }
 
-echo "forever-db $fdb_tag"
-rm -rf "$cache/forever-db" "$cache/forever-db.zip.d"
-mkdir -p "$cache/forever-db.zip.d"
-gh release download "$fdb_tag" -R fitzforge/polestar -p 'forever-db-*.zip' -D "$cache/forever-db.zip.d"
-python3 -m zipfile -e "$cache"/forever-db.zip.d/forever-db-*.zip "$cache/forever-db.zip.d/x"
-mv "$cache/forever-db.zip.d/x/forever-db" "$cache/forever-db"
-rm -rf "$cache/forever-db.zip.d"
+emulators=$([[ ${NO_EMULATORS:-0} != 0 ]] && echo 0 || echo 1)
+
+if [[ $emulators == 1 ]]; then
+	echo "forever-db $fdb_tag"
+	rm -rf "$cache/forever-db" "$cache/forever-db.zip.d"
+	mkdir -p "$cache/forever-db.zip.d"
+	gh release download "$fdb_tag" -R fitzforge/polestar -p 'forever-db-*.zip' -D "$cache/forever-db.zip.d"
+	python3 -m zipfile -e "$cache"/forever-db.zip.d/forever-db-*.zip "$cache/forever-db.zip.d/x"
+	mv "$cache/forever-db.zip.d/x/forever-db" "$cache/forever-db"
+	rm -rf "$cache/forever-db.zip.d"
+fi
 
 echo "EG Link"
 if [[ ! -d $cache/eg-link/.git ]]; then
@@ -63,12 +72,14 @@ git -C "$cache/eg-link" sparse-checkout set --no-cone \
 	'/data/*/*/creature_details.enUS.json'
 update "$cache/eg-link" HEAD
 
-echo "pfQuest"
-mkdir -p "$cache/pfquest"
-for f in items.lua refloot.lua; do
-	curl -fsSL -o "$cache/pfquest/$f" "https://raw.githubusercontent.com/shagu/pfQuest/master/db/$f"
-done
-curl -fsSL -o "$cache/pfquest/LICENSE" "https://raw.githubusercontent.com/shagu/pfQuest/master/LICENSE"
+if [[ $emulators == 1 ]]; then
+	echo "pfQuest"
+	mkdir -p "$cache/pfquest"
+	for f in items.lua refloot.lua; do
+		curl -fsSL -o "$cache/pfquest/$f" "https://raw.githubusercontent.com/shagu/pfQuest/master/db/$f"
+	done
+	curl -fsSL -o "$cache/pfquest/LICENSE" "https://raw.githubusercontent.com/shagu/pfQuest/master/LICENSE"
+fi
 
 openmap_ref=${OPENMAP_REF:-feat/boss-markers}
 echo "OpenMap ($openmap_ref)"
@@ -82,7 +93,8 @@ echo "AllTheThings"
 if [[ ! -d $cache/att/.git ]]; then
 	git clone -q --depth 1 --filter=blob:none --sparse https://github.com/ATTWoWAddon/AllTheThings.git "$cache/att"
 fi
-git -C "$cache/att" sparse-checkout set --no-cone '/LICENSE*' '/.contrib/.db/forever/dungeons & raids/*'
+git -C "$cache/att" sparse-checkout set --no-cone '/LICENSE*' '/.contrib/.db/forever/dungeons & raids/*' \
+	'/.contrib/.db/forever/pvp/*'
 update "$cache/att" HEAD
 
 if [[ ${QUESTIE:-1} != 0 ]]; then

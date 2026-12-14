@@ -311,3 +311,11 @@ L["On now"] = "Идёт сейчас"
 L["Quests (%d)"] = "Задания (%d)"
 L["Items (%d)"] = "Предметы (%d)"
 L["No items known for it."] = "Предметов для этого не известно."
+
+-- item sets
+L["Classes"] = "Классы"
+L["Other sets"] = "Другие комплекты"
+L["Dropped by bosses and creatures"] = "Добыча с боссов и существ"
+L["%d sets"] = "Комплектов: %d"
+L["(%d) Set: %s"] = "(%d) Комплект: %s"
+L["Click: where it comes from"] = "Щелчок: откуда он"

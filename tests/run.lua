@@ -189,7 +189,7 @@ local function NavList()
 	end
 end
 
-local TABS = { "dungeons", "raids", "professions", "factions", "pvp", "events" }
+local TABS = { "dungeons", "raids", "professions", "factions", "pvp", "sets", "events" }
 local pages = 0
 for _, tab in ipairs(TABS) do
 	Browser:SelectTab(tab)
@@ -1071,6 +1071,93 @@ for _, inst in ipairs(ns.Instances) do
 		end
 	end
 end
+-- every boss of every dungeon: a name, its encounter or creature, its loot table and its place on
+-- the dungeon's map. The few no source has yet are listed below by name: any other boss without them
+-- fails, and so does a listed one once it has what it lacked (take it off the list then).
+do
+	-- (OpenMap has no place for them, and EG Link's fights fall on no floor whose frame is known)
+	local unplaced = {
+		[229] = { "Lord Valthalak", "Mor Grayhoof" },
+		[230] = { "Theldren", "The Vault" },
+		[289] = { "Kormok" },
+		[329] = { "Crimson Hammersmith", "Jarien and Sothos" },
+		[429] = { "Lord Hel'nurath" },
+		[2959] = { "Mana Elemental", "Mana Wraith" },
+		[2970] = { "Zul'Alai", "Var'Taka", "Captain Dreadrise", "Deathless Guardians", "Primeval Elemental",
+			"Min'loth the Serpent" },
+		[2998] = { "Highland Horror" },
+		[2999] = { "Lordaeron Captain" },
+		[3001] = { "Titanosaur", "Ravasaur Hunters", "Thunderhoof", "Venomridge", "Direhorn Matriarch", "Cinder",
+			"King Op", "Snowtalon", "Bolt", "Vitrix", "Nanaya" },
+		[3039] = { "Slavecrusher Grox", "Twilight Commander Zarmok", "Handler Ashka", "Nar'gurk", "Overseer Mugg" },
+	}
+	-- (nobody has seen them die yet, and AllTheThings lists nothing for them)
+	local lootless = {
+		[2959] = { "Mana Wraith" },
+		[3052] = { "Sonya Darkhallow", "Umbrinoth" },
+	}
+	local function Keys(lists)
+		local set = {}
+		for map, names in pairs(lists) do
+			for _, name in ipairs(names) do
+				set[map .. "|" .. name] = true
+			end
+		end
+		return set
+	end
+	unplaced, lootless = Keys(unplaced), Keys(lootless)
+	local seen = {}
+	-- (the classic raids WoW Forever hasn't opened)
+	local closed = { [409] = true, [469] = true, [309] = true }
+	local bosses, placed = 0, 0
+	for _, inst in ipairs(ns.Instances) do
+		Check(not closed[inst.map], "a raid WoW Forever hasn't opened isn't listed: " .. inst.name)
+		local floors = not inst.world and #(inst.floors or {}) > 0 and ns.DungeonMaps[inst.map]
+		local places = ns.BossPlaces[inst.map] or {}
+		local own = {}
+		for _, index in ipairs(inst.floors or {}) do
+			own[index] = true
+		end
+		for _, boss in ipairs(inst.bosses) do
+			if not (boss.trash or boss.shared or boss.rare or boss.chest) then
+				bosses = bosses + 1
+				local name = tostring(boss.name)
+				local key = inst.map .. "|" .. name
+				local what = inst.name .. ", " .. name
+				seen[key] = true
+				Check(type(boss.name) == "string" and boss.name ~= "", "a boss with a name in " .. inst.name)
+				Check(boss.enc or boss.npc or inst.world, "a boss is an encounter or a creature: " .. what)
+				local loot = #(boss.loot or {}) > 0 or boss.inShared
+				if lootless[key] then
+					Check(not loot, "a boss with loot now: take it off the test's list: " .. what)
+				else
+					Check(loot, "a boss's loot table (or its loot in the Shared loot): " .. what)
+				end
+				if floors then
+					local place = places[boss.name]
+					if unplaced[key] then
+						Check(not place, "a boss with a place now: take it off the test's list: " .. what)
+					else
+						Check(place, "a boss's place on its dungeon's map: " .. what)
+					end
+					if place and not unplaced[key] then
+						placed = placed + 1
+						Check(floors[place[1]] and own[place[1]], "a boss's place on one of its wing's floors: " .. what)
+						Check(place[2] >= 0 and place[2] <= 1 and place[3] >= 0 and place[3] <= 1,
+							"a boss's place within the floor's picture: " .. what)
+					end
+				end
+			end
+		end
+	end
+	for key in pairs(unplaced) do
+		Check(seen[key], "a boss the test lists without a place is one of the data's: " .. key)
+	end
+	for key in pairs(lootless) do
+		Check(seen[key], "a boss the test lists without loot is one of the data's: " .. key)
+	end
+	Check(bosses >= 300 and placed >= 220, ("the bosses and their places: %d, %d placed"):format(bosses, placed))
+end
 -- WoW Forever's own items on classic bosses, as Questie's players saw them drop (no chance known)
 do
 	local ironaya
@@ -1082,9 +1169,11 @@ do
 	Check(has(ironaya, 274484), "Questie's traces: Ironaya's Axe of Inevitable Ruin")
 end
 Check(ns.BossName(chill) == (locale == "ruRU" and "Хладовой" or "Chillhowl"), "a hotfixed boss EG Link named: " .. ns.BossName(chill))
-Check(ns.BossName(bandalar) == (locale == "ruRU" and "Бандалар Страж Пика" or "Creature 249790"),
-	"a boss named only in Russian: the game's name for its creature elsewhere: " .. ns.BossName(bandalar))
-Check(ns.BossName(sonya) == "Соня Священная Тьма", "without a creature: the hotfix's name")
+-- (the hotfixes in English from raidbots' cache, in Russian from the game's: each language's name)
+Check(not bandalar.lang and ns.BossName(bandalar) == (locale == "ruRU" and "Бандалар Страж Пика" or "Bandalar, Summit Guardian"),
+	"a hotfixed boss: the hotfix's name in the player's language, else English: " .. ns.BossName(bandalar))
+Check(ns.BossName(sonya) == (locale == "ruRU" and "Соня Священная Тьма" or "Sonya Darkhallow"),
+	"without a creature: the hotfix's name")
 Check(#sonya.loot == 0 and not sonya.npc, "no loot seen from it yet")
 
 -- secret values (in an instance or a fight): a tooltip's name, a boss frame's unit, a loot source
@@ -1200,7 +1289,7 @@ do
 		end
 	end
 	-- (no map anywhere: Alcaz Prison, Hyjal Summit, Naxxramas, the Barrow Deeps; World Bosses has none to have)
-	Check(mapped >= 40 and #without <= 5, ("a map for nearly every dungeon: %d, %d without"):format(mapped, #without))
+	Check(mapped >= 37 and #without <= 5, ("a map for nearly every dungeon: %d, %d without"):format(mapped, #without))
 	local dalaran
 	for _, inst in ipairs(ns.Instances) do
 		if inst.map == 2959 then
@@ -2686,6 +2775,243 @@ end)()
 	local m2, m3 = Cell("m2", 2), Cell("m3", 2)
 	lone:SetEntries({ h1, l1, m1, m2, m3 })
 	Check(At(l1, 0, 1) and At(m1, 400, 1) and At(m2, 400, 2) and At(m3, 400, 3), "a column on its own past the other's end")
+end)()
+
+-- item sets: a page for each class (the player's opens first) and for each kind of the sets anyone
+-- wears; a set: its header (the slots the player has a piece for), its bonuses (lit when worn), its
+-- pieces with where each comes from, a click opening that; the player's side's sets before the
+-- other side's; the search finds a set and opens its page at it. The battlegrounds: both sides'
+-- factions with their quartermasters, the player's side's first; what honor buys, by side.
+;(function()
+	local L = ns.L
+	local Views = ns.Views
+	local quality, grouping = ns.db.minQuality, ns.db.groupBy
+	ns.db.minQuality, ns.db.groupBy = 0, "default"
+	Check(#ns.Sets > 100, "item sets: " .. #ns.Sets)
+	local kinds = { c = true, p = true, d = true, o = true }
+	local byID = {}
+	for _, set in ipairs(ns.Sets) do
+		byID[set.id] = set
+		Check(#set.items > 0 and kinds[set.kind] and #set.bonus % 2 == 0, "a set's pieces, kind and bonuses: " .. set.id)
+		Check(set.side == nil or set.side == 1 or set.side == 2, "a set's side: " .. set.id)
+		for _, id in ipairs(set.items) do
+			Check(ns.ItemQuality[id] ~= nil and ns.ItemNames[id] ~= nil, "a set's piece in Items.lua: " .. id)
+		end
+	end
+	-- dungeon set 2: its pieces' spec variants (the server's hotfix) in it, for druids, from quests
+	local feral = byID[1667]
+	Check(feral and #feral.items > 8 and feral.classes == 1024, "Feralheart Raiment: its variants, for druids")
+	local quests = 0
+	for _, id in ipairs(feral and feral.items or {}) do
+		for _, source in ipairs(ns.SetSources[id] or {}) do
+			if source[1] == "q" and ns.Quests[source[2]] then
+				quests = quests + 1
+			end
+		end
+	end
+	Check(quests > 0, "dungeon set 2's pieces: from quests")
+	-- a battleground's PvP sets: one for each side
+	local sides = {}
+	for _, set in ipairs(ns.Sets) do
+		if set.kind == "p" and set.side then
+			sides[set.side] = (sides[set.side] or 0) + 1
+		end
+	end
+	Check((sides[1] or 0) > 10 and (sides[2] or 0) > 10, "PvP sets of both sides")
+
+	-- the tab: the classes, the player's (the mock's warrior) open, then the other kinds (the tab
+	-- as it first opens: no page of it kept)
+	Browser:ClearSearch()
+	ns.db.selected.sets = nil
+	Browser:SelectTab("sets")
+	Mock.RunTimers()
+	Check(Browser.key == "class:1", "the player's class's sets first: " .. tostring(Browser.key))
+	local nav = NavList()
+	local keys = {}
+	for _, entry in ipairs(nav.entries) do
+		if entry.key then
+			keys[#keys + 1] = entry.key
+		end
+	end
+	Check(keys[1] == "class:1" and keys[#keys]:match("^kind:"), "the classes, then the sets anyone wears: " .. table.concat(keys, " "))
+	-- a set's page: its header, bonuses, pieces with their sources; the Horde's after the Alliance's
+	local entries = frame.page.list.entries
+	Check(entries[1].kind == "header" and entries[1].right:match("^0/%d+$"), "a set's header: no piece of it yet")
+	local headers, pieces, bonuses, hordeAt = 0, 0, 0, nil
+	for i, entry in ipairs(entries) do
+		if entry.kind == "header" then
+			headers = headers + 1
+			if entry.right:find(ns.SideName(2), 1, true) then
+				hordeAt = hordeAt or i
+			end
+		elseif entry.kind == "text" then
+			bonuses = bonuses + 1
+			Check(entry.text:match("^%(%d+%) "), "a bonus: the pieces it needs first: " .. entry.text)
+		elseif entry.item then
+			pieces = pieces + 1
+			Check(entry.sub2 ~= nil and entry.sub2 ~= "", "a piece: where it comes from")
+		end
+	end
+	Check(headers > 5 and pieces > 30 and bonuses > 5, ("a warrior's sets: %d, %d pieces, %d bonuses"):format(headers, pieces, bonuses))
+	Check(hordeAt ~= nil, "the Horde's sets marked")
+	for i = hordeAt or 1, #entries do
+		local entry = entries[i]
+		Check(entry.kind ~= "header" or entry.right:find(ns.SideName(2), 1, true), "the other side's sets last")
+	end
+	Check(frame.page.info:GetText() == L["%d sets"]:format(headers), "how many sets: " .. frame.page.info:GetText())
+	-- a piece the player has: checked, its slot counted
+	local GetItemCount = C_Item.GetItemCount
+	local owned
+	for _, entry in ipairs(entries) do
+		if entry.item and not owned then
+			owned = entry.item
+		end
+	end
+	C_Item.GetItemCount = function(id)
+		return id == owned and 1 or 0
+	end
+	Browser:Refresh()
+	entries = frame.page.list.entries
+	local checked = false
+	for _, entry in ipairs(entries) do
+		if entry.item == owned then
+			checked = entry.right ~= nil and entry.right:find("ReadyCheck", 1, true) ~= nil
+		end
+	end
+	Check(checked and entries[1].right:match("^1/%d+$"), "a piece the player has: checked, counted")
+	C_Item.GetItemCount = GetItemCount
+	-- worn: its bonuses lit
+	local IsEquippedItem = C_Item.IsEquippedItem
+	local worn = {}
+	C_Item.IsEquippedItem = function(id)
+		return worn[id] == true
+	end
+	local top
+	for _, set in ipairs(ns.Sets) do
+		if Views.SetName(set.id) == entries[1].text then
+			top = set
+		end
+	end
+	for _, id in ipairs(top.items) do
+		worn[id] = true
+	end
+	Browser:Refresh()
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.kind == "text" then
+			Check(entry.textColor[2] == 1, "a worn set's bonuses lit")
+			break
+		end
+	end
+	C_Item.IsEquippedItem = IsEquippedItem
+	Browser:Refresh()
+	-- a piece clicked: its source opened (a boss, a recipe, a faction, honor)
+	for _, entry in ipairs(frame.page.list.entries) do
+		local list = entry.item and Views.Sources(entry.item)
+		if list then
+			local tab = ns.SourceTarget(list[1])
+			Mock.Call(entry.onClick, entry, "LeftButton", fakeRow)
+			Mock.RunTimers()
+			Check(Browser.tab == tab, "a piece clicked: its source's tab, " .. tostring(tab))
+			break
+		end
+	end
+	-- a Horde player: the Horde's sets first
+	local UnitFactionGroup0 = UnitFactionGroup
+	UnitFactionGroup = function()
+		return "Horde", "Horde"
+	end
+	Browser:Open("sets", "class:1")
+	Mock.RunTimers()
+	entries = frame.page.list.entries
+	local allianceSeen = false
+	for _, entry in ipairs(entries) do
+		if entry.kind == "header" then
+			if entry.right:find(ns.SideName(1), 1, true) then
+				allianceSeen = true
+			else
+				Check(not allianceSeen, "a Horde player: the Alliance's sets last")
+			end
+		end
+	end
+	Check(allianceSeen, "the Alliance's sets marked for the Horde")
+	-- the battlegrounds: the player's side's faction first, both with their quartermasters
+	Browser:Open("pvp", "bg:489")
+	Mock.RunTimers()
+	local warsong = frame.page.list.entries
+	Check(warsong[1].kind == "header" and warsong[1].text == ns.FactionName(889, "Warsong Outriders"), "Warsong Gulch: the Horde's faction first")
+	-- what honor buys: the Horde's under its name first
+	Browser:Open("pvp", "honor")
+	Mock.RunTimers()
+	Check(frame.page.list.entries[1].kind == "header" and frame.page.list.entries[1].text == ns.SideName(2), "honor: the player's side first")
+	local markRow, markShown = nil, false
+	for _, row in ipairs(ns.PvP.honor) do
+		markRow = markRow or (row[5] and row)
+	end
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.item == markRow[1] then
+			markShown = entry.sub2:find(ns.ItemName(markRow[5]), 1, true) ~= nil
+		end
+	end
+	Check(markShown, "honor: the marks it costs too under the item")
+	UnitFactionGroup = UnitFactionGroup0
+	Browser:Open("pvp", "bg:489")
+	Mock.RunTimers()
+	warsong = frame.page.list.entries
+	local factions, vendors = {}, 0
+	for _, entry in ipairs(warsong) do
+		if entry.kind == "header" and (entry.text == ns.FactionName(890, "Silverwing Sentinels") or entry.text == ns.FactionName(889, "Warsong Outriders")) then
+			factions[#factions + 1] = entry.text
+		elseif entry.indent == 1 and not entry.cell then
+			vendors = vendors + 1
+		end
+	end
+	Check(#factions == 2 and factions[1] == ns.FactionName(890, "Silverwing Sentinels") and vendors >= 2, "Warsong Gulch: both sides' factions, their quartermasters")
+	-- the Alterac Valley and Darkspear Islands factions: things to buy
+	for _, id in ipairs({ 729, 730, 889, 890, 2798, 2799 }) do
+		local faction
+		for _, f in ipairs(ns.Factions) do
+			if f.id == id then
+				faction = f
+			end
+		end
+		Check(faction and #faction.items >= 10 and #faction.vendors > 0, "a battleground's faction sells: " .. id)
+	end
+	-- honor: a price or "Bought with honor", the marks it costs too
+	local marks = 0
+	for _, row in ipairs(ns.PvP.honor) do
+		local source
+		for _, s in ipairs(Views.Sources(row[1])) do
+			if s.kind == "honor" then
+				source = s
+			end
+		end
+		local text = Views.SourceText(source)
+		Check(text ~= nil and text ~= "", "honor's source: " .. row[1])
+		if row[5] and row[6] then
+			marks = marks + 1
+			Check(text:find(ns.ItemName(row[5]), 1, true) ~= nil, "the marks it costs too: " .. text)
+		end
+	end
+	Check(marks > 0, "honor with marks: " .. marks)
+	-- the search: a set by its name, its page opened at it
+	local set = byID[1667]
+	Browser:Search(Views.SetName(set.id))
+	Mock.RunTimers()
+	local result
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.text == Views.SetName(set.id) and entry.onClick then
+			result = entry
+		end
+	end
+	Check(result ~= nil, "a set found by its name")
+	if result then
+		Mock.Call(result.onClick, result, "LeftButton", fakeRow)
+		Mock.RunTimers()
+		Check(Browser.tab == "sets" and Browser.key == "class:11", "a set found: its class's page")
+	end
+	Poke(frame.page.list)
+	ns.db.minQuality, ns.db.groupBy = quality, grouping
+	Browser:Refresh()
 end)()
 
 ------------------------------------------------------------------------

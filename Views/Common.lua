@@ -1081,7 +1081,7 @@ local function BuildSources()
 		end
 	end
 	for _, row in ipairs(ns.PvP.honor) do
-		Add(row[1], { kind = "honor", honor = row[2], npc = row[3] })
+		Add(row[1], { kind = "honor", honor = row[2], npc = row[3] ~= 0 and row[3] or nil, side = row[4], mark = row[5], marks = row[6] })
 	end
 	for _, event in ipairs(ns.Events) do
 		for _, id in ipairs(event.items) do
@@ -1110,6 +1110,19 @@ function Views.AllSources()
 	return sources
 end
 
+-- What honor buys a thing for: "9000 honor, 15× Alterac Valley Mark of Honor"; "Bought with honor"
+-- when its price isn't known.
+function Views.HonorText(honor, mark, marks)
+	local parts = {}
+	if honor and honor > 0 then
+		parts[1] = L["%d honor"]:format(honor)
+	end
+	if mark and marks and marks > 0 then
+		parts[#parts + 1] = ("%d× %s"):format(marks, ns.ItemName(mark))
+	end
+	return #parts > 0 and table.concat(parts, ", ") or L["Bought with honor"]
+end
+
 -- One source as a line of text.
 function Views.SourceText(source)
 	local kind = source.kind
@@ -1126,7 +1139,7 @@ function Views.SourceText(source)
 	elseif kind == "rank" then
 		return L["PvP rank %d"]:format(source.rank - 4)
 	elseif kind == "honor" then
-		return L["%d honor"]:format(source.honor)
+		return Views.HonorText(source.honor, source.mark, source.marks)
 	elseif kind == "event" then
 		return ns.EventName(source.event)
 	end

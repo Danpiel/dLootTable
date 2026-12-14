@@ -9,15 +9,27 @@
 #     and the bosses players fought that neither the client nor tools/hotfixes.json has yet;
 #   - pfQuest's vanilla database (MIT, values from VMaNGOS): the classic loot tables;
 #   - forever-db (GPL-3.0): quests, the quests each one needs first, who gives them and where;
-#   - OpenMap (MIT): Blizzard's map tiles of each dungeon floor and where its bosses are;
+#   - OpenMap (MIT): Blizzard's map tiles of each dungeon floor and where its bosses are, with the
+#     places it took from NeedRoll's map pins (all rights reserved; the facts only, credited,
+#     --no-needroll leaves them out);
 #   - AllTheThings' WoW Forever database (MIT): what the bosses of Forever's own content drop (no
-#     classic table has it), and the creatures of the new raids' bosses;
+#     classic table has it), and the creatures of the new raids' bosses; what the battlegrounds'
+#     quartermasters sell, the Premier PvP gear and its honor, the dungeon set 2 quests' rewards, and
+#     the classes of the sets whose pieces the client doesn't tie to one;
 #   - QuestieDB's WoW Forever item traces (no licence; the facts only, credited, --no-questie leaves
 #     them out): which creatures and objects players saw each item drop from, no counts;
-#   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches): the encounters the
-#     server adds by hotfix, the new raids' bosses, which the client build's tables lack.
+#   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches or raidbots' copy of
+#     them): the encounters the server adds by hotfix, the new raids' bosses, which the client build's
+#     tables lack.
+#
+# --export FILE writes the dungeons, raids and their bosses' loot as JSON instead (LibForeverLoot's data,
+# github.com/Danpiel/LibForeverLoot); with --no-emulators it leaves out the private-server emulators'
+# data, pfQuest's (VMaNGOS values) and forever-db's (CMaNGOS, VMaNGOS, ForeverTDB): no classic loot
+# tables, each boss's loot as AllTheThings lists it and EG Link's players saw it drop, the creatures'
+# names from EG Link's copies of the game's caches.
 #
 # usage: python tools/build_data.py --cache <dir>   (tools/fetch_sources.sh fills <dir> first)
+#        python tools/build_data.py --cache <dir> --no-emulators --no-questie --no-needroll --export loot.json
 import argparse
 import collections
 import math
@@ -30,7 +42,8 @@ sys.path.insert(0, HERE)
 import json  # noqa: E402
 import luaout  # noqa: E402
 from read_hotfixes import Names as names_creature  # noqa: E402
-from sources import (ATT, LOCALES, EGLink, ForeverDB, OpenMapData, PfQuest, QuestieTraces, Wago,  # noqa: E402
+from sources import (ATT, LOCALES, EGLink, ForeverDB, GameCaches, NoClassicTables, OpenMapData, PfQuest,  # noqa: E402
+                     QuestieTraces, Wago,
                      map_frames, newest_build, on_frame)
 
 REPO = os.path.dirname(HERE)
@@ -98,6 +111,9 @@ SKIP_ENCOUNTERS = {"The Molten Core"}
 # Season of Discovery's instances, still in the group finder's tables but not in WoW Forever, and the
 # group finder difficulties WoW Forever has (Season of Discovery's own are left out with them).
 SOD_MAPS = {2784, 2789, 2791, 2804, 2832, 2856, 2875}
+# The classic raids still in the group finder's tables that WoW Forever hasn't opened: Molten Core,
+# Blackwing Lair, Zul'Gurub.
+CLOSED_MAPS = {409, 469, 309}
 DIFFICULTIES = {1, 9, 148}
 LEVEL_CAP = 60
 # The open world's raid bosses, listed as one more raid.
@@ -117,9 +133,12 @@ WING_OF = {
 # Professions with recipes (SkillLine IDs; WoW Forever's own child lines fold into these).
 PROFESSIONS = [171, 164, 333, 202, 165, 186, 197, 185, 129]
 STANDING = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8}   # ItemSparse.MinReputation -> the game's standing (1 Hated .. 8 Exalted)
-PVP_FACTIONS = {"Warsong Outriders": 489, "Silverwing Sentinels": 489, "League of Arathor": 529, "The Defilers": 529,
-                "Frostwolf Clan": 30, "Stormpike Guard": 30}
+NEUTRAL = 4
+# The battlegrounds' factions, by the battleground's map: (the Alliance's, the Horde's).
+PVP_FACTIONS = {489: (890, 889), 529: (509, 510), 30: (730, 729), 2997: (2799, 2798)}
 HONOR = 1792
+# The class bits WoW Forever has, all of them (1 Warrior .. 1024 Druid; 32, the Death Knight's, not).
+ALL_CLASSES = 1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 1024
 DARKMOON_TICKET = 515
 
 # Seasonal quests (QuestSort 22) by the words of their titles and text: which holiday (HolidayNames ID).
@@ -324,11 +343,6 @@ def pl_floor(places, mid, name):
     return p[0] if p else None
 
 
-def own_place(p):
-    """a place OpenMap's data has that we can ship (NeedRoll's pins left out: its data's licence isn't known)"""
-    return p is not None and "NeedRoll" not in p[4]
-
-
 def median(values):
     values = sorted(values)
     mid = len(values) // 2
@@ -340,35 +354,49 @@ class Builder:
         cache = args.cache
         self.cache = cache
         self.wago = Wago(cache, args.build)
-        self.fdb = ForeverDB(args.forever_db or os.path.join(cache, "forever-db"))
+        self.build = args.build
         self.eg = EGLink(args.eg or os.path.join(cache, "eg-link"))
-        self.pf = PfQuest(args.pfquest or os.path.join(cache, "pfquest"))
+        # (without the private-server emulators' data: no classic tables, the game caches' names)
+        self.no_emulators = args.no_emulators
+        if args.no_emulators:
+            self.fdb = GameCaches(self.eg)
+            self.pf = NoClassicTables()
+        else:
+            self.fdb = ForeverDB(args.forever_db or os.path.join(cache, "forever-db"))
+            self.pf = PfQuest(args.pfquest or os.path.join(cache, "pfquest"))
         self.om = OpenMapData(args.openmap) if args.openmap else None
         self.att = ATT(args.att or os.path.join(cache, "att"))
         self.qt = QuestieTraces(None if args.no_questie else args.questie or os.path.join(cache, "questie"))
+        self.needroll = not args.no_needroll
         # the encounters the server adds by hotfix (tools/read_hotfixes.py): the new raids' bosses
         path = os.path.join(HERE, "hotfixes.json")
         self.hot = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
         self.report = []
 
     def hot_encounters(self, loc=None):
-        """the hotfixed DungeonEncounter rows in a language (None: every language's, the first one's
-        name), as the wago.tools tables give them (strings)"""
+        """the hotfixed DungeonEncounter rows in a language (None: every language's, English first,
+        else the first one's name, its language as lang), as the wago.tools tables give them (strings)"""
         out = {}
-        for l, rows in sorted(self.hot.get("DungeonEncounter", {}).items()):
+        for l, rows in sorted(self.hot.get("DungeonEncounter", {}).items(), key=lambda t: (t[0] != "enUS", t[0])):
             if loc and l != loc:
                 continue
             for r in rows:
                 if r["ID"] not in out:
-                    out[r["ID"]] = dict({k: str(v) for k, v in r.items()}, lang=l, hot_lang=l, hot_name=r["Name_lang"])
+                    out[r["ID"]] = dict({k: str(v) for k, v in r.items()}, lang=None if l == "enUS" else l, hot_lang=l)
         return list(out.values())
 
     def hot_creatures(self, row):
-        """the creatures (IDs) named as a hotfixed encounter is, in the creature cache of its language"""
+        """the creatures (IDs) named as a hotfixed encounter is, in the creature cache of each language
+        the hotfixes have both (its name in that language)"""
         if not row.get("hot_lang"):
             return set()
-        cache = self.hot.get("creatures", {}).get(row["hot_lang"], {})
-        return {int(c) for c, name in cache.items() if names_creature(name, row["hot_name"])}
+        out = set()
+        for loc, cache in self.hot.get("creatures", {}).items():
+            name = next((r["Name_lang"] for r in self.hot.get("DungeonEncounter", {}).get(loc, [])
+                         if str(r["ID"]) == str(row["ID"])), None)
+            if name:
+                out |= {int(c) for c, n in cache.items() if names_creature(n, name)}
+        return out
 
     def encounter_rows(self, loc=None):
         """DungeonEncounter: the client build's rows, and the hotfixed ones it lacks"""
@@ -387,27 +415,36 @@ class Builder:
         for data in self.eg.load("item_hotfixes.enUS"):
             for iid, h in data.get("items", {}).items():
                 hot[int(iid)] = h
+        # (the ItemSparse rows the server sends by hotfix, tools/hotfixes.json: they win over the
+        # client build's, and are the only ones of the items its table hasn't)
+        fields = ("ItemSet", "MinFactionID", "MinReputation", "ItemLevel", "AllowableClass", "RequiredPVPRank",
+                  "RequiredLevel", "InventoryType", "OverallQualityID", "StartQuestID", "RequiredHoliday")
+        hot_sparse = {int(k): dict(zip(fields, v)) for k, v in self.hot.get("ItemSparse", {}).items()}
         self.items = {}
         for iid, r in item.items():
             s = sparse.get(iid)
+            s = dict({k: int(s[k]) for k in fields}, Display_lang=s["Display_lang"]) if s else None
+            if iid in hot_sparse:
+                s = dict(s or {}, **hot_sparse[iid])
             h = hot.get(iid) or {}
             # (the server refuses or has removed it: not in the game, whatever the client's files say)
             if h.get("status") in ("removed", "invalid"):
                 continue
             self.items[iid] = {
-                "q": int(s["OverallQualityID"]) if s else None,
+                "q": s["OverallQualityID"] if s else None,
                 "cls": int(r["ClassID"]),
                 "sub": int(r["SubclassID"]),
                 "inv": int(r["InventoryType"]),
-                "startQuest": int(s["StartQuestID"]) if s else 0,
-                "faction": int(s["MinFactionID"]) if s else 0,
-                "rep": int(s["MinReputation"]) if s else 0,
-                "pvp": int(s["RequiredPVPRank"]) if s else 0,
-                "holiday": int(s["RequiredHoliday"]) if s else 0,
-                "ilvl": int(s["ItemLevel"]) if s else 0,
-                "level": int(s["RequiredLevel"]) if s else 0,
-                "classes": int(s["AllowableClass"]) if s else -1,
-                "name": s["Display_lang"] if s else h.get("name"),
+                "startQuest": s["StartQuestID"] if s else 0,
+                "faction": s["MinFactionID"] if s else 0,
+                "rep": s["MinReputation"] if s else 0,
+                "pvp": s["RequiredPVPRank"] if s else 0,
+                "holiday": s["RequiredHoliday"] if s else 0,
+                "ilvl": s["ItemLevel"] if s else 0,
+                "level": s["RequiredLevel"] if s else 0,
+                "classes": s["AllowableClass"] if s else -1,
+                "set": s["ItemSet"] if s else 0,
+                "name": (s or {}).get("Display_lang") or h.get("name"),
             }
         fdb_items = {r["id"]: r for r in self.fdb.table("item")}
         for iid, it in self.items.items():
@@ -632,6 +669,11 @@ class Builder:
                 self.att_enc.setdefault(a["enc"], a)
             for n in a["npcs"]:
                 self.att_npc.setdefault(n, a)
+        # (and by name, an instance's own bosses: for a boss no creature of ours is known for)
+        self.att_name = collections.defaultdict(list)
+        for a in self.att_bosses:
+            if a["top"] and a["name"]:
+                self.att_name[norm(a["name"])].append(a)
         self.objects = {r["id"]: r for r in self.fdb.table("object")}
         self.npc_by_name = collections.defaultdict(list)
         for i, n in self.npcs.items():
@@ -719,7 +761,7 @@ class Builder:
         inst = collections.OrderedDict()
         for r in gfa:
             cat, mid = int(r["GroupFinderCategoryID"]), int(r["MapID"])
-            if cat not in (2, 114) or mid in (0, 1) or mid not in maps or mid in SOD_MAPS \
+            if cat not in (2, 114) or mid in (0, 1) or mid not in maps or mid in SOD_MAPS | CLOSED_MAPS \
                     or int(r["DifficultyID"]) not in DIFFICULTIES:
                 continue
             name = r["FullName_lang"]
@@ -740,7 +782,7 @@ class Builder:
         listed = {e["map"] for e in inst.values()}
         for r in self.hot_encounters() + self.eg_only:
             mid = int(r["MapID"])
-            if mid in listed or mid not in maps or mid in SOD_MAPS or maps[mid]["InstanceType"] != "2":
+            if mid in listed or mid not in maps or mid in SOD_MAPS | CLOSED_MAPS or maps[mid]["InstanceType"] != "2":
                 continue
             listed.add(mid)
             sizes = {int(difficulty[d]["MaxPlayers"]) for x in enc if int(x["MapID"]) == mid
@@ -760,6 +802,8 @@ class Builder:
             by_map[int(r["MapID"])].append(r)
         floors = self.om.dungeon_maps() if self.om else {}
         places = self.om.boss_places() if self.om else {}
+        if not self.needroll:
+            places = {m: {b: p for b, p in pl.items() if "NeedRoll" not in p[4]} for m, pl in places.items()}
         self.boss_places = places
         self.frames = map_frames(self.cache) if self.om else {}
         self.displays = self.eg.displays()
@@ -791,6 +835,11 @@ class Builder:
             pl = places.setdefault(mid, {})
             fl = floors.get(mid, [])
             for b in bosses:
+                # (OpenMap's place under the name of the boss's creature, where the encounter's isn't it)
+                if b["name"] not in pl:
+                    alias = next((n for n in ENCOUNTER_CREATURES.get(b["name"], ()) if n in pl), None)
+                    if alias:
+                        pl[b["name"]] = pl.pop(alias)
                 self.place_boss(mid, b, fl, pl)
             # wings: by the floor OpenMap puts each boss on, then by the runs they were fought in
             if len(wings) > 1:
@@ -842,7 +891,7 @@ class Builder:
                     self.place_boss(mid, b, fl, pl)
                 # its portrait: the journal's (OpenMap's place), else its creature's look in the game's cache
                 p = pl.get(b["name"])
-                b["look"] = (p[3] if own_place(p) else None) \
+                b["look"] = (p[3] if p else None) \
                     or next((self.displays[n] for n in b["npcs"] if n in self.displays), None)
             # the floors of each wing: the floors its bosses are on, and those named for it
             common = set.intersection(*[words(x["name"]) for x in wings])
@@ -872,7 +921,7 @@ class Builder:
         """A boss OpenMap's data has no place of ours for: where players fought it (EG Link's combat
         logs), on the floor whose picture those points fall in (a point two floors' pictures cover,
         one over the other, says nothing)."""
-        if own_place(pl.get(b["name"])):
+        if b["name"] in pl:
             return
         # (where its fights began, where it stood when pulled; else where it was seen or died)
         pts = [(x, y) for m, x, y in b["pos"] if m == mid and x is not None]
@@ -923,6 +972,10 @@ class Builder:
                         or norm(att["name"] or "") == norm(name)):
             att = None
         att = att or next((self.att_npc[n] for n in sorted(npcs) if n in self.att_npc), None)
+        # (no creature known for it, none in the game caches players shared: AllTheThings' boss of the same
+        # name, where it has only one)
+        if att is None and not npcs and len(self.att_name.get(norm(name), ())) == 1:
+            att = self.att_name[norm(name)][0]
         if att and not npcs:
             npcs.update(att["npcs"])
         loot, seen, why = self.boss_loot(sorted(npcs), sorted(objs), [enc] if enc else [], mid)
@@ -1474,8 +1527,8 @@ class Builder:
                 if made:
                     it, row = self.items[made], sparse.get(made)
                     keys, main = stats.made(row, sorted(spells.get(made, [])), (it["cls"], it["sub"]) == (0, 5))
-                    if row and int(row["ItemSet"]):
-                        rec["set"] = int(row["ItemSet"])
+                    if it["set"]:
+                        rec["set"] = it["set"]
                         self.item_sets.add(rec["set"])
                     if row and it["cls"] in (1, 11) and int(row["ContainerSlots"]):
                         rec["sl"] = int(row["ContainerSlots"])
@@ -1568,8 +1621,54 @@ class Builder:
                 vendors.update(self.vendor_items.get(iid, {}).keys())
             self.factions.append({"id": fid, "name": f["Name_lang"], "parent": int(f["ParentFactionID"]),
                                   "items": [[s, i] for s, i in lst], "vendors": sorted(vendors)[:4]})
+        self.quartermasters(fac)
         self.factions.sort(key=lambda f: f["name"])
         self.faction_names = {i: r["Name_lang"] for i, r in fac.items()}
+
+    def quartermasters(self, fac):
+        """The battlegrounds' factions: what their quartermasters sell. The client's items don't say
+        which faction most of them need a standing with (ItemSparse.MinFactionID 0, MinReputation set):
+        the quartermaster's. AllTheThings' battleground files name each side's quartermasters; what
+        they sell is what those files list and what EG Link saw them sell."""
+        maps = self.wago.by_id("Map")
+        sold = collections.defaultdict(set)   # vendor -> what EG Link (and pfQuest) saw it sell
+        for iid, by in self.vendor_items.items():
+            for npc in by:
+                sold[npc].add(iid)
+        att = collections.defaultdict(set)    # (file, vendor) -> what AllTheThings lists it selling
+        for iid, recs in self.att_things.items():
+            for r in recs:
+                if r["vendor"]:
+                    att[(r["file"], r["vendor"])].add(iid)
+        have = {f["id"]: f for f in self.factions}
+        for m, sides in PVP_FACTIONS.items():
+            name = maps[m]["MapName_lang"] if m in maps else ""
+            file = next((f for f in self.att_vendors if f.startswith("pvp/") and
+                         ATT.words(os.path.basename(f)[:-4]) == ATT.words(name)), None)
+            for side, fid in enumerate(sides, 1):
+                if fid not in fac:
+                    continue
+                npcs = [npc for npc, s in self.att_vendors.get(file, []) if s == side]
+                f = have.get(fid)
+                if f is None:
+                    f = {"id": fid, "name": fac[fid]["Name_lang"], "parent": int(fac[fid]["ParentFactionID"]),
+                         "items": [], "vendors": []}
+                listed = {i for _, i in f["items"]}
+                for npc in npcs:
+                    for iid in sorted(att[(file, npc)] | sold.get(npc, set())):
+                        it = self.items.get(iid)
+                        if iid in listed or it is None or it["q"] is None or it["q"] < 1 or it["faction"] not in (0, fid):
+                            continue
+                        listed.add(iid)
+                        f["items"].append([STANDING.get(it["rep"], 5) if it["rep"] else NEUTRAL, iid])
+                if not f["items"]:
+                    continue
+                f["items"].sort(key=lambda t: (t[0], -(self.items[t[1]]["q"] or 0), t[1]))
+                f["vendors"] = (npcs + [v for v in f["vendors"] if v not in npcs])[:4]
+                if fid not in have:
+                    have[fid] = f
+                    self.factions.append(f)
+                    self.note("battleground faction from its quartermasters: %s (%d items)" % (f["name"], len(f["items"])))
 
     def read_pvp(self):
         ranks = collections.defaultdict(list)
@@ -1579,19 +1678,34 @@ class Builder:
         for r in ranks.values():
             r.sort(key=lambda i: (self.items[i]["inv"], i))
         self.pvp_ranks = {k: v for k, v in sorted(ranks.items())}
-        honor = []
+        # what honor buys: what EG Link saw vendors sell for it, and AllTheThings' Premier PvP gear (its
+        # honor where it gives one; the side it's for, its marks of honor)
+        honor = {}
         for iid, by in self.vendor_cost.items():
-            for npc, costs in by.items():
-                for kind, cid, amount in costs:
-                    if kind == "c" and cid == HONOR and iid in self.items:
-                        honor.append([iid, amount, npc])
-                        break
-        seen = set()
+            # (the vendor that asks least for it)
+            for npc, costs in sorted(by.items(), key=lambda t: (dict(((k, c), a) for k, c, a in t[1]).get(("c", HONOR), 0), t[0])):
+                cost = dict(((k, c), a) for k, c, a in costs)
+                if ("c", HONOR) in cost and iid in self.items and iid not in honor:
+                    mark = next(((c, a) for (k, c), a in cost.items() if k == "i"), (0, 0))
+                    honor[iid] = {"honor": cost[("c", HONOR)], "npc": npc, "side": 0, "mark": mark}
+        for iid, recs in sorted(self.att_things.items()):
+            for r in recs:
+                if r["file"] != "pvp/premier gear.lua" or iid not in self.items or r.get("given"):
+                    continue
+                cost = dict(((k, c), a) for k, c, a in r.get("cost", []))
+                row = honor.setdefault(iid, {"honor": 0, "npc": 0, "side": 0, "mark": (0, 0)})
+                row["honor"] = row["honor"] or cost.get(("c", HONOR), 0)
+                row["side"] = row["side"] or r["side"] or 0
+                if not row["mark"][0]:
+                    row["mark"] = next(((c, a) for (k, c), a in cost.items() if k == "i"), (0, 0))
+        # (row: item, honor (0: not known), vendor (0: not known), side (0 both, 1 Alliance, 2 Horde),
+        # and the marks of honor it costs too)
         self.honor = []
-        for iid, amount, npc in sorted(honor, key=lambda t: (t[1], t[0])):
-            if iid not in seen:
-                seen.add(iid)
-                self.honor.append([iid, amount, npc])
+        for iid, r in sorted(honor.items(), key=lambda t: (t[1]["side"], t[1]["honor"] or 10 ** 6, self.items[t[0]]["inv"], t[0])):
+            row = [iid, r["honor"], r["npc"], r["side"]]
+            if r["mark"][0]:
+                row += list(r["mark"])
+            self.honor.append(row)
         bgs = collections.OrderedDict()
         for r in self.wago.rows("GroupFinderActivity"):
             if int(r["GroupFinderCategoryID"]) == 118:
@@ -1599,10 +1713,10 @@ class Builder:
                 b = bgs.setdefault(m, {"map": m, "name": r["FullName_lang"], "min": 99, "max": 0, "size": int(r["MaxPlayers"]), "gfa": int(r["ID"])})
                 b["min"] = min(b["min"], int(r["MinLevel"]))
                 b["max"] = max(b["max"], int(r["MaxLevelSuggestion"]))
-        fac_by_name = {r["name"]: r["id"] for r in self.factions}
-        for name, m in PVP_FACTIONS.items():
-            if m in bgs and name in fac_by_name:
-                bgs[m].setdefault("factions", []).append(fac_by_name[name])
+        have = {f["id"] for f in self.factions}
+        for m, sides in PVP_FACTIONS.items():
+            if m in bgs and any(fid in have for fid in sides):
+                bgs[m]["factions"] = [fid for fid in sides if fid in have]
         self.bgs = list(bgs.values())
 
     def read_events(self):
@@ -1650,6 +1764,134 @@ class Builder:
         self.event_quests = set()
         for e in self.events:
             self.event_quests |= e["quests"]
+
+    # ------------------------------------------------------------------ item sets
+    def read_att_things(self):
+        """AllTheThings' items with where they are (sources.ATT.things), the raids WoW Forever hasn't
+        opened left out"""
+        maps = self.wago.by_id("Map")
+        closed = {ATT.words(maps[m]["MapName_lang"]) for m in CLOSED_MAPS if m in maps}
+        self.att_things, self.att_vendors = self.att.things(skip=closed)
+
+    def closed_source(self, src):
+        """a source only the raids WoW Forever hasn't opened have: a quest given there, a creature or
+        an object found nowhere else"""
+        if not hasattr(self, "area_map"):
+            self.area_map = {i: int(r["ContinentID"]) for i, r in self.wago.by_id("AreaTable").items()}
+        kind = src[0]
+        if kind == "q":
+            return self.area_map.get((self.q.get(src[1]) or {}).get("zone_area")) in CLOSED_MAPS
+        if kind in ("d", "o"):
+            pts = self.spawns.get(("npc" if kind == "d" else "object", src[1]))
+            return bool(pts) and all(m in CLOSED_MAPS for m, _, _ in pts)
+        return False
+
+    def read_sets(self):
+        """The item sets WoW Forever has: those a piece of which comes from somewhere the data knows
+        (a boss, a recipe, a faction, a PvP rank, honor, a holiday; a quest, a vendor, a creature or a
+        chest), with the classes each is for, its pieces and its bonuses (ItemSetSpell). A piece the
+        window can't tell the source of from the other lists gets its own (set_src)."""
+        sets = self.wago.by_id("ItemSet")
+        bonuses = collections.defaultdict(list)
+        for r in self.wago.rows("ItemSetSpell"):
+            bonuses[int(r["ItemSetID"])].append((int(r["Threshold"]), int(r["SpellID"])))
+        boss, crafted, pvp, other = collections.defaultdict(list), set(), set(), set()
+        for w in self.instances:
+            for b in w["bosses"]:
+                for i, _ in b["loot"]:
+                    boss[i].append(w)
+        for p in self.profs:
+            crafted.update(r["i"] for r in p["recipes"] if r.get("i"))
+        bg = {fid for sides in PVP_FACTIONS.values() for fid in sides}
+        for f in self.factions:
+            (pvp if f["id"] in bg else other).update(i for _, i in f["items"])
+        for v in self.pvp_ranks.values():
+            pvp.update(v)
+        pvp.update(r[0] for r in self.honor)
+        for e in self.events:
+            other.update(e["items"])
+        known = set(boss) | crafted | pvp | other
+        att_classes = collections.defaultdict(int)
+        sides = collections.defaultdict(set)   # (the side a piece is for: honor's vendors, AllTheThings)
+        for iid, recs in self.att_things.items():
+            for r in recs:
+                att_classes[iid] |= r["classes"]
+                if r.get("side"):
+                    sides[iid].add(r["side"])
+        for r in self.honor:
+            if r[3]:
+                sides[r[0]].add(r[3])
+
+        def own_sources(iid):
+            out = [s for s in self.sources_of(iid) if not self.closed_source(s)]
+            have = {tuple(s[:2]) for s in out}
+            for r in self.att_things.get(iid, []):
+                if r.get("given"):
+                    continue
+                for qid in r["quests"]:
+                    if ("q", qid) not in have and qid in self.q and not self.closed_source(("q", qid)):
+                        have.add(("q", qid))
+                        out.insert(sum(1 for s in out if s[0] in ("v", "q")), ["q", qid])
+                if r["vendor"] and ("v", r["vendor"]) not in have:
+                    have.add(("v", r["vendor"]))
+                    out.insert(sum(1 for s in out if s[0] == "v"), ["v", r["vendor"]])
+            return out
+
+        def class_mask(iid):
+            c = self.items[iid]["classes"]
+            c = 0 if c <= 0 or (c & ALL_CLASSES) == ALL_CLASSES else c & ALL_CLASSES
+            return c or (att_classes.get(iid, 0) & ALL_CLASSES)
+
+        # (a set's pieces: those its row lists, and the items whose own row names it: the spec variants
+        # of the Dungeon Set 2 pieces, which come by hotfix; a head first, then the slots downwards)
+        named = collections.defaultdict(list)
+        for iid, it in self.items.items():
+            if it["set"]:
+                named[it["set"]].append(iid)
+        order = {inv: n for n, inv in enumerate((1, 3, 16, 5, 20, 4, 19, 9, 10, 6, 7, 8, 2, 11, 12, 13, 21, 22, 17, 14, 23, 15, 25, 26, 28))}
+        self.sets, self.set_src = [], {}
+        for sid, s in sorted(sets.items()):
+            pieces = [int(s["ItemID_%d" % k]) for k in range(17) if int(s["ItemID_%d" % k] or 0)]
+            pieces = [i for i in dict.fromkeys(pieces + sorted(named.get(sid, []))) if i in self.items]
+            pieces.sort(key=lambda i: order.get(self.items[i]["inv"], 99))
+            if not pieces:
+                continue
+            src = {i: own_sources(i) for i in pieces if i not in known}
+            src = {i: v for i, v in src.items() if v}
+            if not any(i in known or i in src for i in pieces):
+                continue
+            # (the classes: what its pieces are for, the ones all agree on; none for a set anyone wears)
+            masks = [m for m in (class_mask(i) for i in pieces) if m]
+            classes = 0
+            for m in masks:
+                classes = m if not classes else (classes & m or classes | m)
+            # (its kind: a profession makes it, PvP gives it, bosses or creatures drop it, else other)
+            if any(i in crafted for i in pieces):
+                kind = "c"
+            elif any(i in pvp for i in pieces):
+                kind = "p"
+            elif any(i in boss or any(x[0] in ("d", "o", "w") for x in src.get(i, [])) for i in pieces):
+                kind = "d"
+            else:
+                kind = "o"
+            levels = [self.items[i]["level"] for i in pieces if self.items[i]["level"] > 1] \
+                or [w["max"] or 0 for i in pieces for w in boss.get(i, [])] \
+                or [self.q[x[1]].get("min_level") or self.q[x[1]].get("level") or 0
+                    for i in pieces for x in src.get(i, []) if x[0] == "q" and x[1] in self.q] or [0]
+            ilvls = [self.items[i]["ilvl"] for i in pieces if self.items[i]["ilvl"]] or [0]
+            # (its side: the one its pieces are for, where they all agree; 0 both)
+            side = set().union(*(sides.get(i, set()) for i in pieces))
+            rec = {"id": sid, "name": s["Name_lang"], "classes": classes, "kind": kind,
+                   "level": max(levels), "ilvl": max(ilvls), "items": pieces,
+                   "bonus": [x for t in sorted(bonuses.get(sid, [])) for x in t]}
+            if len(side) == 1:
+                rec["side"] = side.pop()
+            self.sets.append(rec)
+            self.set_src.update(src)
+        self.sets.sort(key=lambda x: (x["level"], x["ilvl"], x["id"]))
+        self.item_sets |= {x["id"] for x in self.sets}
+        n_class = sum(1 for x in self.sets if x["classes"])
+        self.note("item sets: %d (%d for classes), of the client's %d" % (len(self.sets), n_class, len(sets)))
 
     # ------------------------------------------------------------------ writing
     def write(self):
@@ -1726,9 +1968,17 @@ class Builder:
                     elif x[0] == "o":
                         objs_used.add(x[1])
         recipe_quests = {x[1] for s in recipe_src.values() for x in s if x[0] == "q"}
+        # (and where the set pieces the other lists don't hold come from)
+        for s in self.set_src.values():
+            for x in s:
+                if x[0] in ("v", "d"):
+                    npcs_used.add(x[1])
+                elif x[0] == "o":
+                    objs_used.add(x[1])
+        set_quests = {x[1] for s in self.set_src.values() for x in s if x[0] == "q"}
 
         # Quests.lua
-        roots = set(self.dungeon_quests) | set(self.event_quests) | recipe_quests
+        roots = set(self.dungeon_quests) | set(self.event_quests) | recipe_quests | set_quests
         ship = self.quest_closure(roots)
         qrows = {}
         for qid in sorted(ship):
@@ -1801,7 +2051,8 @@ class Builder:
         parents = sorted({f["parent"] for f in self.factions if f["parent"]})
         lines += luaout.records("ns.FactionGroups", {p: self.faction_names.get(p, "") for p in parents})
         luaout.write(os.path.join(DATA, "Factions.lua"), [
-            "Reputation rewards: items that need a standing with a faction (ItemSparse.MinFactionID):",
+            "Reputation rewards: items that need a standing with a faction (ItemSparse.MinFactionID), and what",
+            "  the battlegrounds' quartermasters sell (AllTheThings' battleground files, EG Link's vendors):",
             "  { id = faction, name = English name, parent = its group, vendors = { who sells them },",
             "    items = { standing (5 Friendly .. 8 Exalted), item, ... } }",
             GENERATED], lines)
@@ -1812,9 +2063,10 @@ class Builder:
             lines.append("\t\t[%d] = %s," % (rank, luaout.value(items)))
         lines.append("\t},")
         lines.append("\thonor = {")
-        for iid, amount, npc in self.honor:
-            npcs_used.add(npc)
-            lines.append("\t\t%s," % luaout.value([iid, amount, npc]))
+        for row in self.honor:
+            if row[2]:
+                npcs_used.add(row[2])
+            lines.append("\t\t%s," % luaout.value(row))
         lines.append("\t},")
         lines.append("\tbattlegrounds = {")
         for b in self.bgs:
@@ -1823,7 +2075,9 @@ class Builder:
         lines.append("}")
         luaout.write(os.path.join(DATA, "PvP.lua"), [
             "PvP: rank rewards (ItemSparse.RequiredPVPRank: the game's rank, 5 the first), what honor buys",
-            "  ({ item, honor, vendor }, EG Link's vendors) and the battlegrounds with their factions.",
+            "  ({ item, honor (0: not known), vendor (0: not known), side (0 both, 1 Alliance, 2 Horde),",
+            "  the mark of honor it costs too, how many }: EG Link's vendors, AllTheThings' Premier PvP gear)",
+            "  and the battlegrounds with their factions (Factions.lua).",
             GENERATED], lines)
 
         # Events.lua
@@ -1835,6 +2089,28 @@ class Builder:
         luaout.write(os.path.join(DATA, "Events.lua"), [
             "Holidays (HolidayNames): their quests (QuestSort, and the words of the seasonal ones) and items",
             "  (ItemSparse.RequiredHoliday, the quests' rewards, what Darkmoon tickets buy).",
+            GENERATED], lines)
+
+        # Sets.lua
+        lines = ["ns.Sets = {"]
+        for x in self.sets:
+            rec = {k: x[k] for k in ("id", "name", "classes", "kind", "level", "items", "bonus", "side") if k in x}
+            lines.append("\t" + luaout.value(rec) + ",")
+        lines.append("}")
+        lines.append("")
+        lines += luaout.records("ns.SetSources", {i: self.set_src[i] for i in sorted(self.set_src)})
+        luaout.write(os.path.join(DATA, "Sets.lua"), [
+            "Item sets (ItemSet) WoW Forever has: those a piece of which comes from somewhere the data knows.",
+            "  { id = ItemSet ID, name = English name (Data/Names has the other languages'), classes = the class",
+            "    bits it's for (as ItemClasses; 0: anyone's), kind = what gives it (c a profession, p PvP, d bosses",
+            "    or creatures, o other), level = the level its pieces need (or its dungeons'), items = its pieces,",
+            "    bonus = { pieces worn, the spell it gives, ... } (ItemSetSpell), side = 1 the Alliance's, 2 the",
+            "    Horde's (honor's vendors, AllTheThings) }, by level and item level. Its pieces: its row's, and the",
+            "    items whose own row names it (the spec variants of the dungeon set 2 pieces, by hotfix), by slot.",
+            "  The classes: the pieces' (ItemSparse.AllowableClass), else the class AllTheThings files them under.",
+            "SetSources[piece] = where a piece no other list holds comes from, as RecipeSources (Professions.lua):",
+            "  vendors, the quests that reward it (forever-db; AllTheThings' dungeon set 2 quests), what drops it;",
+            "  none in the raids WoW Forever hasn't opened.",
             GENERATED], lines)
 
         # Items.lua: quality and English name of every item listed
@@ -1850,9 +2126,12 @@ class Builder:
             listed.update(i for _, i in f["items"])
         for items in self.pvp_ranks.values():
             listed.update(items)
-        listed.update(i for i, _, _ in self.honor)
+        listed.update(r[0] for r in self.honor)
+        listed.update(r[4] for r in self.honor if len(r) > 4)
         for e in self.events:
             listed.update(e["items"])
+        for x in self.sets:
+            listed.update(x["items"])
         for rec in qrows.values():
             listed.update(rec.get("r", []))
             listed.update(rec.get("ch", []))
@@ -1861,7 +2140,7 @@ class Builder:
         levels = {i: self.items[i]["level"] for i in sorted(listed) if i in self.items and self.items[i]["level"] > 1}
         # (the bits of the nine classes WoW Forever has: 1 Warrior .. 1024 Druid, not 32, the Death
         # Knight's; a mask with all of them, or none, is no restriction)
-        every = 1503
+        every = ALL_CLASSES
         classes = {}
         for i in sorted(listed):
             mask = self.items[i]["classes"] if i in self.items else -1
@@ -1937,9 +2216,8 @@ class Builder:
             lines.append("")
             lines.append("ns.BossPlaces = {")
             for m in used:
-                # (NeedRoll's pins left out: its data's licence isn't known)
                 pl = {b: [f, x, y] + ([look] if look else []) for b, (f, x, y, look, src) in places.get(m, {}).items()
-                      if "NeedRoll" not in src and f <= len(floors[m])}
+                      if f <= len(floors[m])}
                 if pl:
                     lines.append("\t[%d] = %s," % (m, luaout.value(pl)))
             lines.append("}")
@@ -1951,7 +2229,8 @@ class Builder:
                 "  has no map of: the maps OpenMap ships (openmap: tiles are its textures' paths, there only when",
                 "  it's installed; credit: who drew it), drawn by players or built from the minimap's pictures.",
                 "From OpenMap's data (MIT, github.com/openmap-world/openmap), which reads them from the game's",
-                "  tables and files; places other addons' data gave are left out. A boss OpenMap has no place for:",
+                "  tables and files, with the places it took from NeedRoll's map pins (all rights reserved: the",
+                "  facts only, credited in NOTICE.md; --no-needroll leaves them out). A boss OpenMap has no place for:",
                 "  where players fought it (EG Link's combat logs, CC BY 4.0), on the floor's picture as MoP",
                 "  Classic's map tables frame it (WoW Forever's have the pictures but not their frames).",
                 GENERATED], lines)
@@ -1994,22 +2273,91 @@ class Builder:
                 "differ from English.",
                 GENERATED], lines)
 
-    def run(self):
+    def export(self, path):
+        """The dungeons, raids and their bosses' loot as JSON (LibForeverLoot's tools/make_data.py reads it):
+        { build, emulators (whether classic tables went in), instances: [ { map, name (English), names
+        ({ language: name } where it differs), lfg (GroupFinderActivity IDs), kind ("dungeon", "raid",
+        "world"), min, max (levels), sizes, bosses: [ { kind ("boss", "rare", "chest", "shared",
+        "trash"), name, names, lang (the language of name where it isn't English), encounter, creatures,
+        objects, portrait (CreatureDisplayInfo ID), seen (loot windows looked at), in_shared, loot:
+        [[item, chance]] } ] } ], items: { item: { name (English), quality } } }, chance as in Instances.lua"""
+        boss_names = {loc: {int(r["ID"]): r["Name_lang"] for r in self.encounter_rows(loc)} for loc in LOCALES}
+        lfg_names = {loc: {int(r["ID"]): r["FullName_lang"] for r in self.wago.rows("GroupFinderActivity", loc)}
+                     for loc in LOCALES}
+        map_names = {loc: {int(r["ID"]): r["MapName_lang"] for r in self.wago.rows("Map", loc)} for loc in LOCALES}
+
+        def names(english, table, key):
+            out = {}
+            for loc in LOCALES:
+                n = table[loc].get(key)
+                if n and n != english:
+                    out[loc] = n
+            return out
+
+        out = []
+        for w in self.instances:
+            kind = "world" if w.get("world") else "raid" if w["raid"] and not w["dungeon"] else "dungeon"
+            rec = {"map": w["map"], "name": w["name"], "lfg": w["gfa"], "kind": kind, "min": w["min"],
+                   "max": w["max"], "sizes": sorted(w["sizes"]), "bosses": []}
+            if w["gfa"]:
+                rec["names"] = names(w["name"], lfg_names, w["gfa"][0])
+            elif not w.get("world"):
+                rec["names"] = names(w["name"], map_names, w["map"])
+            for b in w["bosses"]:
+                bk = "trash" if b.get("trash") else "shared" if b.get("shared") else "chest" if b.get("chest") \
+                    else "rare" if b.get("rare") else "boss"
+                br = {"kind": bk, "name": b["name"], "loot": [[i, c] for i, c in b["loot"]]}
+                if b.get("enc"):
+                    br["encounter"] = b["enc"]
+                    br["names"] = names(None if b.get("lang") else b["name"], boss_names, b["enc"])
+                if b.get("lang"):
+                    br["lang"] = b["lang"]
+                for k, v in (("creatures", b["npcs"]), ("objects", b.get("objects")), ("portrait", b.get("look")),
+                             ("seen", b.get("seen")), ("in_shared", b.get("in_shared"))):
+                    if v:
+                        br[k] = v
+                rec["bosses"].append(br)
+            out.append(rec)
+        items = {}
+        for w in out:
+            for b in w["bosses"]:
+                for i, _ in b["loot"]:
+                    it = self.items.get(i) or {}
+                    items[str(i)] = {"name": it.get("name"), "quality": it.get("q")}
+        data = {"build": self.build, "emulators": not self.no_emulators, "instances": out, "items": items}
+        if self.no_emulators and any(c < 0 for w in out for b in w["bosses"] for _, c in b["loot"]):
+            raise SystemExit("--no-emulators: a classic table's chance went in")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+            f.write("\n")
+        n_boss = sum(1 for w in out for b in w["bosses"] if b["kind"] in ("boss", "rare", "chest"))
+        n_loot = sum(len(b["loot"]) for w in out for b in w["bosses"])
+        print("exported %d instances, %d bosses, %d loot rows to %s" % (len(out), n_boss, n_loot, path))
+
+    def run(self, export=None):
         self.read_items()
         self.read_loot()
         self.read_instances()
+        if export:
+            self.export(export)
+            for line in self.report:
+                print("  " + line)
+            return
         self.read_quests()
         self.instance_quests()
         self.read_vendors()
+        self.read_att_things()
         self.read_professions()
         self.read_factions()
         self.read_pvp()
         self.read_events()
+        self.read_sets()
         self.write()
         n_boss = sum(1 for w in self.instances for b in w["bosses"] if not b.get("trash"))
         n_loot = sum(1 for w in self.instances for b in w["bosses"] if b["loot"] and not b.get("trash"))
-        print("instances %d, bosses %d (with loot %d), dungeon quests %d, professions %d, factions %d, events %d"
-              % (len(self.instances), n_boss, n_loot, len(self.dungeon_quests), len(self.profs), len(self.factions), len(self.events)))
+        print("instances %d, bosses %d (with loot %d), dungeon quests %d, professions %d, factions %d, events %d, sets %d"
+              % (len(self.instances), n_boss, n_loot, len(self.dungeon_quests), len(self.profs), len(self.factions),
+                 len(self.events), len(self.sets)))
         for line in self.report:
             print("  " + line)
 
@@ -2024,9 +2372,17 @@ def main():
     ap.add_argument("--openmap", help="OpenMap's OpenMap/Data/Forever folder (default: <cache>/openmap/OpenMap/Data/Forever)")
     ap.add_argument("--questie", help="the folder with QuestieDB's foreverItemTraces.lua (default: <cache>/questie)")
     ap.add_argument("--no-questie", action="store_true", help="build without QuestieDB's traces")
+    ap.add_argument("--no-needroll", action="store_true", help="build without the boss places OpenMap took from NeedRoll")
+    ap.add_argument("--no-emulators", action="store_true",
+                    help="build without the private-server emulators' data: pfQuest's (VMaNGOS) and forever-db's "
+                         "(CMaNGOS, VMaNGOS, ForeverTDB); needs --export (the quests come from forever-db)")
+    ap.add_argument("--export", metavar="FILE",
+                    help="write the dungeons, raids and their loot as JSON (LibForeverLoot's data), not Data/*.lua")
     ap.add_argument("--build", help="the WoW Forever client build whose tables to read (default: the newest "
                                     "wago.tools has, as tools/sources.py newest-build says)")
     args = ap.parse_args()
+    if args.no_emulators and not args.export:
+        ap.error("--no-emulators builds only the loot export (--export): dLootTable's quests come from forever-db")
     if not args.openmap:
         args.openmap = os.path.join(args.cache, "openmap", "OpenMap", "Data", "Forever")
     if not args.build:
@@ -2034,7 +2390,7 @@ def main():
     global GENERATED
     GENERATED = GENERATED % args.build
     print("client build %s" % args.build)
-    Builder(args).run()
+    Builder(args).run(args.export)
 
 
 if __name__ == "__main__":

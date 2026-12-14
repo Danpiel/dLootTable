@@ -10,7 +10,7 @@ local Widgets = ns.Widgets
 local Browser = { state = {} }
 ns.Browser = Browser
 
-local TABS = { "dungeons", "raids", "professions", "factions", "pvp", "events" }
+local TABS = { "dungeons", "raids", "professions", "factions", "pvp", "sets", "events" }
 -- (wide enough for the loot grid's two columns beside the bosses; narrower, it's one)
 local WIDTH, HEIGHT = 1000, 640
 ns.BROWSER_WIDTH = WIDTH

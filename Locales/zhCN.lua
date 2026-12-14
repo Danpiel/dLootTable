@@ -311,3 +311,11 @@ L["On now"] = "正在进行"
 L["Quests (%d)"] = "任务 (%d)"
 L["Items (%d)"] = "物品 (%d)"
 L["No items known for it."] = "没有与之相关的已知物品。"
+
+-- item sets
+L["Classes"] = "职业"
+L["Other sets"] = "其他套装"
+L["Dropped by bosses and creatures"] = "首领和生物掉落"
+L["%d sets"] = "%d个套装"
+L["(%d) Set: %s"] = "(%d) 套装：%s"
+L["Click: where it comes from"] = "点击：查看来源"

@@ -1,16 +1,16 @@
 ## Interface: 16001
 ## Title: |cFFFFFFFFd|r|cFFE6B85CLootTable|r
-## Notes: Dungeon maps with every boss's loot table, dungeon quests with the chains they need, and a window with professions, factions, PvP and holidays. Fits into OpenMap and EllesmereUI.
-## Notes-deDE: Dungeonkarten mit der Beutetabelle jedes Bosses, Dungeonquests mit den nötigen Questreihen und ein Fenster mit Berufen, Fraktionen, PvP und Feiertagen. Fügt sich in OpenMap und EllesmereUI ein.
-## Notes-esES: Mapas de mazmorras con el botín de cada jefe, misiones de mazmorra con las cadenas que requieren y una ventana con profesiones, facciones, JcJ y festividades. Se integra en OpenMap y EllesmereUI.
-## Notes-esMX: Mapas de calabozos con el botín de cada jefe, misiones de calabozo con las cadenas que requieren y una ventana con profesiones, facciones, JcJ y festividades. Se integra en OpenMap y EllesmereUI.
-## Notes-frFR: Cartes de donjon avec la table de butin de chaque boss, quêtes de donjon avec les chaînes qu'elles exigent, et une fenêtre avec métiers, factions, JcJ et événements. S'intègre à OpenMap et EllesmereUI.
-## Notes-itIT: Mappe delle spedizioni con il bottino di ogni boss, missioni delle spedizioni con le catene richieste e una finestra con professioni, fazioni, PvP e festività. Si integra con OpenMap ed EllesmereUI.
-## Notes-koKR: 모든 보스의 전리품 목록을 담은 던전 지도, 필요한 연계 퀘스트까지 보여 주는 던전 퀘스트, 그리고 전문 기술·평판·PvP·축제를 담은 창. OpenMap과 EllesmereUI에 자연스럽게 녹아듭니다.
-## Notes-ptBR: Mapas de masmorras com a tabela de saque de cada chefe, missões de masmorra com as cadeias de que precisam e uma janela com profissões, facções, JxJ e eventos. Integra-se ao OpenMap e ao EllesmereUI.
-## Notes-ruRU: Карты подземелий с добычей каждого босса, задания подземелий с нужными им цепочками и окно с профессиями, фракциями, PvP и событиями. Встраивается в OpenMap и EllesmereUI.
-## Notes-zhCN: 地下城地图，附带每个首领的掉落表；地下城任务及其所需的任务链；以及一个包含专业技能、阵营、PvP和节日的窗口。可嵌入OpenMap和EllesmereUI。
-## Notes-zhTW: 地城地圖，附帶每個首領的掉落表；地城任務及其所需的任務鏈；以及一個包含專業技能、陣營、PvP和節慶的視窗。可嵌入OpenMap和EllesmereUI。
+## Notes: Dungeon maps with every boss's loot table, dungeon quests with the chains they need, and a window with professions, factions, PvP, item sets and holidays. Fits into OpenMap and EllesmereUI.
+## Notes-deDE: Dungeonkarten mit der Beutetabelle jedes Bosses, Dungeonquests mit den nötigen Questreihen und ein Fenster mit Berufen, Fraktionen, PvP, Sets und Feiertagen. Fügt sich in OpenMap und EllesmereUI ein.
+## Notes-esES: Mapas de mazmorras con el botín de cada jefe, misiones de mazmorra con las cadenas que requieren y una ventana con profesiones, facciones, JcJ, conjuntos y festividades. Se integra en OpenMap y EllesmereUI.
+## Notes-esMX: Mapas de calabozos con el botín de cada jefe, misiones de calabozo con las cadenas que requieren y una ventana con profesiones, facciones, JcJ, conjuntos y festividades. Se integra en OpenMap y EllesmereUI.
+## Notes-frFR: Cartes de donjon avec la table de butin de chaque boss, quêtes de donjon avec les chaînes qu'elles exigent, et une fenêtre avec métiers, factions, JcJ, ensembles et événements. S'intègre à OpenMap et EllesmereUI.
+## Notes-itIT: Mappe delle spedizioni con il bottino di ogni boss, missioni delle spedizioni con le catene richieste e una finestra con professioni, fazioni, PvP, set e festività. Si integra con OpenMap ed EllesmereUI.
+## Notes-koKR: 모든 보스의 전리품 목록을 담은 던전 지도, 필요한 연계 퀘스트까지 보여 주는 던전 퀘스트, 그리고 전문 기술·평판·PvP·세트·축제를 담은 창. OpenMap과 EllesmereUI에 자연스럽게 녹아듭니다.
+## Notes-ptBR: Mapas de masmorras com a tabela de saque de cada chefe, missões de masmorra com as cadeias de que precisam e uma janela com profissões, facções, JxJ, conjuntos e eventos. Integra-se ao OpenMap e ao EllesmereUI.
+## Notes-ruRU: Карты подземелий с добычей каждого босса, задания подземелий с нужными им цепочками и окно с профессиями, фракциями, PvP, комплектами и событиями. Встраивается в OpenMap и EllesmereUI.
+## Notes-zhCN: 地下城地图，附带每个首领的掉落表；地下城任务及其所需的任务链；以及一个包含专业技能、阵营、PvP、套装和节日的窗口。可嵌入OpenMap和EllesmereUI。
+## Notes-zhTW: 地城地圖，附帶每個首領的掉落表；地城任務及其所需的任務鏈；以及一個包含專業技能、陣營、PvP、套裝和節慶的視窗。可嵌入OpenMap和EllesmereUI。
 ## Author: Danpiel
 ## Version: 1.2.0
 ## Category: Dungeons & Raids
@@ -47,6 +47,7 @@ Data\Professions.lua
 Data\Factions.lua
 Data\PvP.lua
 Data\Events.lua
+Data\Sets.lua
 Data\Names\deDE.lua
 Data\Names\esES.lua
 Data\Names\esMX.lua
@@ -65,6 +66,7 @@ Views\Common.lua
 Views\Map.lua
 Views\Instance.lua
 Views\Lists.lua
+Views\Sets.lua
 Views\Recipe.lua
 Browser.lua
 OpenMap.lua

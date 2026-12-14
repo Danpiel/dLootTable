@@ -896,12 +896,31 @@ Providers.pvp = {
 			end
 			return L["PvP ranks"], L["Items for an honor rank"], Views.Regroup(entries)
 		elseif key == "honor" then
-			for _, row in ipairs(ns.PvP.honor) do
-				if Views.ItemShown(row[1], filter) then
-					entries[#entries + 1] = Views.ItemEntry(row[1], nil, {
-						right = L["%d honor"]:format(row[2]),
-						lines = { { L["Sold by %s"]:format(ns.PlaceText("n" .. row[3])), 0.8, 0.8, 0.8 } },
-					})
+			-- (the player's side's first, what both sides buy with it; then the other side's)
+			local mine = ns.PlayerSide() or 1
+			for n, side in ipairs({ mine, 3 - mine }) do
+				local header = false
+				for _, row in ipairs(ns.PvP.honor) do
+					local own = row[4] or 0
+					if (own == side or (own == 0 and n == 1)) and Views.ItemShown(row[1], filter) then
+						if not header then
+							entries[#entries + 1] = Header(ns.SideName(side))
+							header = true
+						end
+						-- (the honor on the right; the marks it costs too under its kind, where the level
+						-- it needs was)
+						local lines, extra = {}, {}
+						if row[5] and row[6] then
+							lines[1] = { Views.HonorText(row[2], row[5], row[6]), 1, 0.82, 0 }
+							extra.sub2 = ("%d× %s"):format(row[6], ns.ItemName(row[5]))
+						end
+						if row[3] and row[3] ~= 0 then
+							lines[#lines + 1] = { L["Sold by %s"]:format(ns.PlaceText("n" .. row[3])), 0.8, 0.8, 0.8 }
+						end
+						extra.right = row[2] > 0 and L["%d honor"]:format(row[2]) or nil
+						extra.lines = lines
+						entries[#entries + 1] = Views.ItemEntry(row[1], nil, extra)
+					end
 				end
 			end
 			if #entries == 0 then
@@ -912,8 +931,13 @@ Providers.pvp = {
 		local map = tonumber(tostring(key):match("^bg:(%d+)$"))
 		for _, bg in ipairs(ns.PvP.battlegrounds) do
 			if bg.map == map then
+				-- (its factions: the Alliance's, the Horde's; the player's side's first)
 				local count = 0
-				for _, fid in ipairs(bg.factions or {}) do
+				local factions = bg.factions or {}
+				if ns.PlayerSide() == 2 then
+					factions = { factions[2], factions[1] }
+				end
+				for _, fid in ipairs(factions) do
 					local faction = FactionByID(fid)
 					if faction then
 						entries[#entries + 1] = Header(ns.FactionName(faction.id, faction.name))
@@ -1140,6 +1164,27 @@ function ns.SearchEntries(filter, go)
 		entries[#entries + 1] = Header(L["Dungeons and bosses"], tostring(#places))
 		for i = 1, math.min(#places, 40) do
 			entries[#entries + 1] = places[i]
+		end
+	end
+	-- item sets (their page opened at them: Views/Sets.lua)
+	local sets = {}
+	for _, set in ipairs(ns.Sets or {}) do
+		if #sets < 40 and Widgets.Matches(filter, Views.SetName(set.id), set.name) then
+			sets[#sets + 1] = set
+		end
+	end
+	if #sets > 0 then
+		entries[#entries + 1] = Header(L["Sets"], tostring(#sets))
+		for _, set in ipairs(sets) do
+			local _, _, icon = ns.Item(set.items[1])
+			entries[#entries + 1] = {
+				text = Views.SetName(set.id),
+				sub = ns.SetWhat(set),
+				icon = icon,
+				onClick = function()
+					go("sets", ns.SetHome(set), nil, nil, nil, set.items[1])
+				end,
+			}
 		end
 	end
 	-- items

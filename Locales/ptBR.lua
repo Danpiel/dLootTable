@@ -311,3 +311,11 @@ L["On now"] = "Em andamento"
 L["Quests (%d)"] = "Missões (%d)"
 L["Items (%d)"] = "Itens (%d)"
 L["No items known for it."] = "Nenhum item conhecido."
+
+-- item sets
+L["Classes"] = "Classes"
+L["Other sets"] = "Outros conjuntos"
+L["Dropped by bosses and creatures"] = "Saque de chefes e criaturas"
+L["%d sets"] = "%d conjuntos"
+L["(%d) Set: %s"] = "(%d) Conjunto: %s"
+L["Click: where it comes from"] = "Clique: de onde vem"

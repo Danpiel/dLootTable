@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- **Item sets**: a new Sets tab lists the 190 sets you can put together in WoW Forever. Each class
+  has a page (yours opens first) with its dungeon sets, PvP sets and the ones professions make for
+  it; the sets anyone wears have pages of their own (professions, PvP, boss and creature drops,
+  other). A set shows its bonuses, lit for the pieces you wear, how many of its slots you have a
+  piece for, and its pieces with where each comes from: a click opens that boss, recipe, faction or
+  honor list, or puts a waypoint on the vendor, quest giver or creature. Your side's sets come
+  first, the other side's after them. Dungeon set 2 has all the spec variants of its pieces the
+  server adds. The search finds a set by its name and opens its page.
+- **Battleground factions**: Silverwing Sentinels, Warsong Outriders, Stormpike Guard and Frostwolf
+  Clan list what their quartermasters sell, by standing. A battleground's page shows both sides'
+  factions with their quartermasters, yours first: Arathi Basin has The League of Arathor again,
+  and the Darkspear Islands have the Theramore Expeditionary Force and the Darkspear Raiders.
+- **What honor buys**: 539 items instead of 70, the Premier PvP gear among them, your side's first,
+  with the honor and the battleground marks each costs where they're known.
+- **Items as the server has them**: the quality, levels, classes and set of the items the server
+  adds or changes by hotfix, thousands the client's own tables leave out, so their loot sorts by
+  quality and the sets Forever's professions make have all their pieces.
+- **The new raids' bosses by their English names**: Hyjal Summit's and The Barrow Deeps' bosses had
+  only the Russian names of the hotfixes a Russian client had; the server's hotfixes now also come
+  from raidbots' copy of an English client's (`tools/read_hotfixes.py --raidbots`), so every
+  language but Russian shows them in English, and Russian keeps its own.
+- **55 more bosses on the dungeon maps**: Scholomance, Ruins of Lordaeron, the City of Dalaran,
+  Blackmaw Hold, Shadowfang Keep, Hall of Thanes, Excavation Site: Wetlands, Upper Blackrock Spire
+  and others, from the places OpenMap's data has (NeedRoll's pins among them). Bosses that had been
+  placed from players' fights alone now stand where they're drawn on the map (Ras Frostwhisper,
+  Archmage Arugal, the Sunken Temple's dragons, Lorgus Jett), and Gelihast in Blackfathom Deeps
+  gets his marker.
+- **Only the raids WoW Forever has**: Molten Core, Blackwing Lair and Zul'Gurub are gone from the
+  lists, with their loot and quests.
 - **The boss you pick stands out**: a boss picked on the dungeon map keeps its name lit in the panel
   beside the map, and once the list is there a light over it and its loot pulses twice and fades,
   a lighter band sweeping across its name. The chosen row in any list is lit from its left edge (a

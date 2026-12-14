@@ -43,8 +43,8 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
       SOFTWARE.
 
 - **OpenMap** (https://github.com/openmap-world/openmap): which of the game's dungeon map pictures belong
-  to each dungeon and floor, and where its bosses stand on them (only the places OpenMap set itself
-  or took from the game's dungeon journals). MIT licence:
+  to each dungeon and floor, and where its bosses stand on them (the places OpenMap set itself or
+  took from the game's dungeon journals; for those it took from NeedRoll, see below). MIT licence:
 
       MIT License
 
@@ -69,9 +69,11 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
       SOFTWARE.
 
 - **AllTheThings** (https://github.com/ATTWoWAddon/AllTheThings), its database for WoW Forever
-  (`.contrib/.db/forever`, dungeons and raids): the items listed under the bosses of WoW Forever's
-  own content (the new raids, the new dungeons) and the creatures it names for them, for the bosses
-  no classic table has; shown without a chance until WoW Forever's are seen. MIT licence:
+  (`.contrib/.db/forever`, dungeons and raids, PvP): the items listed under the bosses of WoW
+  Forever's own content (the new raids, the new dungeons) and the creatures it names for them, for
+  the bosses no classic table has, shown without a chance until WoW Forever's are seen; the
+  battlegrounds' quartermasters and what each side's sells, the honor and marks the Premier PvP
+  gear costs, the quests of dungeon set 2, and the classes it files set pieces under. MIT licence:
 
       MIT License
 
@@ -104,9 +106,18 @@ dLootTable is licensed under the GNU General Public License, version 3 (`LICENSE
   reserved (https://github.com/Questie/Questie/issues/4447), so nothing of its files is copied, it
   is credited here, and it comes out if they ask: `tools/build_data.py --no-questie`.
 
+- **NeedRoll** (https://www.curseforge.com/wow/addons/needroll), its map pins, as OpenMap's data
+  holds them: where about 80 bosses stand on their dungeon's map picture, for the bosses neither
+  OpenMap nor the game's journals place. Only those facts are used (a boss's floor and its spot on
+  the picture; no code, text or pictures). NeedRoll is all rights reserved on CurseForge, so it is
+  credited here and it comes out if its author asks: `tools/build_data.py --no-needroll`.
+
 - **The game client's tables** (DB2, WoW Forever's newest build; the data's files name theirs),
-  read through wago.tools: dungeons, encounters, items, professions and recipes, factions,
-  holidays, and the names of all of them in the game's ten languages (`Data/Names`). Where in the world each dungeon floor's picture lies
+  read through wago.tools: dungeons, encounters, items, item sets and their bonuses, professions
+  and recipes, factions, holidays, and the names of all of them in the game's ten languages
+  (`Data/Names`). The rows the server adds or changes by hotfix (encounters, items) come from a game
+  install's caches and from the hotfix caches raidbots verifies and keeps
+  (https://www.raidbots.com/api/dbcache/verified; `tools/read_hotfixes.py`, `tools/hotfixes.json`). Where in the world each dungeon floor's picture lies
   (`UiMapAssignment`, which WoW Forever's client lacks for dungeons): MoP Classic's tables (build
   5.5.4.71317), which frame the same pictures.
 

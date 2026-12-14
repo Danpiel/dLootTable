@@ -190,6 +190,42 @@ LUA_GROUP = re.compile(r'\["(\w)"\] = \{(.*?)\}', re.S)
 LUA_PAIR = re.compile(r"\[(\d+)\] = ([0-9.]+)")
 
 
+class GameCaches:
+    """forever-db's place in a build without the private-server emulators' data (build_data.py
+    --no-emulators): the creatures' names and ranks (0 normal, 1 elite, 2 rare elite, 3 boss, 4 rare)
+    and the objects' names as EG Link's players' game caches had them (creature_details,
+    object_details; a later build's over an earlier one's), and no spawns, drops, items or quests."""
+
+    def __init__(self, eg):
+        self.eg = eg
+
+    def table(self, name):
+        if name not in ("npc", "object"):
+            return []
+        dataset, key = ("creature_details.enUS", "creatures") if name == "npc" else ("object_details.enUS", "objects")
+        rows = {}
+        for data in self.eg.load(dataset):
+            for i, c in data.get(key, {}).items():
+                if c.get("name"):
+                    rows[int(i)] = {"id": int(i), "name": c["name"]}
+                    if name == "npc":
+                        rows[int(i)]["rank"] = c.get("classification") or 0
+        return [rows[i] for i in sorted(rows)]
+
+
+class NoClassicTables:
+    """pfQuest's place in a build without the private-server emulators' data: no classic loot tables"""
+
+    items = {}
+    refloot = {}
+
+    def loot_by_unit(self):
+        return {}
+
+    def loot_by_object(self):
+        return {}
+
+
 class PfQuest:
     """pfQuest's vanilla items and reference loot: { item: { "U": {unit: chance}, "O": ..., "V": ..., "R": {ref: chance} } }"""
 
@@ -359,9 +395,118 @@ class ATT:
     ROOTS = {"instanceroot", "inst", "root"}
     TOKEN = re.compile(r"""--\[(=*)\[.*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[(=*)\[.*?\]\2\]"""
                        r"""|[A-Za-z_][A-Za-z0-9_.]*|\d+(?:\.\d+)?|[(){}=,;\n-]""", re.S)
+    IDENT = re.compile(r"^[A-Za-z_]")
+    # (the game's class bits, as cl(<class>) names them; the sides races = names)
+    CLASSES = {"WARRIOR": 1, "PALADIN": 2, "HUNTER": 4, "ROGUE": 8, "PRIEST": 16, "SHAMAN": 64, "MAGE": 128,
+               "WARLOCK": 256, "DRUID": 1024}
+    SIDES = {"ALLIANCE_ONLY": 1, "HORDE_ONLY": 2}
 
     def __init__(self, folder):
-        self.dir = os.path.join(folder, ".contrib", ".db", "forever", "dungeons & raids")
+        self.root = os.path.join(folder, ".contrib", ".db", "forever")
+        self.dir = os.path.join(self.root, "dungeons & raids")
+
+    @staticmethod
+    def words(name):
+        """a file's or an instance's name as words, lower case ("zul'gurub" -> "zul gurub")"""
+        return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+
+    def things(self, skip=()):
+        """Where each item is in AllTheThings' WoW Forever database, in the folders the cache holds
+        (tools/fetch_sources.sh: the dungeons and raids, PvP) but the files skip names (their words):
+        item -> [{file (under .db/forever), quests (the quests it's a reward of, through a token too),
+        vendor (who sells it), side (1 Alliance, 2 Horde: races), classes (the cl() it's under: bits),
+        cost ([(kind "c" currency or "i" item, id, amount)] it's bought for), given (it's given up for
+        something: a quest's or a vendor's cost)}], and file -> [(vendor, side)]: every vendor a file
+        lists, those whose wares are another's (sym) too."""
+        items, vendors = collections.defaultdict(list), collections.defaultdict(list)
+        for path in sorted(glob.glob(os.path.join(self.root, "**", "*.lua"), recursive=True)):
+            if self.words(os.path.basename(path)[:-4]) in skip:
+                continue
+            with open(path, encoding="utf-8") as f:
+                self._things(f.read(), os.path.relpath(path, self.root).replace(os.sep, "/"), items, vendors)
+        return items, vendors
+
+    def _things(self, text, file, items, vendors):
+        stack = []          # frames: {"t": "(" or "{", "fn", "arg", "key", "vals", "quests", "side", "rec", "cost"}
+        pending = None      # the key whose value comes next ("races = ...")
+        callkey = None      # the key of the call whose name was just read ("allianceQuestData = q(")
+        last = None
+        toks = [m.group(0) for m in self.TOKEN.finditer(text)]
+        toks = [t for t in toks if t != "\n" and not t.startswith("--")]
+
+        def up(test):
+            return next((f for f in reversed(stack) if test(f)), None)
+
+        def number(tok):
+            return tok is not None and tok.isdigit()
+
+        def context():
+            # (the quest an item is a reward of: the nearest q(), or the quests a table holds as its
+            # allianceQuestData and hordeQuestData; a vendor: the nearest n(<creature>) under VENDORS)
+            q = up(lambda f: (f["t"] == "(" and f["fn"] == "q" and number(f["arg"])) or f.get("quests"))
+            quests = ([int(q["arg"])] if q["t"] == "(" else list(q["quests"])) if q else []
+            npc = up(lambda f: f["t"] == "(" and f["fn"] == "n" and number(f["arg"]))
+            outer = stack[:next(k for k, f in enumerate(stack) if f is npc)] if npc else []
+            under = any(f["t"] == "(" and f["fn"] == "n" and f["arg"] == "VENDORS" for f in outer)
+            side = up(lambda f: f.get("side"))
+            cl = up(lambda f: f["t"] == "(" and f["fn"] == "cl" and f["arg"] in self.CLASSES)
+            return {"file": file, "quests": quests, "vendor": int(npc["arg"]) if under else None,
+                    "side": side["side"] if side else None, "classes": self.CLASSES[cl["arg"]] if cl else 0}
+
+        for n, tok in enumerate(toks):
+            nxt = toks[n + 1] if n + 1 < len(toks) else None
+            key = None
+            if pending is not None and tok != "=":
+                key, pending = pending, None
+            if tok == "=":
+                if last and self.IDENT.match(last):
+                    pending = last
+            elif tok == "(":
+                fn = last if last and self.IDENT.match(last) else None
+                frame = {"t": "(", "fn": fn, "arg": nxt, "key": callkey}
+                if fn == "i" and number(nxt):
+                    frame["rec"] = context()
+                    items[int(nxt)].append(frame["rec"])
+                stack.append(frame)
+            elif tok == "{":
+                stack.append({"t": "{", "key": key, "vals": []})
+            elif tok in (")", "}"):
+                if not stack:
+                    continue
+                frame = stack.pop()
+                parent = stack[-1] if stack else None
+                if frame["t"] == "{":
+                    if parent and parent["t"] == "{" and parent.get("key") == "cost" and len(frame["vals"]) >= 2:
+                        # ({ "i", 274895, 10 }: a part of what something costs)
+                        kind, cid = frame["vals"][0].strip("\"'"), frame["vals"][1]
+                        amount = frame["vals"][2] if len(frame["vals"]) > 2 else "1"
+                        if kind in ("c", "i") and number(cid) and number(amount):
+                            parent.setdefault("cost", []).append((kind, int(cid), int(amount)))
+                            if kind == "i":
+                                items[int(cid)].append(dict(context(), given=True, quests=[], vendor=None))
+                    elif frame.get("key") == "cost" and frame.get("cost"):
+                        call = up(lambda f: f["t"] == "(")
+                        if call is not None and call.get("rec") is not None and len(stack) >= 2 and stack[-2] is call:
+                            call["rec"]["cost"] = frame["cost"]
+                    if parent and parent["t"] == "(" and frame.get("side"):
+                        parent["side_own"] = frame["side"]
+                else:
+                    if frame["fn"] == "q" and number(frame["arg"]) and frame["key"] in ("allianceQuestData", "hordeQuestData") \
+                            and parent and parent["t"] == "{":
+                        parent.setdefault("quests", []).append(int(frame["arg"]))
+                    if frame["fn"] == "n" and number(frame["arg"]) \
+                            and any(f["t"] == "(" and f["fn"] == "n" and f["arg"] == "VENDORS" for f in stack):
+                        side = frame.get("side_own") or (up(lambda f: f.get("side")) or {}).get("side")
+                        vendors[file].append((int(frame["arg"]), side))
+            else:
+                if key == "races" and tok in self.SIDES:
+                    table = up(lambda f: f["t"] == "{")
+                    if table is not None:
+                        table["side"] = self.SIDES[tok]
+                if stack and stack[-1]["t"] == "{" and tok not in (",", ";", "-"):
+                    stack[-1]["vals"].append(tok)
+            callkey = key if self.IDENT.match(tok) and nxt == "(" else None
+            last = tok
 
     def bosses(self):
         """[{file, root, enc (None for a creature's), npcs, name, items, top}] in each file's order; root: the

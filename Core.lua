@@ -523,6 +523,17 @@ end
 
 local SIDE = { Alliance = 1, Horde = 2 }
 
+-- The player's side: 1 the Alliance, 2 the Horde (nil before the game says).
+function ns.PlayerSide()
+	return SIDE[UnitFactionGroup("player") or ""]
+end
+
+-- A side's name in the player's language: 1 the Alliance, 2 the Horde.
+function ns.SideName(side)
+	local name = side == 1 and _G.FACTION_ALLIANCE or _G.FACTION_HORDE
+	return type(name) == "string" and name ~= "" and name or (side == 1 and "Alliance" or "Horde")
+end
+
 -- Whether the player's character can do it: their side and class (the settings can show the rest).
 function ns.QuestForMe(id)
 	local quest = ns.Quests[id]
@@ -530,7 +541,7 @@ function ns.QuestForMe(id)
 		return false
 	end
 	if quest.f and not ns.db.otherFaction then
-		local side = SIDE[UnitFactionGroup("player") or ""]
+		local side = ns.PlayerSide()
 		if side and side ~= quest.f then
 			return false
 		end

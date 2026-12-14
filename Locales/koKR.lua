@@ -311,3 +311,11 @@ L["On now"] = "진행 중"
 L["Quests (%d)"] = "퀘스트 (%d)"
 L["Items (%d)"] = "아이템 (%d)"
 L["No items known for it."] = "알려진 아이템이 없습니다."
+
+-- item sets
+L["Classes"] = "직업"
+L["Other sets"] = "기타 세트"
+L["Dropped by bosses and creatures"] = "우두머리와 몬스터 드롭"
+L["%d sets"] = "세트 %d개"
+L["(%d) Set: %s"] = "(%d) 세트 효과: %s"
+L["Click: where it comes from"] = "클릭: 획득처"
