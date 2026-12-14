@@ -1,12 +1,13 @@
 # dLootTable changelog
 
-## Unreleased
+## 1.3.0
 
 - **Recipes from LibForeverProfessions**: the professions' recipes, reagents, skill colors, trainers,
   the recipe items' sources and the reagents' vendor prices now come from the library
   LibForeverProfessions, embedded in the addon. dLootTable's build makes its data, and it updates every
   day, so a newer copy of it in any addon brings newer recipes and chances without waiting for a
-  dLootTable release. The Professions tab shows the same as before.
+  dLootTable release. The Professions tab shows the same as before, except that 116 recipes that
+  said they're learnt at skill 1 now give the skill they're really learnt at.
 - **Factions from LibForeverFactions**: the factions, what their standings reward, their
   quartermasters and the factions' names in the game's language now come from the library
   LibForeverFactions, embedded in the addon. dLootTable's build makes its data too, and it updates
@@ -25,7 +26,8 @@
   Depths, Gnomeregan, Scholomance, Onyxia's Lair have many more).
 - **Shared loot from AllTheThings**: Dire Maul's class books and its guards' loot, and the loot
   Scholomance's crypt bosses share, are in the Shared lists again; Ring of Law's creatures each
-  have their own; the Tribute run chest lists what AllTheThings has in it.
+  have their own; the Tribute run chest lists what AllTheThings has in it. Ragefire Chasm's and the
+  Ruins of Lordaeron's Shared lists have WoW Forever's tailoring patterns back.
 - **Ahn'Qiraj and Naxxramas are gone**, with their sets, like Molten Core, Blackwing Lair and
   Zul'Gurub before them: WoW Forever hasn't opened them. The world bosses are left out while no
   one knows what any of them drops.
@@ -63,6 +65,10 @@
   a lighter band sweeping across its name. The chosen row in any list is lit from its left edge (a
   bright bar, a glow fading to the right, hairlines above and below, the boss's portrait framed in
   the accent), with the light sweeping it when it's newly chosen; another boss's loot fades in.
+- **No error over a recipe's source in a fight**: in an instance or a fight the game hands creatures'
+  tooltip names and units' GUIDs over as secret values, and hovering a recipe's source there raised
+  an error. The name now comes from the addon's data until the game's can be read, and secret GUIDs
+  are skipped.
 - **Checked against the game**: on every change and before every release, the addon's data is
   checked against WoW Forever's own tables (the client build's tables and the server's hotfixes):
   every dungeon, boss, item, item set, PvP reward, battleground and holiday is in the game, with the
