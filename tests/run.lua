@@ -1035,9 +1035,11 @@ Check(has(bandalar, 278202) and #bandalar.loot >= 30, "Bandalar's loot from AllT
 local wildKing = bossOf[3349]
 Check(wildKing and has(wildKing, 278427) and not has(wildKing, 280207), "the items the server refuses left out")
 Check(ameth and ameth.npc and ameth.npc[1] == 259907 and #ameth.loot >= 20, "a hotfixed boss: its creature and loot")
-local khalith = byNpc[259902]
-Check(khalith and not khalith.enc and khalith.name == "Khalith the Dreadspinner" and has(khalith, 278934),
-	"a boss AllTheThings lists that the client's encounters lack")
+-- (an encounter the client's tables gained in build 71427, its loot still AllTheThings')
+local khalith = bossOf[3489]
+Check(khalith and khalith.npc and khalith.npc[1] == 259902 and khalith.name == "Khalith the Dreadspinner"
+	and has(khalith, 278934),
+	"a boss AllTheThings lists, now one of the client's encounters too")
 Check(#hyjal.bosses == 13 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
 -- a dungeon's common loot in its Shared loot, off each boss (The Shaper's Terrace's rare beasts share one set);
 -- a boss's own loot that another creature of its encounter drops stays on the boss
@@ -1107,7 +1109,7 @@ do
 	-- (nobody has seen them die yet, and AllTheThings lists nothing for them)
 	local lootless = {
 		[2959] = { "Mana Wraith" },
-		[3052] = { "Sonya Darkhallow", "Umbrinoth" },
+		[3052] = { "Sonya Darkhallow", "Umbrinoth", "Torment of the Sayaad", "Del'lynar Songwood" },
 	}
 	local function Keys(lists)
 		local set = {}
@@ -1181,9 +1183,12 @@ do
 	end
 	Check(has(ironaya, 274484), "Questie's traces: Ironaya's Axe of Inevitable Ruin")
 end
-Check(ns.BossName(chill) == (locale == "ruRU" and "Хладовой" or "Chillhowl"), "a hotfixed boss EG Link named: " .. ns.BossName(chill))
+-- (the new raids' names in the client's own tables since build 71427: German ones too)
+Check(ns.BossName(chill) == (({ ruRU = "Хладовой", deDE = "Frostheuler" })[locale] or "Chillhowl"),
+	"a hotfixed boss EG Link named: " .. ns.BossName(chill))
 -- (the hotfixes in English from raidbots' cache, in Russian from the game's: each language's name)
-Check(not bandalar.lang and ns.BossName(bandalar) == (locale == "ruRU" and "Бандалар Страж Пика" or "Bandalar, Summit Guardian"),
+Check(not bandalar.lang and ns.BossName(bandalar) == (({ ruRU = "Бандалар Страж Пика", deDE = "Bandalar, Hüter des Gipfels" })[locale]
+	or "Bandalar, Summit Guardian"),
 	"a hotfixed boss: the hotfix's name in the player's language, else English: " .. ns.BossName(bandalar))
 Check(ns.BossName(sonya) == (locale == "ruRU" and "Соня Священная Тьма" or "Sonya Darkhallow"),
 	"without a creature: the hotfix's name")

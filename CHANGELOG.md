@@ -5,6 +5,13 @@
 - **The game's treasure chest as the icon**: the minimap button, the addon list and the data
   broker now show the game's own chest icon (INV_Box_01) instead of the drawn one, and the addon
   no longer ships an icon file of its own.
+- **Darkmoon cards**: the Darkmoon Faire's items now have the four decks and all 32 cards they're
+  made of, from the Ace to the Eight of Beasts, Elementals, Portals and Warlords, and its quests the
+  four that turn a deck into its Darkmoon Card trinket. The cards drop all over the world, so no
+  dungeon's trash lists them; the Aces stay on the bosses that drop them too.
+- **Client build 1.60.1.71427**: the data is rebuilt from WoW Forever's newest tables and its loot
+  sources. The Barrow Deeps has two more bosses, Torment of the Sayaad and Del'lynar Songwood (nobody
+  has seen their loot yet), and its bosses' names come in German and the game's other languages too.
 - **Two more bosses on the dungeon maps**: The Vault in Blackrock Depths and the Spirestone Butcher
   in Lower Blackrock Spire. Players fought them where two floors lie one over the other, next to a
   boss the map already has, so they go on that boss's floor.

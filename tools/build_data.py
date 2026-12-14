@@ -1988,7 +1988,18 @@ class Builder:
                 for r in self.q_rew.get(qid, []):
                     if r["kind"] in ("item", "choice") and r["id"] in self.items and (self.items[r["id"]]["q"] or 0) >= 2:
                         e["items"].add(r["id"])
-        self.events = [e for e in events.values() if e["quests"] or e["items"]]
+        # (the items that start its quests, and those they're made of: AllTheThings' cost for them. The
+        # Darkmoon decks and their cards, which drop all over the world and nowhere in particular)
+        starters = collections.defaultdict(list)
+        for iid, it in self.items.items():
+            if it["startQuest"]:
+                starters[it["startQuest"]].append(iid)
+        for e in events.values():
+            for qid in e["quests"]:
+                for s in starters.get(qid, []):
+                    made = [s] + [c for w in self.att_things.get(s, []) for k, c, _ in w.get("cost") or [] if k == "i"]
+                    e["items"] |= {i for i in made if i in self.items and (self.items[i]["q"] or 0) >= 2}
+        self.events =[e for e in events.values() if e["quests"] or e["items"]]
         self.event_quests = set()
         for e in self.events:
             self.event_quests |= e["quests"]
@@ -2294,7 +2305,8 @@ class Builder:
         lines.append("}")
         luaout.write(os.path.join(DATA, "Events.lua"), [
             "Holidays (HolidayNames): their quests (QuestSort, and the words of the seasonal ones) and items",
-            "  (ItemSparse.RequiredHoliday, the quests' rewards, what Darkmoon tickets buy).",
+            "  (ItemSparse.RequiredHoliday, the quests' rewards, what Darkmoon tickets buy, the items that start",
+            "  its quests and what they're made of: the Darkmoon decks and their cards).",
             GENERATED], lines)
 
         # Sets.lua
