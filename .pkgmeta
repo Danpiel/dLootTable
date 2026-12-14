@@ -6,10 +6,14 @@ manual-changelog:
   filename: RELEASE-NOTES.md
   markup-type: markdown
 
-# LibForeverProfessions (the professions' recipes, Professions.lua): its newest release, into Libs/.
+# LibForeverProfessions (the professions' recipes, Professions.lua) and LibForeverFactions (the factions
+# and their rewards, Factions.lua): their newest releases, into Libs/.
 externals:
   Libs/LibForeverProfessions:
     url: https://github.com/Danpiel/LibForeverProfessions.git
+    tag: latest
+  Libs/LibForeverFactions:
+    url: https://github.com/Danpiel/LibForeverFactions.git
     tag: latest
 
 ignore:

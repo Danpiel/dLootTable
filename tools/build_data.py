@@ -1826,7 +1826,6 @@ class Builder:
                                   "items": [[s, i] for s, i in lst], "vendors": sorted(vendors)[:4]})
         self.quartermasters(fac)
         self.factions.sort(key=lambda f: f["name"])
-        self.faction_names = {i: r["Name_lang"] for i, r in fac.items()}
 
     def quartermasters(self, fac):
         """The battlegrounds' factions: what their quartermasters sell. The client's items don't say
@@ -2234,22 +2233,9 @@ class Builder:
             "ItemSets[set] = its name in English (ItemSet; Data/Names has the other languages')",
             GENERATED], lines)
 
-        # Factions.lua
-        lines = ["ns.Factions = {"]
-        for f in self.factions:
-            npcs_used.update(f["vendors"])
-            lines.append("\t" + luaout.value({"id": f["id"], "name": f["name"], "parent": f["parent"], "vendors": f["vendors"],
-                                               "items": [x for pair in f["items"] for x in pair]}) + ",")
-        lines.append("}")
-        lines.append("")
-        parents = sorted({f["parent"] for f in self.factions if f["parent"]})
-        lines += luaout.records("ns.FactionGroups", {p: self.faction_names.get(p, "") for p in parents})
-        luaout.write(os.path.join(DATA, "Factions.lua"), [
-            "Reputation rewards: items that need a standing with a faction (ItemSparse.MinFactionID), and what",
-            "  the battlegrounds' quartermasters sell (AllTheThings' battleground files, EG Link's vendors):",
-            "  { id = faction, name = English name, parent = its group, vendors = { who sells them },",
-            "    items = { standing (5 Friendly .. 8 Exalted), item, ... } }",
-            GENERATED], lines)
+        # (no Factions.lua: the factions, their rewards and quartermasters come from LibForeverFactions,
+        # which --export-factions makes; the addon's Factions.lua reads it. Their items are still in
+        # Items.lua, and the battlegrounds' factions in PvP.lua.)
 
         # PvP.lua
         lines = ["ns.PvP = {", "\tranks = {"]
@@ -2271,7 +2257,7 @@ class Builder:
             "PvP: rank rewards (ItemSparse.RequiredPVPRank: the game's rank, 5 the first), what honor buys",
             "  ({ item, honor (0: not known), vendor (0: not known), side (0 both, 1 Alliance, 2 Horde),",
             "  the mark of honor it costs too, how many }: EG Link's vendors, AllTheThings' Premier PvP gear)",
-            "  and the battlegrounds with their factions (Factions.lua).",
+            "  and the battlegrounds with their factions (LibForeverFactions', which Factions.lua reads).",
             GENERATED], lines)
 
         # Events.lua
@@ -2437,13 +2423,12 @@ class Builder:
         gfa_ids = {g for w in self.instances for g in w["gfa"]} | {b["gfa"] for b in self.bgs}
         hol_ids = {e["id"] for e in self.events}
         sk_ids = {p["id"] for p in self.profs}
-        fac_ids = {f["id"] for f in self.factions} | {f["parent"] for f in self.factions if f["parent"]}
+        # (no factions: LibForeverFactions has their names)
         tables = [  # key, table, name column, the IDs wanted
             ("boss", "DungeonEncounter", "Name_lang", enc_ids),
             ("inst", "GroupFinderActivity", "FullName_lang", gfa_ids),
             ("event", "HolidayNames", "Name_lang", hol_ids),
             ("skill", "SkillLine", "DisplayName_lang", sk_ids),
-            ("faction", "Faction", "Name_lang", fac_ids),
             ("set", "ItemSet", "Name_lang", self.item_sets),
         ]
         english = {key: {int(r["ID"]): r[col] for r in self.wago.rows(t)} for key, t, col, _ in tables}
@@ -2464,8 +2449,8 @@ class Builder:
             lines.append("}")
             luaout.write(os.path.join(DATA, "Names", loc + ".lua"), [
                 "The game's own names in %s: bosses (DungeonEncounter), dungeons (GroupFinderActivity)," % loc,
-                "holidays (HolidayNames), professions (SkillLine), factions and item sets (ItemSet); only those that",
-                "differ from English.",
+                "holidays (HolidayNames), professions (SkillLine) and item sets (ItemSet); only those that differ",
+                "from English.",
                 GENERATED], lines)
 
     def export(self, path):
@@ -2644,7 +2629,7 @@ class Builder:
         only that side's races can earn it), starts: [ { races (ChrRaces), classes (ChrClasses; none: every
         class), base (the reputation a character starts with), flags (Faction.ReputationFlags: 2 at war, 4
         hidden, 8 hidden by force, 16 peace forced) } ] (the first one that fits a character is its),
-        rewards ([[standing, item]]: what a standing lets one buy or get, as Factions.lua's items),
+        rewards ([[standing, item]]: what a standing (4 Neutral .. 8 Exalted) lets one buy or get),
         vendors (who sells them) } ], quests: { id: { title, level, min_level, side, classes (bits),
         repeatable, giver ("n<creature>", "o<object>"), reputation: [[faction, amount]] (what turning it in
         gives: the quest's tier in the client's QuestFactionReward, or its own amount), caps: [[faction,

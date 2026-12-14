@@ -7,6 +7,11 @@
   LibForeverProfessions, embedded in the addon. dLootTable's build makes its data, and it updates every
   day, so a newer copy of it in any addon brings newer recipes and chances without waiting for a
   dLootTable release. The Professions tab shows the same as before.
+- **Factions from LibForeverFactions**: the factions, what their standings reward, their
+  quartermasters and the factions' names in the game's language now come from the library
+  LibForeverFactions, embedded in the addon. dLootTable's build makes its data too, and it updates
+  three times a day, so a newer copy of it in any addon brings newer rewards without waiting for a
+  dLootTable release. The Factions and PvP tabs and the item tooltips show the same as before.
 - **No private servers' data**: nothing in the addon comes from the emulators private servers run on
   (CMaNGOS, VMaNGOS, TrinityCore) any more, nor from what's built from them (pfQuest's classic loot
   tables, forever-db's quests). A boss's loot is what players saw drop in WoW Forever (EG Link) and

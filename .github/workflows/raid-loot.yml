@@ -92,6 +92,13 @@ jobs:
           repository: Danpiel/LibForeverProfessions
           path: Libs/LibForeverProfessions
 
+      - name: Check out LibForeverFactions (the factions and their rewards) for the tests
+        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v7
+        with:
+          repository: Danpiel/LibForeverFactions
+          path: Libs/LibForeverFactions
+
       - name: Commit, tag and start the release
         if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
         env:

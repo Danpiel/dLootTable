@@ -104,6 +104,12 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
   sources above (without QuestieDB's traces, which `Data/Professions.lua` adds back). MIT licence,
   copyright (c) 2026 Danpiel; its NOTICE.md credits its sources.
 
+- **LibForeverFactions** (https://github.com/Danpiel/LibForeverFactions), embedded in
+  `Libs/LibForeverFactions`: the factions, their groups, what their standings reward, the
+  quartermasters and the factions' names in the game's languages, made by this addon's own build
+  from the sources above (without QuestieDB's traces). MIT licence, copyright (c) 2026 Danpiel; its
+  NOTICE.md credits its sources.
+
 ## Disclaimer
 
 World of Warcraft and Blizzard Entertainment are trademarks or registered trademarks of Blizzard

@@ -1710,6 +1710,36 @@ local function Items(entries)
 	return found
 end
 
+-- the factions come from LibForeverFactions (Libs/), as Factions.lua turns them into the views' records
+do
+	local lib = LibStub("LibForeverFactions-1.0", true)
+	Check(lib and ns.FactionsVersion == lib.version, "the factions: LibForeverFactions' " .. tostring(lib and lib.version))
+	local rewards = 0
+	for _, faction in ipairs(lib.factions) do
+		rewards = rewards + (faction.rewards and 1 or 0)
+	end
+	Check(#ns.Factions == rewards and #ns.Factions >= 25, "every faction whose standings reward something: " .. #ns.Factions)
+	local standings, vendors, known = true, 0, 0
+	for _, faction in ipairs(ns.Factions) do
+		for i = 1, #faction.items, 2 do
+			local standing = faction.items[i]
+			standings = standings and standing >= 4 and standing <= 8 and type(faction.items[i + 1]) == "number"
+		end
+		for _, npc in ipairs(faction.vendors) do
+			vendors = vendors + 1
+			known = known + (ns.NPCs[npc] and 1 or 0)
+		end
+	end
+	Check(standings, "their items under the standing each needs (4 Neutral .. 8 Exalted)")
+	Check(vendors >= 20 and known >= vendors * 0.9, ("their quartermasters known: %d of %d"):format(known, vendors))
+	Check(ns.FactionGroups[169] == "Steamwheedle Cartel" and ns.FactionGroups[891] and ns.FactionGroups[892] and not ns.FactionGroups[0],
+		"their groups")
+	local argent = { enUS = "Argent Dawn", ruRU = "Серебряный Рассвет", deDE = "Argentumdämmerung" }
+	if argent[locale] then
+		Check(ns.FactionName(529, "Argent Dawn") == argent[locale], "a faction's name in the game's language: " .. ns.FactionName(529, "Argent Dawn"))
+	end
+end
+
 for _, prof in ipairs(ns.Professions) do
 	Walk("professions", prof.id, Views.ProfessionSections(prof), #prof.recipes, Recipes, Views.RecipeSection)
 end

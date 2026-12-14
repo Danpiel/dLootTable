@@ -137,8 +137,11 @@ function ns.SkillName(prof)
 	return Localized("skill", prof.id) or prof.name
 end
 
+-- (the client's own name in the game's language, as LibForeverFactions has it; else the game's)
 function ns.FactionName(id, english)
-	local name = Localized("faction", id)
+	local lib = LibStub and LibStub("LibForeverFactions-1.0", true)
+	local names = lib and lib.names and lib.names.faction
+	local name = names and id and names[id]
 	if name then
 		return name
 	end
