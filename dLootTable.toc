@@ -16,13 +16,16 @@
 ## Category: Dungeons & Raids
 ## IconTexture: Interface\AddOns\dLootTable\Media\Icon
 ## SavedVariables: dLootTableDB
-## OptionalDeps: EllesmereUI, OpenMap, TomTom
+## OptionalDeps: EllesmereUI, OpenMap, TomTom, LibForeverProfessions
 ## X-License: GPL-3.0
 ## X-Website: https://github.com/Danpiel/dLootTable
 ## X-Curse-Project-ID: 1867143
 ## AddonCompartmentFunc: dLootTable_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: dLootTable_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: dLootTable_OnAddonCompartmentLeave
+
+Libs\LibForeverProfessions\LibStub\LibStub.lua
+Libs\LibForeverProfessions\lib.xml
 
 Locales\enUS.lua
 Locales\deDE.lua
@@ -58,6 +61,7 @@ Data\Names\ptBR.lua
 Data\Names\ruRU.lua
 Data\Names\zhCN.lua
 Data\Names\zhTW.lua
+Professions.lua
 
 Skin.lua
 Widgets.lua

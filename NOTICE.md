@@ -99,6 +99,11 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
   (`UiMapAssignment`, which WoW Forever's client lacks for dungeons): MoP Classic's tables (build
   5.5.4.71317), which frame the same pictures.
 
+- **LibForeverProfessions** (https://github.com/Danpiel/LibForeverProfessions), embedded in
+  `Libs/LibForeverProfessions`: the professions' recipes, made by this addon's own build from the
+  sources above (without QuestieDB's traces, which `Data/Professions.lua` adds back). MIT licence,
+  copyright (c) 2026 Danpiel; its NOTICE.md credits its sources.
+
 ## Disclaimer
 
 World of Warcraft and Blizzard Entertainment are trademarks or registered trademarks of Blizzard

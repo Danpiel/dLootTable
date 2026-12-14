@@ -29,6 +29,12 @@ jobs:
           done < <(git ls-files -z)
           exit $bad
 
+      - name: Check out LibForeverProfessions (the professions' recipes) for the tests
+        uses: actions/checkout@v7
+        with:
+          repository: Danpiel/LibForeverProfessions
+          path: Libs/LibForeverProfessions
+
       - name: Tests
         run: |
           lua5.1 tests/run.lua enUS

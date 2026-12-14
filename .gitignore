@@ -6,3 +6,5 @@ __pycache__/
 RELEASE-NOTES.md
 github-notes.md
 .release/
+# Libraries the packager embeds (.pkgmeta externals); locally a junction to their checkout.
+/Libs/

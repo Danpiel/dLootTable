@@ -6,6 +6,12 @@ manual-changelog:
   filename: RELEASE-NOTES.md
   markup-type: markdown
 
+# LibForeverProfessions (the professions' recipes, Professions.lua): its newest release, into Libs/.
+externals:
+  Libs/LibForeverProfessions:
+    url: https://github.com/Danpiel/LibForeverProfessions.git
+    tag: latest
+
 ignore:
   - tests
   - tools

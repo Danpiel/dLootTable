@@ -31,7 +31,19 @@ local files = {}
 for line in io.lines("dLootTable.toc") do
 	line = line:gsub("\r$", "")
 	if line ~= "" and not line:match("^#") then
-		files[#files + 1] = (line:gsub("\\", "/"))
+		local path = line:gsub("\\", "/")
+		if path:match("%.xml$") then
+			-- (an embedded library's lib.xml: its scripts, in order; tests need the library in Libs/,
+			-- a checkout of it or a junction to one, as the workflows and a local copy have it)
+			local xml = assert(io.open(path, "rb"), "no " .. path .. ": check out the library there")
+			local dir = path:match("^(.*/)") or ""
+			for script in xml:read("*a"):gmatch('<Script file="([^"]+)"/>') do
+				files[#files + 1] = dir .. script:gsub("\\", "/")
+			end
+			xml:close()
+		else
+			files[#files + 1] = path
+		end
 	end
 end
 

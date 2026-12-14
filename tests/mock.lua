@@ -544,6 +544,7 @@ Mock.now = 1800000000
 function time()
 	return Mock.now
 end
+strmatch = string.match
 function strsplit(sep, s)
 	local out = {}
 	for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do
@@ -952,14 +953,31 @@ function Mock.LibDBIcon()
 	function icon:Hide(name)
 		self.buttons[name].shown = false
 	end
-	LibStub = setmetatable({}, {
+	-- (a LibStub as new as the real one, so the one the libraries bring keeps it and adds to it)
+	local minors = {}
+	LibStub = setmetatable({ minor = 2, libs = libs, minors = minors }, {
 		__call = function(_, major, silent)
 			if not libs[major] and not silent then
 				error("no " .. major)
 			end
-			return libs[major]
+			return libs[major], minors[major]
 		end,
 	})
+	function LibStub:NewLibrary(major, minor)
+		minor = assert(tonumber(strmatch(tostring(minor), "%d+")), "minor version must be a number")
+		local old = minors[major]
+		if old and old >= minor then
+			return nil
+		end
+		minors[major], libs[major] = minor, libs[major] or {}
+		return libs[major], old
+	end
+	function LibStub:GetLibrary(major, silent)
+		return self(major, silent)
+	end
+	function LibStub:IterateLibraries()
+		return pairs(libs)
+	end
 end
 
 -- OpenMap: its API, the world map and its own dungeon view showing `inst`.

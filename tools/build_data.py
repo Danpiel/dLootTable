@@ -26,10 +26,12 @@
 # it (pfQuest's database, forever-db): no classic loot tables, no classic quest database.
 #
 # --export FILE writes the dungeons, raids and their bosses' loot as JSON instead (LibForeverLoot's data,
-# github.com/Danpiel/LibForeverLoot).
+# github.com/Danpiel/LibForeverLoot); --export-professions FILE the professions, their recipes and where
+# the recipes come from (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions).
 #
 # usage: python tools/build_data.py --cache <dir>   (tools/fetch_sources.sh fills <dir> first)
 #        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export loot.json
+#        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export-professions professions.json
 import argparse
 import collections
 import math
@@ -377,6 +379,7 @@ class Builder:
         self.om = OpenMapData(args.openmap) if args.openmap else None
         self.att = ATT(args.att or os.path.join(cache, "att"))
         self.qt = QuestieTraces(None if args.no_questie else args.questie or os.path.join(cache, "questie"))
+        self.questie = not args.no_questie
         self.needroll = not args.no_needroll
         # the encounters the server adds by hotfix (tools/read_hotfixes.py): the new raids' bosses
         path = os.path.join(HERE, "hotfixes.json")
@@ -1628,10 +1631,17 @@ class Builder:
         self.item_sets = set()
         equipped = {int(r["SpellID"]): r for r in self.wago.rows("SpellEquippedItems")}
         trained = {}      # craft -> the skill a trainer asks for it (EG Link: what its trainers' windows said)
+        # (and what trainers ask for it, in copper, without a reputation's discount; who teaches it)
+        self.trainer_cost, self.trainers_of = {}, collections.defaultdict(set)
         for data in self.eg.load("trainers"):
             for npc, t in data.get("trainers", {}).items():
                 for sid, service in t.get("services", {}).items():
                     trained[int(sid)] = max(trained.get(int(sid), 0), int(service.get("skillRank") or 0))
+                    costs = [int(c) for c in (service.get("costs") or {}).values() if c]
+                    if costs:
+                        self.trainer_cost[int(sid)] = max(self.trainer_cost.get(int(sid), 0), max(costs))
+                    self.trainers_of[int(sid)].add(int(npc))
+        self.made_count = {}   # craft -> how many items one craft makes, when more than one
         self.profs = []
         self.recipe_items = set()
         for sk in PROFESSIONS:
@@ -1648,6 +1658,9 @@ class Builder:
                 for e in eff.get(sid, []):
                     if e["Effect"] in ("24", "157") and int(e["EffectItemType"]):
                         made = int(e["EffectItemType"])
+                        n = int(float(e["EffectBasePointsF"] or 0))
+                        if n > 1:
+                            self.made_count[sid] = n
                     elif e["Effect"] == "53":
                         enchant = True
                 if not made and not enchant:
@@ -2164,39 +2177,26 @@ class Builder:
             "  player to (\"Return to Marshal Dughan\").",
             GENERATED], luaout.records("ns.Quests", qrows))
 
-        # Professions.lua
-        lines = ["ns.Professions = {"]
-        reagents = set()
-        for p in self.profs:
-            lines.append("\t{ id = %d, icon = %d, name = %s, recipes = {" % (p["id"], p["icon"], luaout.string(p["name"])))
-            for r in p["recipes"]:
-                lines.append("\t\t" + luaout.value(r) + ",")
-                reagents.update(r.get("re", [])[::2])
-            lines.append("\t} },")
-        lines.append("}")
-        lines.append("")
-        lines += luaout.records("ns.RecipeSources", recipe_src)
-        lines.append("")
-        prices = {i: self.vendor_price(i) for i in sorted(reagents)}
-        lines += luaout.records("ns.VendorPrices", {i: c for i, c in prices.items() if c})
+        # Professions.lua: the recipes come from LibForeverProfessions (Professions.lua, at the addon's root,
+        # reads it), which this build makes too (--export-professions); here only what the library leaves
+        # out: the drops QuestieDB's traces alone know, and the crafted sets' names
+        extra = {}
+        for iid, s in recipe_src.items():
+            # (and how many drop it in all, those traces' creatures counted)
+            rows = [x for x in s if x[0] in ("d", "o") and not x[2] or x[0] == "w"]
+            if rows:
+                extra[iid] = rows
+        lines = luaout.records("ns.RecipeSourcesExtra", extra)
         lines.append("")
         set_names = self.wago.by_id("ItemSet")
         lines += luaout.records("ns.ItemSets", {i: set_names[i]["Name_lang"] for i in sorted(self.item_sets) if i in set_names})
         luaout.write(os.path.join(DATA, "Professions.lua"), [
-            "Professions and what they make (SkillLineAbility, SpellEffect, SpellReagents, ItemEffect, SpellEquippedItems):",
-            "  recipes = { { s = spell, i = item made (none: an enchantment), k = skill to learn it,",
-            "    e = the slot an enchantment goes on (INVTYPE_WEAPON: any weapon, INVTYPE_2HWEAPON: two-handed ones),",
-            "    y = yellow from, g = grey from, r = the recipe item that teaches it, t = a trainer teaches it,",
-            "    a = learnt with the skill (no trainer, no recipe), re = { reagent, count, ... },",
-            "    st = what it raises (a piece of gear's own stats, biggest first; what the item does worn, on a hit or",
-            "    used; the enchantment), for the groups of its page: Views/Common.lua's STATS; sm = how many of them,",
-            "    first, it's made for (when not all: its biggest stats but stamina, a meal's buff),",
-            "    set = the item set it's a piece of (ItemSet), sl = a bag's slots } } in skill order",
-            "RecipeSources[recipe item] = { { \"v\", vendor } | { \"q\", quest that rewards it } | { \"d\", creature, chance }",
-            "  | { \"o\", object (a chest), chance } | { \"w\", how many drop it in all, when more than listed } }",
-            "  (chance in percent, 0 not known; EG Link's seen drops, else Questie's traces; vendors: EG Link's,",
-            "  AllTheThings')",
-            "VendorPrices[reagent] = what vendors ask for it, in copper (EG Link's vendors)",
+            "What dLootTable adds to LibForeverProfessions' recipes (github.com/Danpiel/LibForeverProfessions, which this",
+            "  build makes too: Professions.lua at the addon's root turns it into ns.Professions, ns.RecipeSources and",
+            "  ns.VendorPrices):",
+            "RecipeSourcesExtra[recipe item] = { { \"d\", creature, 0 } | { \"o\", object, 0 } | { \"w\", count } }: the",
+            "  creatures and objects only QuestieDB's traces saw drop it (no licence: the facts only, credited; the",
+            "  library leaves them out), and how many drop it in all with them, when more than listed",
             "ItemSets[set] = its name in English (ItemSet; Data/Names has the other languages')",
             GENERATED], lines)
 
@@ -2495,7 +2495,114 @@ class Builder:
         n_loot = sum(len(b["loot"]) for w in out for b in w["bosses"])
         print("exported %d instances, %d bosses, %d loot rows to %s" % (len(out), n_boss, n_loot, path))
 
-    def run(self, export=None):
+    def export_professions(self, path):
+        """The professions and their recipes as JSON (LibForeverProfessions' tools/make_data.py reads it):
+        { build, emulators (false), questie (whether QuestieDB's traces went in: false for the library),
+        professions: [ { id (SkillLine), name (English), names ({ language: name } where it differs), icon,
+        trainers (creatures that teach its crafts), recipes: [ { spell, name, names, skill (to learn it),
+        yellow, grey (the skill at which it turns yellow, grey), item (made; none: an enchantment), made (how
+        many one craft makes, when more than one), slot (where an enchantment goes, as INVTYPE_*),
+        recipe_item (the item that teaches it), trainer (a trainer teaches it: its price in copper, 0 not
+        seen), auto (learnt with the skill), reagents ([[item, count]]), stats, stats_main (what it raises,
+        as Professions.lua's st, sm), set (ItemSet), bag_slots } ] } ], recipe_items: { item: [[kind, id,
+        chance]] (as RecipeSources) }, vendor_prices: { reagent: copper }, npcs, objects: { id: { name,
+        place: [uiMap, x, y] } }, quests: { id: { title, level, side, giver } }, items: { id: { name,
+        quality } }, sets: { id: name } }"""
+        skill_names = {loc: {i: r["DisplayName_lang"] for i, r in self.wago.by_id("SkillLine", loc).items()} for loc in LOCALES}
+        spell_en = {i: r["Name_lang"] for i, r in self.wago.by_id("SpellName").items()}
+        spell_names = {loc: {i: r["Name_lang"] for i, r in self.wago.by_id("SpellName", loc).items()} for loc in LOCALES}
+
+        def names(english, table, key):
+            return {loc: table[loc][key] for loc in LOCALES if table[loc].get(key) and table[loc][key] != english}
+
+        npcs, objs, quests, items, sets, reagents = set(), set(), set(), set(), set(), set()
+        recipe_items, profs = {}, []
+        for p in self.profs:
+            trainers, recs = set(), []
+            for r in p["recipes"]:
+                sid = r["s"]
+                rec = {"spell": sid, "name": spell_en.get(sid) or "#%d" % sid, "skill": r["k"]}
+                rec["names"] = names(rec["name"], spell_names, sid)
+                for k, out in (("y", "yellow"), ("g", "grey"), ("i", "item"), ("e", "slot"), ("r", "recipe_item"),
+                               ("a", "auto"), ("st", "stats"), ("sm", "stats_main"), ("set", "set"), ("sl", "bag_slots")):
+                    if r.get(k) is not None:
+                        rec[out] = r[k]
+                if sid in self.made_count:
+                    rec["made"] = self.made_count[sid]
+                if r.get("t"):
+                    rec["trainer"] = self.trainer_cost.get(sid, 0)
+                    trainers |= self.trainers_of.get(sid, set())
+                if r.get("re"):
+                    rec["reagents"] = [[r["re"][i], r["re"][i + 1]] for i in range(0, len(r["re"]), 2)]
+                    items.update(r["re"][::2])
+                    reagents.update(r["re"][::2])
+                if r.get("i"):
+                    items.add(r["i"])
+                if r.get("set"):
+                    sets.add(r["set"])
+                if r.get("r"):
+                    items.add(r["r"])
+                    src = self.sources_of(r["r"])
+                    if src:
+                        recipe_items[r["r"]] = src
+                recs.append(rec)
+            trainers = sorted(t for t in trainers if (self.npcs.get(t) or {}).get("name"))
+            npcs.update(trainers)
+            profs.append({"id": p["id"], "name": p["name"], "names": names(p["name"], skill_names, p["id"]),
+                          "icon": p["icon"], "trainers": trainers, "recipes": recs})
+        for src in recipe_items.values():
+            for s in src:
+                if s[0] in ("v", "d"):
+                    npcs.add(s[1])
+                elif s[0] == "o":
+                    objs.add(s[1])
+                elif s[0] == "q":
+                    quests.add(s[1])
+        out_quests = {}
+        for qid in sorted(quests):
+            if qid not in self.q:
+                continue
+            q = self.quest_record(qid)
+            rec = {"title": q["t"], "level": q["l"]}
+            if q.get("f"):
+                rec["side"] = q["f"]
+            giver = next((s for s in q.get("s", []) if s[0] in "no"), None)
+            if giver:
+                rec["giver"] = giver
+                (npcs if giver[0] == "n" else objs).add(int(giver[1:]))
+            out_quests[str(qid)] = rec
+
+        def who(table, kind, ids):
+            out = {}
+            for i in sorted(ids):
+                n = table.get(i)
+                if not n or not n.get("name"):
+                    continue
+                rec = {"name": n["name"]}
+                p = self.place(kind, i)
+                if p:
+                    rec["place"] = list(p)
+                out[str(i)] = rec
+            return out
+
+        set_names = self.wago.by_id("ItemSet")
+        data = {
+            "build": self.build, "emulators": False, "questie": self.questie, "professions": profs,
+            "recipe_items": {str(i): s for i, s in sorted(recipe_items.items())},
+            "vendor_prices": {str(i): c for i, c in ((i, self.vendor_price(i)) for i in sorted(reagents)) if c},
+            "npcs": who(self.npcs, "npc", npcs), "objects": who(self.objects, "object", objs), "quests": out_quests,
+            "items": {str(i): {"name": (self.items.get(i) or {}).get("name"), "quality": (self.items.get(i) or {}).get("q")}
+                      for i in sorted(items)},
+            "sets": {str(i): set_names[i]["Name_lang"] for i in sorted(sets) if i in set_names},
+        }
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+            f.write("\n")
+        n_rec = sum(len(p["recipes"]) for p in profs)
+        print("exported %d professions, %d recipes, %d recipe items with a source to %s" % (
+            len(profs), n_rec, len(recipe_items), path))
+
+    def run(self, export=None, export_professions=None):
         self.read_items()
         self.read_loot()
         self.read_instances()
@@ -2509,6 +2616,11 @@ class Builder:
         self.read_att_things()
         self.read_vendors()
         self.read_professions()
+        if export_professions:
+            self.export_professions(export_professions)
+            for line in self.report:
+                print("  " + line)
+            return
         self.read_factions()
         self.read_pvp()
         self.read_events()
@@ -2537,6 +2649,8 @@ def main():
                          "LibForeverLoot's workflow)")
     ap.add_argument("--export", metavar="FILE",
                     help="write the dungeons, raids and their loot as JSON (LibForeverLoot's data), not Data/*.lua")
+    ap.add_argument("--export-professions", metavar="FILE",
+                    help="write the professions and their recipes as JSON (LibForeverProfessions' data), not Data/*.lua")
     ap.add_argument("--build", help="the WoW Forever client build whose tables to read (default: the newest "
                                     "wago.tools has, as tools/sources.py newest-build says)")
     args = ap.parse_args()
@@ -2547,7 +2661,7 @@ def main():
     global GENERATED
     GENERATED = GENERATED % args.build
     print("client build %s" % args.build)
-    Builder(args).run(args.export)
+    Builder(args).run(args.export, args.export_professions)
 
 
 if __name__ == "__main__":

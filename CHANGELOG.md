@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Recipes from LibForeverProfessions**: the professions' recipes, reagents, skill colors, trainers,
+  the recipe items' sources and the reagents' vendor prices now come from the library
+  LibForeverProfessions, embedded in the addon. dLootTable's build makes its data, and it updates every
+  day, so a newer copy of it in any addon brings newer recipes and chances without waiting for a
+  dLootTable release. The Professions tab shows the same as before.
 - **No private servers' data**: nothing in the addon comes from the emulators private servers run on
   (CMaNGOS, VMaNGOS, TrinityCore) any more, nor from what's built from them (pfQuest's classic loot
   tables, forever-db's quests). A boss's loot is what players saw drop in WoW Forever (EG Link) and

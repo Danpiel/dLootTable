@@ -82,6 +82,12 @@ jobs:
             echo "refused=$code" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check out LibForeverProfessions (the professions' recipes) for the tests
+        uses: actions/checkout@v7
+        with:
+          repository: Danpiel/LibForeverProfessions
+          path: Libs/LibForeverProfessions
+
       - name: Run the tests
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
@@ -89,6 +95,8 @@ jobs:
           lua5.1 tests/run.lua ruRU
           lua5.1 tests/run.lua enUS plain
           lua5.1 tests/run.lua deDE plain
+          # (the packager embeds the library's newest release itself, .pkgmeta's externals)
+          rm -rf Libs
 
       - name: Package and upload
         uses: BigWigsMods/packager@v2
