@@ -562,6 +562,10 @@ class Builder:
         # or in other instances; recipes and quest items too, such as the Darkmoon cards): only where it's
         # this creature's own loot, seen dropping there often
         if iid in self.world_items:
+            # (AllTheThings files some of WoW Forever's own recipes there too, "to sort out later": one
+            # players saw drop only inside instances, never out in the open world, is the dungeons')
+            if mid not in (None, 0, 1) and self.droppers.get(iid) and not self.world_droppers.get(iid):
+                return True
             return drops >= WORLD_KEEP_DROPS and abs(chance or 0) >= WORLD_KEEP_CHANCE
         if self.dropped_elsewhere(iid, mid) >= WORLD_DROPPERS:
             # (an item only the creatures of dungeons drop, none out in the open world: a set the dungeons
