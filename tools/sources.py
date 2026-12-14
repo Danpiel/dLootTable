@@ -35,6 +35,9 @@ USER_AGENT = "dLootTable data build"
 # (WoW Forever's client has the dungeons' floor pictures but not where in the world they lie; MoP
 # Classic's tables still frame the same pictures, the client OpenMap takes its dungeon tiles from)
 FRAMES_BUILD = "5.5.4.71317"
+# (Classic Era's client: the rows of items WoW Forever's client ships none of, such as Season of
+# Discovery's schematics, for the skill their recipes are learnt at)
+ERA_BUILD = "1.15.9.71313"
 LOCALES = ["deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"]
 
 

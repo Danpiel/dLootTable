@@ -44,7 +44,7 @@ sys.path.insert(0, HERE)
 import json  # noqa: E402
 import luaout  # noqa: E402
 from read_hotfixes import Names as names_creature  # noqa: E402
-from sources import (ATT, LOCALES, EGLink, GameCaches, OpenMapData, QuestieTraces, Wago,  # noqa: E402
+from sources import (ATT, ERA_BUILD, LOCALES, EGLink, GameCaches, OpenMapData, QuestieTraces, Wago,  # noqa: E402
                      map_frames, newest_build, on_frame)
 
 REPO = os.path.dirname(HERE)
@@ -1589,6 +1589,17 @@ class Builder:
         return rec
 
     # ------------------------------------------------------------------ professions
+    def era_sparse(self):
+        """Classic Era's ItemSparse rows by item, read the first time a recipe item needs one ({} when
+        wago.tools can't give it: those recipes then keep what the rest says)"""
+        if getattr(self, "_era_sparse", None) is None:
+            try:
+                self._era_sparse = Wago(self.cache, ERA_BUILD).by_id("ItemSparse")
+            except (OSError, ValueError, SystemExit) as e:
+                print("warning: Classic Era's ItemSparse: %s" % e, file=sys.stderr)
+                self._era_sparse = {}
+        return self._era_sparse
+
     def read_professions(self):
         skill = self.wago.by_id("SkillLine")
         parent = {i: int(r["ParentSkillLineID"]) or i for i, r in skill.items()}
@@ -1669,11 +1680,18 @@ class Builder:
                     continue
                 seen.add(sid)
                 # (the skill to learn it: this build's abilities mostly say 1, so the recipe item's
-                # or its trainer's, the lower)
+                # or its trainer's, the lower; a recipe item this client has no row of, Classic Era's)
                 learn = [trained[sid]] if trained.get(sid) else []
-                if sid in teaches and teaches[sid] in sparse:
-                    learn.append(int(sparse[teaches[sid]]["RequiredSkillRank"]))
-                rec = {"s": sid, "k": max([int(a["MinSkillLineRank"]), min(learn)] if learn else [int(a["MinSkillLineRank"])])}
+                if sid in teaches:
+                    row = sparse.get(teaches[sid]) or self.era_sparse().get(teaches[sid])
+                    if row:
+                        learn.append(int(row["RequiredSkillRank"] or 0))
+                k = max([int(a["MinSkillLineRank"]), min(learn)] if learn else [int(a["MinSkillLineRank"])])
+                # (nothing says it: no trainer or recipe item known, and not learnt with the profession:
+                # the skill it turns yellow at, as Wowhead gives these, rather than the ability's 1)
+                if not learn and k <= 1 and a["AcquireMethod"] not in ("1", "2"):
+                    k = max(k, int(a["TrivialSkillLineRankLow"] or 0))
+                rec = {"s": sid, "k": k}
                 if made:
                     rec["i"] = made
                 else:
