@@ -664,7 +664,9 @@ class ATT:
         level to take it), repeatable, rewards [item] (the i() right under it), objectives [("i"|"o"|"k",
         id)] (objective(): what it asks for, the creatures that carry it), carriers {item: [creature]} (the
         creatures an objective's item comes from), coord (uiMap, x, y) (where its
-        giver is, x and y 0..1; None where its map isn't known)}"""
+        giver is, x and y 0..1; None where its map isn't known), max_rep (faction, standing) (maxReputation:
+        the standing with that faction past which it gives none; each a number or the name AllTheThings
+        gives it, FACTION_TIMBERMAW_HOLD, EXALTED; None)}"""
         self.uimaps = self.maps()
         out = {}
         for path in sorted(glob.glob(os.path.join(self.root, "**", "*.lua"), recursive=True)):
@@ -804,7 +806,7 @@ class ATT:
         q = out.setdefault(call.args[0], {"name": None, "files": [], "givers": [], "starts": [], "pre": [],
                                           "any": False, "breadcrumb": False, "alt": [], "side": 0, "classes": 0,
                                           "lvl": 0, "repeatable": False, "rewards": [], "objectives": [],
-                                          "carriers": {}, "coord": None})
+                                          "carriers": {}, "coord": None, "max_rep": None})
         q["name"] = q["name"] or call.name
         if file not in q["files"]:
             q["files"].append(file)
@@ -847,6 +849,9 @@ class ATT:
                     and getattr(self, "uimaps", {}).get(v[2]):
                 q["coord"] = (self.uimaps[v[2]], round(v[0] / 100.0, 4), round(v[1] / 100.0, 4))
         q["repeatable"] = q["repeatable"] or any(k.get(x) == "true" for x in ("repeatable", "isDaily", "isWeekly", "isMonthly"))
+        cap = k.get("maxReputation")
+        if isinstance(cap, LuaTable) and len(cap.items) >= 2 and not q["max_rep"]:
+            q["max_rep"] = tuple(cap.items[:2])
         # (its groups: the items it rewards, its objectives; a class's or a difficulty's part unwrapped)
         stack = list(LuaData.items(k.get("groups")))
         while stack:

@@ -47,7 +47,7 @@ git -C "$cache/eg-link" sparse-checkout set --no-cone \
 	'/data/*/*/loot.json' '/data/*/*/encounters.json' '/data/*/*/vendors.json' '/data/*/*/trainers.json' \
 	'/data/*/*/npcs.json' '/data/*/*/creatures.json' \
 	'/data/*/*/quests.enUS.json' '/data/*/*/item_hotfixes.enUS.json' '/data/*/*/object_details.enUS.json' \
-	'/data/*/*/creature_details.enUS.json'
+	'/data/*/*/creature_details.enUS.json' '/data/*/*/turn_ins.json' '/data/*/*/game_rules.json'
 update "$cache/eg-link" HEAD
 
 openmap_ref=${OPENMAP_REF:-feat/boss-markers}

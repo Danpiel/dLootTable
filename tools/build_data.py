@@ -27,11 +27,14 @@
 #
 # --export FILE writes the dungeons, raids and their bosses' loot as JSON instead (LibForeverLoot's data,
 # github.com/Danpiel/LibForeverLoot); --export-professions FILE the professions, their recipes and where
-# the recipes come from (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions).
+# the recipes come from (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions);
+# --export-factions FILE the factions, what their standings give and the quests that give reputation
+# (LibForeverFactions' data, github.com/Danpiel/LibForeverFactions).
 #
 # usage: python tools/build_data.py --cache <dir>   (tools/fetch_sources.sh fills <dir> first)
 #        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export loot.json
 #        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export-professions professions.json
+#        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export-factions factions.json
 import argparse
 import collections
 import math
@@ -143,6 +146,19 @@ PVP_FACTIONS = {489: (890, 889), 529: (509, 510), 30: (730, 729), 2997: (2799, 2
 HONOR = 1792
 # The class bits WoW Forever has, all of them (1 Warrior .. 1024 Druid; 32, the Death Knight's, not).
 ALL_CLASSES = 1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 1024
+# The races WoW Forever's characters can be (ChrRaces IDs): the classic eight and the Skyborne, the High
+# Order's (95, Alliance) and the Windshapers' (96, Horde); and its classes (ChrClasses IDs).
+FOREVER_RACES = [1, 2, 3, 4, 5, 6, 7, 8, 95, 96]
+FOREVER_CLASSES = [1, 2, 3, 4, 5, 7, 8, 9, 11]
+# The reputation each standing starts at (1 Hated .. 8 Exalted; Exalted ends at 42999), and the names
+# AllTheThings gives the standings.
+STANDING_FLOOR = {1: -42000, 2: -6000, 3: -3000, 4: 0, 5: 3000, 6: 9000, 7: 21000, 8: 42000}
+STANDING_NAMES = {"HATED": 1, "HOSTILE": 2, "UNFRIENDLY": 3, "NEUTRAL": 4, "FRIENDLY": 5, "HONORED": 6,
+                  "REVERED": 7, "EXALTED": 8}
+# Faction.Flags: a track that isn't a reputation (PvP Rank Points, the Legacy Track, test rows).
+# Faction.ReputationFlags: at war, hidden from the reputation window.
+FACTION_TRACK = 0x40
+REP_AT_WAR, REP_HIDDEN = 0x2, 0x4
 DARKMOON_TICKET = 515
 
 # Seasonal quests (QuestSort 22) by the words of their titles and text: which holiday (HolidayNames ID).
@@ -2620,7 +2636,218 @@ class Builder:
         print("exported %d professions, %d recipes, %d recipe items with a source to %s" % (
             len(profs), n_rec, len(recipe_items), path))
 
-    def run(self, export=None, export_professions=None):
+    def export_factions(self, path):
+        """The factions as JSON (LibForeverFactions' tools/make_data.py reads it): { build, emulators
+        (false), standings ({ standing (1 Hated .. 8 Exalted): the reputation it starts at }), factions: [ {
+        id, name (English), names ({ language: name } where it differs), description, descriptions
+        (likewise), parent (its group's faction), header (the group of others), side (1 Alliance, 2 Horde:
+        only that side's races can earn it), starts: [ { races (ChrRaces), classes (ChrClasses; none: every
+        class), base (the reputation a character starts with), flags (Faction.ReputationFlags: 2 at war, 4
+        hidden, 8 hidden by force, 16 peace forced) } ] (the first one that fits a character is its),
+        rewards ([[standing, item]]: what a standing lets one buy or get, as Factions.lua's items),
+        vendors (who sells them) } ], quests: { id: { title, level, min_level, side, classes (bits),
+        repeatable, giver ("n<creature>", "o<object>"), reputation: [[faction, amount]] (what turning it in
+        gives: the quest's tier in the client's QuestFactionReward, or its own amount), caps: [[faction,
+        standing]] (past that standing it gives that faction none: AllTheThings' maxReputation) } }, npcs,
+        objects: { id: { name, place: [uiMap, x, y] } }, items: { id: { name, quality } }, prices: { item:
+        copper } (what vendors ask for a reward, without a reputation's discount) }"""
+        fac = self.wago.by_id("Faction")
+        fac_loc = {loc: self.wago.by_id("Faction", loc) for loc in LOCALES}
+        races = self.wago.by_id("ChrRaces")
+        tiers = {int(r["ID"]): [int(r["Difficulty_%d" % i]) for i in range(10)] for r in self.wago.rows("QuestFactionReward")}
+        bit = {r: int(races[r]["PlayableRaceBit"]) for r in FOREVER_RACES}
+        side_of = {r: 2 if races[r]["Alliance"] == "1" else 1 for r in FOREVER_RACES}
+
+        def starts_of(f):
+            """Faction's four (race mask, class mask, base, flags) rows, for WoW Forever's races and
+            classes: a race mask 0 with a class mask is every race; a class mask 0, every class"""
+            out = []
+            for i in range(4):
+                lo = int(f["ReputationRaceMasks%d_0" % i]) & 0xFFFFFFFF
+                hi = int(f["ReputationRaceMasks%d_1" % i]) & 0xFFFFFFFF
+                cmask = int(f["ReputationClassMask_%d" % i])
+                if not lo and not hi and not cmask:
+                    continue
+                mask = hi << 32 | lo
+                rs = [r for r in FOREVER_RACES if not mask or mask >> bit[r] & 1]
+                cs = [c for c in FOREVER_CLASSES if not cmask or cmask >> (c - 1) & 1]
+                if not rs or not cs:
+                    continue
+                e = {"races": rs, "base": int(f["ReputationBase_%d" % i]), "flags": int(f["ReputationFlags_%d" % i])}
+                if len(cs) < len(FOREVER_CLASSES):
+                    e["classes"] = cs
+                out.append(e)
+            return out
+
+        def side(starts):
+            """1 or 2 when only that side's races can earn it (the others start Hated and at war), else 0"""
+            can = set()
+            for r in FOREVER_RACES:
+                for c in FOREVER_CLASSES:
+                    e = next((e for e in starts if r in e["races"] and c in e.get("classes", FOREVER_CLASSES)), None)
+                    if e is None or not (e["base"] <= STANDING_FLOOR[1] and e["flags"] & REP_AT_WAR):
+                        can.add(side_of[r])
+            return can.pop() if len(can) == 1 else 0
+
+        rewards = {f["id"]: f for f in self.factions}
+        keep = {}
+        for fid, f in sorted(fac.items()):
+            if int(f["ReputationIndex"]) < 0 or int(f["Flags"]) & FACTION_TRACK or f["Name_lang"].startswith("DNT"):
+                continue
+            starts = starts_of(f)
+            # (a profession's specialization, Armorsmithing or Dragonscale Leatherworking, and Battleground
+            # Neutral: hidden from every character, never past Friendly)
+            if not starts or (all(e["flags"] & REP_HIDDEN for e in starts) and int(f["ReputationMax_0"]) <= 3000
+                              and fid not in rewards):
+                continue
+            keep[fid] = starts
+        def word(name):
+            return re.sub(r"[^a-z0-9]", "", name.lower())
+
+        def att_faction(tok):
+            """AllTheThings' faction (FACTION_GNOMEREGAN, FACTION_FOREVER_KIRIN_TOR, or a number) -> ID"""
+            if isinstance(tok, int):
+                return tok if tok in keep else None
+            w = word(re.sub(r"^FACTION_(FOREVER_)?", "", str(tok)))
+            if w in by_word:
+                return by_word[w]
+            hits = [i for n, i in by_word.items() if n.startswith(w)]
+            return hits[0] if len(hits) == 1 else None
+
+        # the quests: what each gives, the quest's tier (QuestFactionReward 1, 2 for the negative ones) or
+        # its own amount (stored times 100)
+        rep_of, unknown = {}, collections.Counter()
+        for qid in sorted(self.q):
+            rep = []
+            for x in ((self.egq.get(qid) or {}).get("rewards") or {}).get("reputation") or []:
+                fid, tier = x.get("factionId"), x.get("tier") or 0
+                if fid not in keep:
+                    continue
+                if x.get("override"):
+                    amount = x["override"] / 100.0
+                    amount = int(amount) if amount == int(amount) else round(amount, 2)
+                elif tier:
+                    row = tiers[1 if tier > 0 else 2]
+                    amount = row[abs(tier)] if abs(tier) < len(row) else 0
+                else:
+                    amount = 0
+                if amount and fid not in [f for f, _ in rep]:
+                    rep.append([fid, amount])
+            if rep:
+                rep_of[qid] = rep
+        # (only the factions a quest gives reputation with or whose standings reward something, and their
+        # groups: the client still has Season of Discovery's Emerald Wardens and classic's unused ones,
+        # Caer Darrow, Moro'gai, Shatterspear Trolls)
+        used = {f for rep in rep_of.values() for f, _ in rep} | {i for i, f in rewards.items() if f["items"]}
+        groups = {int(fac[i]["ParentFactionID"]) for i in used} & set(keep)
+        idle = sorted(fac[i]["Name_lang"] for i in keep if i not in used and i not in groups)
+        if idle:
+            self.note("factions no quest gives reputation with and no standing rewards, left out: %s" % ", ".join(idle))
+        keep = {i: s for i, s in keep.items() if i in used or i in groups}
+        for fid in keep:
+            par = int(fac[fid]["ParentFactionID"])
+            if par and par not in keep:
+                self.note("faction %s's group %d isn't one of the factions" % (fac[fid]["Name_lang"], par))
+        by_word = {word(fac[i]["Name_lang"]): i for i in keep}
+        quests, npcs, objs = {}, set(), set()
+        for qid, rep in sorted(rep_of.items()):
+            q = self.quest_record(qid)
+            rec = {"title": q["t"], "level": q["l"], "reputation": rep}
+            for k, out in (("m", "min_level"), ("f", "side"), ("c", "classes"), ("rep", "repeatable")):
+                if q.get(k):
+                    rec[out] = q[k]
+            giver = next((s for s in q.get("s", []) if s[0] in "no"), None)
+            if giver:
+                rec["giver"] = giver
+                (npcs if giver[0] == "n" else objs).add(int(giver[1:]))
+            cap = (self.att_q.get(qid) or {}).get("max_rep")
+            if cap:
+                fid = att_faction(cap[0])
+                st = cap[1] if isinstance(cap[1], int) else STANDING_NAMES.get(str(cap[1]))
+                if fid and st in STANDING_FLOOR:
+                    rec["caps"] = [[fid, st]]
+                else:
+                    unknown[str(cap)] += 1
+            quests[str(qid)] = rec
+        if unknown:
+            self.note("AllTheThings' maxReputation not understood: %s" % ", ".join(sorted(unknown)))
+
+        children = {int(fac[i]["ParentFactionID"]) for i in keep}
+        out, items = [], set()
+        for fid in sorted(keep, key=lambda i: fac[i]["Name_lang"].strip()):
+            f = fac[fid]
+            rec = {"id": fid, "name": f["Name_lang"].strip()}
+            rec["names"] = {loc: n for loc in LOCALES for n in [(fac_loc[loc].get(fid) or {}).get("Name_lang", "").strip()]
+                            if n and n != rec["name"]}
+            desc = f["Description_lang"].strip()
+            if desc:
+                rec["description"] = desc
+                rec["descriptions"] = {loc: d for loc in LOCALES
+                                       for d in [(fac_loc[loc].get(fid) or {}).get("Description_lang", "").strip()]
+                                       if d and d != desc}
+            if int(f["ParentFactionID"]):
+                rec["parent"] = int(f["ParentFactionID"])
+            if fid in children:
+                rec["header"] = True
+            if side(keep[fid]):
+                rec["side"] = side(keep[fid])
+            rec["starts"] = keep[fid]
+            if fid in rewards and rewards[fid]["items"]:
+                rec["rewards"] = [list(x) for x in rewards[fid]["items"]]
+                items.update(i for _, i in rewards[fid]["items"])
+                if rewards[fid]["vendors"]:
+                    rec["vendors"] = rewards[fid]["vendors"]
+                    npcs.update(rewards[fid]["vendors"])
+            out.append(rec)
+
+        def who(table, kind, ids):
+            res = {}
+            for i in sorted(ids):
+                n = table.get(i)
+                if not n or not n.get("name"):
+                    continue
+                rec = {"name": n["name"]}
+                p = self.place(kind, i)
+                if p:
+                    rec["place"] = list(p)
+                res[str(i)] = rec
+            return res
+
+        # (what players got for the quests they turned in, set against what the quests say; and the
+        # standings' ranges players' games gave)
+        seen = same = 0
+        for data in self.eg.load("turn_ins"):
+            for qid, obs in data.get("quests", {}).items():
+                want = dict(map(tuple, rep_of.get(int(qid), [])))
+                for o in obs:
+                    for r in o.get("rep") or []:
+                        if r.get("factionId") in want and r.get("change") is not None:
+                            seen += 1
+                            same += r["change"] == want[r["factionId"]]
+        if seen:
+            self.note("quests' reputation: %d of %d turn-ins players made paid what the quest says" % (same, seen))
+        for data in self.eg.load("game_rules"):
+            for st, ranges in (data.get("standings") or {}).items():
+                for rg in ranges:
+                    lo = int(rg.split("..")[0])
+                    if STANDING_FLOOR.get(int(st)) != lo:
+                        self.note("standing %s starts at %d in players' games, not %s" % (st, lo, STANDING_FLOOR.get(int(st))))
+
+        data = {
+            "build": self.build, "emulators": False, "standings": {str(k): v for k, v in STANDING_FLOOR.items()},
+            "factions": out, "quests": quests,
+            "npcs": who(self.npcs, "npc", npcs), "objects": who(self.objects, "object", objs),
+            "items": {str(i): {"name": (self.items.get(i) or {}).get("name"), "quality": (self.items.get(i) or {}).get("q")}
+                      for i in sorted(items)},
+            "prices": {str(i): c for i, c in ((i, self.vendor_price(i)) for i in sorted(items)) if c},
+        }
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+            f.write("\n")
+        print("exported %d factions, %d with rewards, %d quests that give reputation to %s" % (
+            len(out), sum(1 for f in out if f.get("rewards")), len(quests), path))
+
+    def run(self, export=None, export_professions=None, export_factions=None):
         self.read_items()
         self.read_loot()
         self.read_instances()
@@ -2633,6 +2860,12 @@ class Builder:
         self.instance_quests()
         self.read_att_things()
         self.read_vendors()
+        if export_factions:
+            self.read_factions()
+            self.export_factions(export_factions)
+            for line in self.report:
+                print("  " + line)
+            return
         self.read_professions()
         if export_professions:
             self.export_professions(export_professions)
@@ -2669,6 +2902,9 @@ def main():
                     help="write the dungeons, raids and their loot as JSON (LibForeverLoot's data), not Data/*.lua")
     ap.add_argument("--export-professions", metavar="FILE",
                     help="write the professions and their recipes as JSON (LibForeverProfessions' data), not Data/*.lua")
+    ap.add_argument("--export-factions", metavar="FILE",
+                    help="write the factions, their rewards and the quests that give reputation as JSON "
+                         "(LibForeverFactions' data), not Data/*.lua")
     ap.add_argument("--build", help="the WoW Forever client build whose tables to read (default: the newest "
                                     "wago.tools has, as tools/sources.py newest-build says)")
     args = ap.parse_args()
@@ -2679,7 +2915,7 @@ def main():
     global GENERATED
     GENERATED = GENERATED % args.build
     print("client build %s" % args.build)
-    Builder(args).run(args.export, args.export_professions)
+    Builder(args).run(args.export, args.export_professions, args.export_factions)
 
 
 if __name__ == "__main__":
