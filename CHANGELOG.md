@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The game's sell price line can go**: a new setting (Settings tab, General, or `/dlt sellprice`)
+  takes the game's own "Sell Price:" line out of item tooltips, for those who see the vendor price
+  from Auctionator or another addon already. It stays by default.
 - **Loot from AtlasLoot Forever where the other sources have none**: the trash of the new dungeons
   and raids gets the items few players have seen drop (The Barrow Deeps: Rootsilk Cuffs, Ring of
   Feral Hunger, Barrow Bastion; Hyjal Summit's six), bosses get the items nobody has seen them drop

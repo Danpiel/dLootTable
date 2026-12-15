@@ -1,6 +1,7 @@
 -- Where an item comes from, in its tooltip: the bosses that drop it (with the chance), the
 -- profession that makes it, the faction that sells it, the PvP rank, the holiday. Three lines at
--- most; Shift shows them all. Off with /dlt tooltip, or in the window's settings.
+-- most; Shift shows them all. Off with /dlt tooltip, or in the window's settings. And the game's
+-- own sell price line, hidden with /dlt sellprice.
 
 local _, ns = ...
 local L = ns.L
@@ -79,6 +80,13 @@ local function OnHidden()
 	ns.ownTooltip = false
 end
 
+-- The game's own "Sell Price:" line, left out of every tooltip while that setting is off (Auctionator
+-- and the like show the price anyway). A line's pre-call that returns true takes the line; the game
+-- can't take one off again, so it's there from the start and asks the setting each time.
+local function HideSellPrice()
+	return ns.db and ns.db.sellPrice == false or nil
+end
+
 ns.On("Login", function()
 	for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
 		if tooltip then
@@ -86,6 +94,10 @@ ns.On("Login", function()
 		end
 	end
 	GameTooltip:HookScript("OnHide", OnHidden)
+	local lines = Enum and Enum.TooltipDataLineType
+	if TooltipDataProcessor and TooltipDataProcessor.AddLinePreCall and lines and lines.SellPrice then
+		TooltipDataProcessor.AddLinePreCall(lines.SellPrice, HideSellPrice)
+	end
 	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
 			if Wanted(tooltip) then

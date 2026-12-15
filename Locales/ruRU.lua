@@ -45,6 +45,7 @@ L["Drag: move it round the minimap"] = "Перетаскивание: перем
 L["Loot beside dungeon maps"] = "Добыча рядом с картами подземелий"
 L["loot beside dungeon maps on or off"] = "включить или выключить добычу рядом с картами подземелий"
 L["Drop sources in item tooltips"] = "Источники добычи в подсказках предметов"
+L["The game's sell price line in item tooltips"] = "Строка игры «Цена продажи» в подсказках предметов"
 L["Flat look (EllesmereUI's colours when it's installed)"] = "Плоский стиль (цвета EllesmereUI, если он установлен)"
 L["Quests of the other faction"] = "Задания другой фракции"
 L["Quests of other classes"] = "Задания других классов"

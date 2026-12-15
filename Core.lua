@@ -20,6 +20,7 @@ local DEFAULTS = {
 	inOpenMap = true,       -- the loot table in OpenMap's dungeon panel, its Loot tab
 	minimap = { hide = false, minimapPos = 215 },   -- the button on the minimap's edge (LibDBIcon's keys)
 	tooltip = true,         -- drop sources in item tooltips
+	sellPrice = true,       -- the game's own "Sell Price:" line in item tooltips (off: hidden)
 	otherFaction = false,   -- quests of the other faction
 	otherClasses = false,   -- quests of other classes
 	collapsed = {},         -- loot sections folded: [map:boss] = true / false
@@ -684,6 +685,8 @@ SlashCmdList.DLOOTTABLE = function(message)
 		ns.SetMinimapButton(ns.db.minimap.hide)
 	elseif command == "tooltip" then
 		SetFlag("tooltip", L["Drop sources in item tooltips"])
+	elseif command == "sellprice" then
+		SetFlag("sellPrice", L["The game's sell price line in item tooltips"])
 	elseif command:match("^group") then
 		-- (the windows' grouping: one named, else the next)
 		local mode = command:match("^group%s+(%a+)$")
@@ -711,6 +714,7 @@ SlashCmdList.DLOOTTABLE = function(message)
 		ns.Print("/dlt dock — " .. L["Loot beside OpenMap's dungeon maps"])
 		ns.Print("/dlt minimap — " .. L["Button on the minimap"])
 		ns.Print("/dlt tooltip — " .. L["Drop sources in item tooltips"])
+		ns.Print("/dlt sellprice — " .. L["The game's sell price line in item tooltips"])
 		ns.Print("/dlt flat — " .. L["Flat look (EllesmereUI's colours when it's installed)"])
 		ns.Print("/dlt group [default | level | skill | class] — " .. L["how every window's lists are grouped"])
 		ns.Print("/dlt reset — " .. L["put the window back in the middle"])

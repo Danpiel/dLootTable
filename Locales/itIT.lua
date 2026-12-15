@@ -45,6 +45,7 @@ L["Drag: move it round the minimap"] = "Trascina: spostalo lungo il bordo della 
 L["Loot beside dungeon maps"] = "Bottino accanto alle mappe delle spedizioni"
 L["loot beside dungeon maps on or off"] = "attiva o disattiva il bottino accanto alle mappe delle spedizioni"
 L["Drop sources in item tooltips"] = "Fonti del bottino nei tooltip degli oggetti"
+L["The game's sell price line in item tooltips"] = "La riga «Prezzo di vendita» del gioco nei tooltip degli oggetti"
 L["Flat look (EllesmereUI's colours when it's installed)"] = "Aspetto piatto (colori di EllesmereUI, se installato)"
 L["Quests of the other faction"] = "Missioni dell'altra fazione"
 L["Quests of other classes"] = "Missioni di altre classi"

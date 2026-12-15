@@ -165,6 +165,7 @@ local function CreateSettings(frame)
 				ns.SetMinimapButton(on)
 			end },
 			{ L["Drop sources in item tooltips"], Flag("tooltip") },
+			{ L["The game's sell price line in item tooltips"], Flag("sellPrice") },
 		} },
 		{ L["Quests"], nil, {
 			{ L["Quests of the other faction"], Flag("otherFaction") },

@@ -880,14 +880,33 @@ C_Map = Namespace({
 C_SuperTrack = Namespace({})
 UiMapPoint = { CreateFromCoordinates = function() return {} end }
 
-Enum = { TooltipDataType = { Item = 0 } }
+Enum = { TooltipDataType = { Item = 0 }, TooltipDataLineType = { SellPrice = 11 } }
+Mock.linePreCalls = {}
 TooltipDataProcessor = {
 	AddTooltipPostCall = function(kind, fn)
 		if kind == 0 then
 			table.insert(Mock.tooltipCalls, fn)
 		end
 	end,
+	AddLinePreCall = function(lineType, fn)
+		Mock.linePreCalls[lineType] = Mock.linePreCalls[lineType] or {}
+		table.insert(Mock.linePreCalls[lineType], fn)
+	end,
 }
+-- whether the game would leave a line of that type out of a tooltip: a pre-call returned true
+function Mock.LineTaken(tooltip, lineType, lineData)
+	for _, fn in ipairs(Mock.linePreCalls[lineType] or {}) do
+		local ok, taken = xpcall(function()
+			return fn(tooltip, lineData or { type = lineType })
+		end, Traceback)
+		if not ok then
+			Mock.Error(taken)
+		elseif taken then
+			return true
+		end
+	end
+	return false
+end
 
 ------------------------------------------------------------------------
 -- The addons dLootTable works with, when a test asks for them

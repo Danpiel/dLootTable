@@ -45,6 +45,7 @@ L["Drag: move it round the minimap"] = "Arrastrar: moverlo alrededor del minimap
 L["Loot beside dungeon maps"] = "Botín junto a los mapas de calabozos"
 L["loot beside dungeon maps on or off"] = "activar o desactivar el botín junto a los mapas de calabozos"
 L["Drop sources in item tooltips"] = "Origen del botín en las descripciones de objetos"
+L["The game's sell price line in item tooltips"] = "La línea «Precio de venta» del juego en las descripciones de objetos"
 L["Flat look (EllesmereUI's colours when it's installed)"] = "Estilo plano (colores de EllesmereUI si está instalado)"
 L["Quests of the other faction"] = "Misiones de la otra facción"
 L["Quests of other classes"] = "Misiones de otras clases"

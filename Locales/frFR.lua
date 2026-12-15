@@ -45,6 +45,7 @@ L["Drag: move it round the minimap"] = "Glisser : le déplacer autour de la mini
 L["Loot beside dungeon maps"] = "Butin à côté des cartes de donjon"
 L["loot beside dungeon maps on or off"] = "activer ou désactiver le butin à côté des cartes de donjon"
 L["Drop sources in item tooltips"] = "Sources de butin dans les infobulles des objets"
+L["The game's sell price line in item tooltips"] = "La ligne « Prix de vente » du jeu dans les infobulles des objets"
 L["Flat look (EllesmereUI's colours when it's installed)"] = "Style plat (couleurs d'EllesmereUI s'il est installé)"
 L["Quests of the other faction"] = "Quêtes de l'autre faction"
 L["Quests of other classes"] = "Quêtes des autres classes"

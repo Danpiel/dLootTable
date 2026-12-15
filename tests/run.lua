@@ -363,7 +363,7 @@ Browser:ShowSettings(false)
 	tab:Click()
 	Check(frame.settings:IsShown() and not frame.nav:IsShown() and not frame.content:IsShown(), "the settings in the lists' place")
 	local parts = frame.settings.parts
-	Check(#parts == 4 and parts[1].checks[2]:IsShown() and parts[2].checks[2]:IsShown(), "the general and quest settings always")
+	Check(#parts == 4 and parts[1].checks[3]:IsShown() and parts[2].checks[2]:IsShown(), "the general and quest settings always")
 	Check(parts[3].title:IsShown() == not plain and parts[3].checks[1]:IsShown() == not plain, "the flat look only with EllesmereUI")
 	Check(parts[4].title:IsShown() and parts[4].checks[1]:IsShown() and parts[4].checks[2]:IsShown(), "OpenMap's settings with OpenMap")
 	local api = OpenMapAPI
@@ -733,6 +733,14 @@ ns.db.tooltip = false
 GameTooltip:SetItemByID(item)
 Check(GameTooltip:NumLines() == 1, "no sources with the tooltip setting off")
 ns.db.tooltip = true
+-- the game's own sell price line: there by default, gone with /dlt sellprice, back with it again
+local SELL_PRICE = Enum.TooltipDataLineType.SellPrice
+Check(ns.db.sellPrice == true and not Mock.LineTaken(GameTooltip, SELL_PRICE), "the game's sell price line by default")
+Mock.Call(SlashCmdList.DLOOTTABLE, "sellprice")
+Check(ns.db.sellPrice == false and Mock.LineTaken(GameTooltip, SELL_PRICE), "/dlt sellprice hides it")
+Check(Mock.LineTaken(ItemRefTooltip, SELL_PRICE), "in every tooltip")
+Mock.Call(SlashCmdList.DLOOTTABLE, "sellprice")
+Check(ns.db.sellPrice == true and not Mock.LineTaken(GameTooltip, SELL_PRICE), "and shows it again")
 
 ------------------------------------------------------------------------
 -- OpenMap
