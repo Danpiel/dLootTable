@@ -22,8 +22,9 @@
 #   - AtlasLoot Forever (GPL-2.0; the facts only, credited, --no-atlasloot leaves them out), as
 #     tools/read_atlasloot.py took them into tools/atlasloot.json: the items each boss, rare, named
 #     creature and instance's trash drop, chances not known (the new instances' trash above all, which
-#     few players have seen drop), where the other sources have none of them; the addon's data only:
-#     the libraries' exports (MIT) leave it out unless --atlasloot names the file;
+#     few players have seen drop), where the other sources have none of them; the exports leave it
+#     out unless --atlasloot names the file (LibForeverLoot's workflow does, crediting it in its
+#     NOTICE.md);
 #   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches or raidbots' copy of
 #     them): the encounters the server adds by hotfix, the new raids' bosses, which the client build's
 #     tables lack.
@@ -416,7 +417,8 @@ class Builder:
         self.qt = QuestieTraces(None if args.no_questie else args.questie or os.path.join(cache, "questie"))
         self.questie = not args.no_questie
         self.needroll = not args.no_needroll
-        # AtlasLoot Forever's loot lists (tools/read_atlasloot.py): the addon's data's, not the libraries'
+        # AtlasLoot Forever's loot lists (tools/read_atlasloot.py): in the addon's data, and in an
+        # export only when --atlasloot names the file (LibForeverLoot's does)
         exporting = args.export or args.export_professions or args.export_factions
         self.al = AtlasLoot(None if args.no_atlasloot or exporting and not args.atlasloot
                             else args.atlasloot or os.path.join(HERE, "atlasloot.json"))
