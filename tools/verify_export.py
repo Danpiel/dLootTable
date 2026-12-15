@@ -11,11 +11,12 @@
 # their map, group-finder activities and encounters (and those encounters' map), names in every
 # language; professions: the skill line, each recipe's spell and its place under the profession,
 # yellow and grey skill, reagents, the item made, the recipe item teaching that spell and the skill it
-# asks; factions: name, parent, description, starting reputation by race, and what each reward asks
-# (MinFactionID, MinReputation). dLootTable's data, besides: the dungeons' levels, group sizes and
-# raids, the bosses' portraits, the level and classes each item asks, the item sets' pieces and
-# bonuses, the PvP ranks' rewards, the battlegrounds, the holidays and their items, the items quests
-# give and ask for. The client has no table of creatures, objects or quests: those stay unchecked.
+# asks, an enchantment's ID (the recipe's or item's spell puts it on) and its SpellItemEnchantment
+# effects (their amounts come from the same tables and stay unchecked); factions: name, parent,
+# description, starting reputation by race, and what each reward asks (MinFactionID, MinReputation).
+# dLootTable's data, besides: the dungeons' levels, group sizes and raids, the bosses' portraits, the
+# level and classes each item asks, the item sets' pieces and bonuses, the PvP ranks' rewards, the
+# battlegrounds, the holidays and their items, the items quests give and ask for. The client has no table of creatures, objects or quests: those stay unchecked.
 #
 # A problem is "missing" (an ID the game hasn't) or "differs" (a value the game has otherwise). With
 # --baseline (the data the last release shipped: a dataset, or an addon's folder), the problems that one
@@ -232,6 +233,26 @@ def check_loot(bz, p, d):
 
 
 # ---------------------------------------------------------------------- LibForeverProfessions
+def check_enchant(bz, p, key, what, spell, rec):
+    """an enchantment's ID, as the spell that puts it on names it (SpellEffect 53), and its effects, as the
+    game's SpellItemEnchantment row has them"""
+    p.checked("enchantments")
+    rows = sorted(bz.by("SpellEffect", "SpellID").get(spell, []), key=lambda e: int(e["EffectIndex"]))
+    game = [int(e["EffectMiscValue_0"]) for e in rows if e["Effect"] == "53"]
+    if rec["enchant"] not in game:
+        p.differs("%s enchant" % key, "%s: enchantment %d here, %s in the game" % (what, rec["enchant"], game or "none"))
+        return
+    row = bz.by_id("SpellItemEnchantment").get(rec["enchant"])
+    if row is None:
+        p.missing("enchantment %d" % rec["enchant"], "%s: the game has no enchantment %d" % (what, rec["enchant"]))
+        return
+    own = [[int(row["Effect_%d" % k]), int(row["EffectArg_%d" % k]), int(row["EffectPointsMin_%d" % k])]
+           for k in range(3) if int(row["Effect_%d" % k])]
+    if rec.get("effects", []) != own:
+        p.differs("%s effects" % key, "%s: enchantment %d's effects %s here, %s in the game"
+                  % (what, rec["enchant"], rec.get("effects", []), own))
+
+
 def check_professions(bz, p, d):
     lines, spells, sets = bz.by_id("SkillLine"), bz.by_id("SpellName"), bz.by_id("ItemSet")
     abilities, reagents, effects = bz.by("SkillLineAbility", "Spell"), bz.by("SpellReagents", "SpellID"), bz.by("SpellEffect", "SpellID")
@@ -296,6 +317,17 @@ def check_professions(bz, p, d):
                                   % (what, r["skill"], ri, game["skill_rank"]))
             if r.get("set") and r["set"] not in sets:
                 p.missing("item set %d" % r["set"], "%s: the game has no item set %d" % (what, r["set"]))
+            if "enchant" in r:
+                check_enchant(bz, p, "recipe %d" % sid, what, sid, r)
+    for k, e in d.get("enchant_items", {}).items():
+        iid = int(k)
+        what = "enchantment item %d" % iid
+        check_item_ref(bz, p, iid, what)
+        if bz.item(iid) is not None and e["spell"] not in bz.item_spells(iid):
+            p.differs("enchant item %d spell" % iid, "%s: spell %d here, the game's item has %s"
+                      % (what, e["spell"], sorted(bz.item_spells(iid)) or "none"))
+            continue
+        check_enchant(bz, p, "enchant item %d" % iid, what, e["spell"], e)
     for k, name in d.get("sets", {}).items():
         sid = int(k)
         p.checked("item sets")
