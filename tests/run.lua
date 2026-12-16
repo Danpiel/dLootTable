@@ -1042,7 +1042,20 @@ local chill, ameth, bandalar, sonya, gloom = bossOf[3491], bossOf[3484], bossOf[
 -- (what AllTheThings lists for them: no one has seen them die yet)
 Check(has(bandalar, 278202) and #bandalar.loot >= 30, "Bandalar's loot from AllTheThings: Dreampiercer")
 local wildKing = bossOf[3349]
-Check(wildKing and has(wildKing, 278427) and not has(wildKing, 280207), "the items the server refuses left out")
+-- (Amalgamation Splitter: the server refused it until client build 71427)
+Check(wildKing and has(wildKing, 278427) and has(wildKing, 280207), "the Wild King's loot from AllTheThings")
+-- (the classic game's world drops, Elder Wizard's Mantle and the like: on a boss only once players saw
+-- them drop there three times, not for the one or two that fell by luck)
+local worldDrops = { [13013] = true, [13008] = true, [13118] = true, [10220] = true, [10267] = true, [12016] = true, [10378] = true }
+for _, inst in ipairs(ns.Instances) do
+	for _, boss in ipairs(inst.bosses) do
+		for i = 1, #(boss.loot or {}), 2 do
+			local item, chance = boss.loot[i], boss.loot[i + 1]
+			Check(not (worldDrops[item] and chance > 0 and chance * (boss.seen or 0) < 250),
+				"a world drop seen once or twice on " .. tostring(boss.name) .. ": " .. item)
+		end
+	end
+end
 Check(ameth and ameth.npc and ameth.npc[1] == 259907 and #ameth.loot >= 20, "a hotfixed boss: its creature and loot")
 -- (an encounter the client's tables gained in build 71427, its loot still AllTheThings')
 local khalith = bossOf[3489]
@@ -1060,19 +1073,34 @@ do
 	end
 	Check(has(trash, 279511) and has(trash, 279512) and has(trash, 278992), "The Barrow Deeps' trash loot from AtlasLoot")
 end
--- (Hyjal's loot AtlasLoot gives no boss for in its Shared loot; the items of that list our data puts
--- on a boss stay there: Council of Thorns' 278259)
+-- (Hyjal's loot AtlasLoot gives no boss for in its Shared loot, until a source says whose it is; none of
+-- it a boss's too)
 do
-	local shared, council
+	local shared
 	for _, boss in ipairs(hyjal.bosses) do
-		if boss.shared then
-			shared = boss
-		elseif boss.name == "Council of Thorns" then
-			council = boss
-		end
+		shared = boss.shared and boss or shared
 	end
-	Check(has(shared, 278223) and has(shared, 280211) and not has(shared, 278259) and has(council, 278259),
-		"Hyjal's loot of no known boss in its Shared loot")
+	for _, item in ipairs({ 278223, 280211, 278407, 278544 }) do
+		local lists = 0
+		for _, boss in ipairs(hyjal.bosses) do
+			lists = lists + (has(boss, item) and 1 or 0)
+		end
+		Check(lists == 1, "Hyjal's " .. item .. " in one list, of a boss or the Shared loot: " .. lists)
+	end
+	Check(shared and #shared.loot > 0, "Hyjal's loot of no known boss in its Shared loot")
+	-- (AllTheThings has Basaltus and what he and Vaelorian drop under the Council of Thorns: ATT_MOVED)
+	local battalion, council = bossOf[3339], bossOf[3347]
+	local function fights(boss, npc)
+		for _, id in ipairs(boss.npc or {}) do
+			if id == npc then
+				return true
+			end
+		end
+		return false
+	end
+	Check(has(battalion, 278259) and has(battalion, 278269) and not has(council, 278259) and not has(council, 278269)
+		and fights(battalion, 250080) and not fights(council, 250080),
+		"Basaltus and his loot in the Time-Lost Battalion")
 end
 -- a dungeon's common loot in its Shared loot, off each boss (The Shaper's Terrace's rare beasts share one set);
 -- a boss's own loot that another creature of its encounter drops stays on the boss

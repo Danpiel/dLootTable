@@ -1,5 +1,5 @@
 {
-"source": {"name": "AtlasLoot Forever (AtlasLoot Classic for WoW: Forever) by Sliccer", "url": "https://www.curseforge.com/wow/addons/atlasloot-forever", "licence": "GPL-2.0", "version": "v1.6.9", "taken": "the item IDs each boss and trash list has (facts only)"},
+"source": {"name": "AtlasLoot Forever (AtlasLoot Classic for WoW: Forever) by Sliccer", "url": "https://www.curseforge.com/wow/addons/atlasloot-forever", "licence": "GPL-2.0", "version": "v1.7.1", "taken": "the item IDs each boss and trash list has (facts only)"},
 "instances": [
   {"key": "Ragefire", "name": "Ragefire", "instance": 389, "forever": false, "bosses": [
     {"name": "Taragaman the Hungerer", "npcs": [11520], "items": [14149, 14148, 14145, 251361, 251362, 251363, 252782], "trash": false},
@@ -488,14 +488,14 @@
     {"name": "Old Gloomlurker", "npcs": [], "items": [278420, 278508, 278413, 278421, 278414, 278503, 278417, 278422, 278510, 278416, 278425, 278418, 278424, 278514, 278426, 278419, 278227, 278226], "trash": false},
     {"name": "Gharalis the Abyssal", "npcs": [], "items": [278441, 278434, 278428, 279491, 278442, 278435, 278430, 278431, 278438, 278436, 279492, 278432, 278545, 278439, 278504, 278433, 280206, 278228, 278440], "trash": false},
     {"name": "Kathris the Haunted", "npcs": [], "items": [279028, 279029, 279030, 278505, 278463, 278449, 278450, 278445, 278474, 278453, 278229], "trash": false},
-    {"name": "Elder Minderel", "npcs": [], "items": [278318, 278312, 278541, 278501, 278313, 278542, 278319, 278480, 278314, 278320, 278315, 278316, 278317, 278222], "trash": false},
-    {"name": "Anara Chillwind", "npcs": [], "items": [278299, 278306, 278307, 278300, 278308, 278302, 278524, 278309, 278301, 278500, 278310, 278303, 278538, 278311, 278304, 278221, 278305], "trash": false},
+    {"name": "Elder Minderel", "npcs": [], "items": [278318, 278312, 278541, 278501, 278313, 278542, 278319, 278480, 278314, 278320, 278315, 278316, 278317, 278222, 278544, 278321, 278322], "trash": false},
+    {"name": "Anara Chillwind", "npcs": [], "items": [278299, 278306, 278307, 278300, 278308, 278302, 278524, 278309, 278301, 278500, 278310, 278303, 278538, 278311, 278304, 278221, 278305, 279487], "trash": false},
     {"name": "Tracker Stillwind", "npcs": [], "items": [279040, 279041, 279042, 278389, 278502, 278390, 278410, 278451, 278411, 278412, 278224, 16665], "trash": false},
-    {"name": "Council of Thorns", "npcs": [], "items": [278455, 279488, 278456, 278443, 279490, 278506], "trash": false},
+    {"name": "Council of Thorns", "npcs": [], "items": [278455, 279488, 278456, 278443, 279490, 278506, 278407, 278457, 278409, 278481, 291869, 278447], "trash": false},
     {"name": "The Wild King", "npcs": [], "items": [279024, 279025, 279026, 280213, 278477], "trash": false},
-    {"name": "Nythus the Dreambound", "npcs": [], "items": [278429, 278464, 278473, 278394, 278475, 278395, 278461, 278405], "trash": false},
-    {"name": "UNCONFIRMED WICH BOSS DROPS THIS", "npcs": [], "items": [279487, 278407, 278448, 278457, 278408, 278409, 278522, 278481, 278544, 278458, 278499, 278321, 278392, 278444, 278452, 278322, 280211, 278507, 278393, 278323, 280205, 278476, 278487, 278454, 278223, 278447, 278427, 278478, 278540, 278460], "trash": false},
-    {"name": "Trash", "npcs": [], "items": [279514, 279515, 279516, 279517, 279518, 279513], "trash": true}
+    {"name": "Nythus the Dreambound", "npcs": [], "items": [278429, 278464, 278473, 278394, 278475, 278395, 278461, 278405, 266151], "trash": false},
+    {"name": "UNCONFIRMED WICH BOSS DROPS THIS", "npcs": [], "items": [278448, 278408, 278522, 278458, 278499, 278392, 278444, 278452, 280211, 278507, 278393, 278323, 280205, 278476, 278487, 278454, 278223, 278427, 278478, 278540, 278460], "trash": false},
+    {"name": "Trash", "npcs": [], "items": [279514, 279515, 279516, 279517, 279518, 279513, 279519], "trash": true}
   ]},
   {"key": "BarrowDeepsRaid", "name": "Barrow Deeps", "instance": null, "forever": true, "bosses": [
     {"name": "Chillhowl", "npcs": [], "items": [278615, 278607, 278616, 278611, 278656, 278657, 279493, 18204, 278555, 278666, 277172], "trash": false},
@@ -503,7 +503,7 @@
     {"name": "Elder Tangleclaw", "npcs": [], "items": [278947, 278958, 278959, 279497, 278960, 278961, 278962, 278668, 278669, 278963, 277175], "trash": false},
     {"name": "Well of Sorrow", "npcs": [], "items": [278928, 279495, 278929, 278930, 278931, 278932, 278933, 278927, 278661, 278667, 277178], "trash": false},
     {"name": "Amethrax", "npcs": [], "items": [278662, 278663, 278914, 279494, 278918, 278919, 278920, 278921, 278614, 278658, 277179], "trash": false},
-    {"name": "Trash", "npcs": [], "items": [279511, 279512, 278992, 18291], "trash": true}
+    {"name": "Trash", "npcs": [], "items": [279511, 279512, 278992, 18291, 278991], "trash": true}
   ]},
   {"key": "OnyxiasLairNew", "name": "Onyxias Lair", "instance": null, "forever": true, "bosses": [
     {"name": "Onyxia", "npcs": [], "items": [279031, 279032, 279033, 279047, 278548, 278552, 278553, 278549, 18205, 17078, 278550, 18813, 17064, 278551, 17068, 17075, 228166, 228162, 228165, 17067], "trash": false}

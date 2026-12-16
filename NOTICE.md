@@ -86,7 +86,7 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
 
 - **AtlasLoot Forever** (AtlasLoot Classic for WoW: Forever, by Sliccer;
   https://www.curseforge.com/wow/addons/atlasloot-forever), its dungeon and raid loot lists
-  (`AtlasLootClassic_DungeonsAndRaids`, version v1.6.9, as `tools/read_atlasloot.py` reads them into
+  (`AtlasLootClassic_DungeonsAndRaids`, version v1.7.1, as `tools/read_atlasloot.py` reads them into
   `tools/atlasloot.json`): which items each boss, rare, named creature and the trash of each dungeon
   and raid drop. Only those facts are used (an item ID under a creature; no code, text, layout or
   drop rates), and only to fill gaps: an item none of the other sources puts in that dungeon is

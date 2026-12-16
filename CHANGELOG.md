@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Random world drops are off the bosses**: the classic game's greens, blues and recipes that any
+  creature of their level may drop were listed as a boss's own after one or two lucky drops, some at
+  50 or 100% (the Spirestone Battle Lord's Arcane Pads, the Lost Dwarves' Swift Boots pattern, four
+  of Jandice Barov's). They're listed only once players saw them drop there at least three times, in
+  a tenth of the kills or more.
+- **Hyjal Summit's loot checked again** with the newest EG Link, AllTheThings and AtlasLoot Forever
+  1.7.1: Basaltus' Seal and Phantom Commander Cloak are the Time-Lost Battalion's, which Basaltus
+  fights in, not the Council of Thorns'. New on their bosses: the Council's Ashleaf Treads,
+  Astralthorn Dagger, Gloves of Flourishing Grace, Nightsaber Leggings, Sacred Glade Talwar and
+  Starsong Circlet, the Restoration of Ala'ro's Snowdrift Bindings and Wildfang Chainmail, Nythus'
+  Twisted Bough of the World Tree, the Wild King's Amalgamation Splitter and Mantle of Malignant
+  Ascension, the trash's Gift of Cenarius, and Ancient Verdict from The Barrow Deeps' trash.
+- **Quests**: Winter Veil's say who they end at, and the raid quest The Wild King Must Die is new.
 - **The game's sell price line can go**: a new setting (Settings tab, General, or `/dlt sellprice`)
   takes the game's own "Sell Price:" line out of item tooltips, for those who see the vendor price
   from Auctionator or another addon already. It stays by default.
