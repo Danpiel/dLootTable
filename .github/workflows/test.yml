@@ -1,6 +1,7 @@
 # On every push and pull request: Lua syntax, LF line endings, and tests/run.lua (the whole addon
-# over a stand-in of the game's API) in English and Russian, with and without EllesmereUI. Then the
-# data (Data/*.lua) against WoW Forever's own tables (tools/verify_export.py: the client build's tables
+# over a stand-in of the game's API) in English and Russian, with and without EllesmereUI, and
+# tests/test_hotfixes.py (the recipes' reagents the server changes by hotfix). Then the data
+# (Data/*.lua) against WoW Forever's own tables (tools/verify_export.py: the client build's tables
 # and the server's hotfixes): a difference the last release's data hasn't fails the run.
 name: Test
 
@@ -52,6 +53,7 @@ jobs:
           lua5.1 tests/run.lua ruRU
           lua5.1 tests/run.lua enUS plain
           lua5.1 tests/run.lua deDE plain
+          python3 tests/test_hotfixes.py
 
       - name: Pick the client build the data was made from
         id: build

@@ -27,7 +27,7 @@
 #     NOTICE.md);
 #   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches or raidbots' copy of
 #     them): the encounters the server adds by hotfix, the new raids' bosses, which the client build's
-#     tables lack.
+#     tables lack, the items it adds or changes, and the recipes' reagents it changes.
 # No private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) goes in, nor anything built from
 # it (pfQuest's database, forever-db): no classic loot tables, no classic quest database.
 #
@@ -1840,6 +1840,21 @@ class Builder:
                 self._era_sparse = {}
         return self._era_sparse
 
+    def spell_reagents(self):
+        """what each spell asks for, { spell: [item, count, item, count, ...] }: the client build's
+        SpellReagents rows, those the server sends by hotfix (tools/hotfixes.json) in place of the
+        client's of the same ID. An item with count 0 is one the spell no longer asks for."""
+        rows = {int(r["ID"]): [int(r["SpellID"])] + [int(r[f % i]) for i in range(8) for f in ("Reagent_%d", "ReagentCount_%d")]
+                for r in self.wago.rows("SpellReagents")}
+        # (None: a row the server removed)
+        rows.update((int(k), v or [0]) for k, v in self.hot.get("SpellReagents", {}).items())
+        out = {}
+        for spell, *pairs in rows.values():
+            asked = [x for it, n in zip(pairs[::2], pairs[1::2]) if it and n for x in (it, n)]
+            if asked:
+                out[spell] = asked
+        return out
+
     def read_professions(self):
         skill = self.wago.by_id("SkillLine")
         parent = {i: int(r["ParentSkillLineID"]) or i for i, r in skill.items()}
@@ -1847,15 +1862,7 @@ class Builder:
         eff = collections.defaultdict(list)
         for r in self.wago.rows("SpellEffect"):
             eff[int(r["SpellID"])].append(r)
-        reag = {}
-        for r in self.wago.rows("SpellReagents"):
-            out = []
-            for i in range(8):
-                it, n = int(r["Reagent_%d" % i]), int(r["ReagentCount_%d" % i])
-                if it and n:
-                    out += [it, n]
-            if out:
-                reag[int(r["SpellID"])] = out
+        reag = self.spell_reagents()
         # recipe items: the craft an item teaches (this build's recipes name it as their learn
         # trigger's spell; older ones cast a spell whose effect learns it); of several items for one
         # craft, one whose source is known, else the first

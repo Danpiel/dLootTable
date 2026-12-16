@@ -3,8 +3,8 @@
 # and LibForeverFactions ship it in dataset/*.json), or dLootTable's own data (Data/*.lua, kind addon:
 # give the addon's folder), against Blizzard's own data for the client build the data names:
 #   - the WoW Forever client's tables (wago.tools' CSVs, as tools/sources.py's Wago reads them);
-#   - the server's hotfixes (tools/hotfixes.json: the items and encounters of raidbots' verified
-#     DBCache.bin, tools/read_hotfixes.py).
+#   - the server's hotfixes (tools/hotfixes.json: the items, encounters and reagents of raidbots'
+#     verified DBCache.bin, tools/read_hotfixes.py).
 # It reads the finished data, not the build's sources, so it also catches what the build got wrong.
 #
 # Checked: every item exists (the Item table or a hotfix) with the game's name and quality; dungeons:
@@ -54,6 +54,7 @@ class Blizzard:
         self.hot_items = {int(k): dict(zip(names, v)) for k, v in hot.get("ItemSparse", {}).items()}
         self.hot_enc_loc = {loc: {int(r["ID"]): r for r in rows} for loc, rows in hot.get("DungeonEncounter", {}).items()}
         self.hot_enc = self.hot_enc_loc.get("enUS", {})
+        self.hot_reagents = {int(k): v for k, v in hot.get("SpellReagents", {}).items()}
         self._memo = {}
 
     def memo(self, key, make):
@@ -119,6 +120,21 @@ class Blizzard:
                     out[int(r["ItemID"])].add(int(e["SpellID"]))
             return out
         return self.memo("item_spells", make).get(iid, set())
+
+    # -------------------------------------------------------------- reagents
+    def reagents(self, sid):
+        """what a spell asks for, [[item, count], ...]: the client's SpellReagents rows, a hotfixed one
+        in place of the client's of its ID. An item with count 0 is one the spell no longer asks for."""
+        def make():
+            rows = {i: (int(r["SpellID"]), [[int(r["Reagent_%d" % k]), int(r["ReagentCount_%d" % k])] for k in range(8)])
+                    for i, r in self.by_id("SpellReagents").items()}
+            for i, hot in self.hot_reagents.items():
+                rows[i] = (hot[0], [hot[k:k + 2] for k in range(1, len(hot), 2)]) if hot else (0, [])
+            out = collections.defaultdict(list)
+            for spell, pairs in rows.values():
+                out[spell] += [p for p in pairs if p[0] and p[1]]
+            return out
+        return self.memo("reagents", make).get(sid, [])
 
     # -------------------------------------------------------------- encounters
     def encounter(self, eid):
@@ -234,7 +250,7 @@ def check_loot(bz, p, d):
 # ---------------------------------------------------------------------- LibForeverProfessions
 def check_professions(bz, p, d):
     lines, spells, sets = bz.by_id("SkillLine"), bz.by_id("SpellName"), bz.by_id("ItemSet")
-    abilities, reagents, effects = bz.by("SkillLineAbility", "Spell"), bz.by("SpellReagents", "SpellID"), bz.by("SpellEffect", "SpellID")
+    abilities, effects = bz.by("SkillLineAbility", "Spell"), bz.by("SpellEffect", "SpellID")
     for prof in d["professions"]:
         pid = prof["id"]
         p.checked("professions")
@@ -266,10 +282,7 @@ def check_professions(bz, p, d):
                 if r["skill"] < int(a["MinSkillLineRank"]):
                     p.differs("recipe %d skill" % sid, "%s: learnt at %d here, the game asks %s" % (what, r["skill"], a["MinSkillLineRank"]))
             # (reagents and the item made: as the spell's own rows have them)
-            game_reagents = []
-            for row in reagents.get(sid, []):
-                game_reagents += [[int(row["Reagent_%d" % i]), int(row["ReagentCount_%d" % i])]
-                                  for i in range(8) if int(row["Reagent_%d" % i])]
+            game_reagents = bz.reagents(sid)
             if sorted(map(tuple, r.get("reagents", []))) != sorted(map(tuple, game_reagents)):
                 p.differs("recipe %d reagents" % sid, "%s: reagents %s here, %s in the game" % (what, r.get("reagents", []), game_reagents))
             for iid, _ in r.get("reagents", []):

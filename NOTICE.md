@@ -105,8 +105,8 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
 - **The game client's tables** (DB2, WoW Forever's newest build; the data's files name theirs),
   read through wago.tools: dungeons, encounters, items, item sets and their bonuses, professions
   and recipes, factions, holidays, and the names of all of them in the game's ten languages
-  (`Data/Names`). The rows the server adds or changes by hotfix (encounters, items) come from a game
-  install's caches and from the hotfix caches raidbots verifies and keeps
+  (`Data/Names`). The rows the server adds or changes by hotfix (encounters, items, recipes'
+  reagents) come from a game install's caches and from the hotfix caches raidbots verifies and keeps
   (https://www.raidbots.com/api/dbcache/verified; `tools/read_hotfixes.py`, `tools/hotfixes.json`). Where in the world each dungeon floor's picture lies
   (`UiMapAssignment`, which WoW Forever's client lacks for dungeons): MoP Classic's tables (build
   5.5.4.71317), which frame the same pictures.

@@ -6,7 +6,9 @@
 #     a boss's name in the player's language where the hotfix gave only one;
 #   - the item rows the server adds or changes by hotfix (ItemSparse), the items the client build's
 #     table hasn't among them: their set, quality, levels, classes, faction (the spec variants of
-#     the Dungeon Set 2 pieces are only there).
+#     the Dungeon Set 2 pieces are only there);
+#   - what the recipes ask for where the server adds or changes it by hotfix (SpellReagents): the
+#     client build's table keeps the old amounts (the flasks' 30 herbs, 20 since 2026-12-11).
 # tools/build_data.py reads hotfixes.json; it is kept in the repo so the data can be rebuilt without
 # the game's caches (the game clears them now and then).
 #
@@ -14,7 +16,8 @@
 # (www.raidbots.com/api/dbcache/verified, an English client's, updated every few hours), --dbcache a
 # DBCache.bin at hand. Either is merged into the hotfixes.json there is: its language's encounters
 # and the item rows are replaced by the cache's, the other languages' encounters and the creatures
-# (the game's creature caches only) kept as they were.
+# (the game's creature caches only) kept as they were. The recipes' reagents are the cache's alone:
+# a row it no longer has is in the client build's table by then, and an old one would hide it.
 #
 # usage: python tools/read_hotfixes.py "E:/World of Warcraft/_forever_" [-o tools/hotfixes.json]
 #        python tools/read_hotfixes.py --raidbots [--build 1.60.1.71346] [-o tools/hotfixes.json]
@@ -32,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # DBCache.bin's table hashes (the hotfix rows carry the table's hash, not its name).
 DUNGEON_ENCOUNTER = 0xFB6E72FC
 ITEM_SPARSE = 0x919BE54E
+SPELL_REAGENTS = 0xAB66C99F
 
 # ItemSparse's fields kept, as (name, offset from the row's end, struct format): its strings come
 # first, so the fixed fields after them sit at the same distance from the end in every row (checked
@@ -43,10 +47,16 @@ ITEM_FIELDS = (
     ("StartQuestID", 278, "<i"), ("RequiredHoliday", 50, "<i"),
 )
 
+# SpellReagents' row: SpellID, Reagent[8], ReagentCount[8], ReagentReCraftCount[8], ReagentSource[8].
+REAGENTS_ROW = struct.Struct("<i8i8h8h8B")
+
 
 def dbcache(path):
-    """(table hash, record ID, status, data) of each hotfix row, in the file's order (version 9)"""
-    b = open(path, "rb").read()
+    """(table hash, record ID, status, data) of each hotfix row, in the file's order (version 9). The
+    status: 1 the row as it is now, 2 the row is gone, 3 the hotfix is (the client's own row stands),
+    4 the server doesn't say"""
+    with open(path, "rb") as f:
+        b = f.read()
     if b[:4] != b"XFTH":
         raise SystemExit("%s: not a DBCache.bin" % path)
     off = 44  # magic, version, build, 32 bytes of verification hash
@@ -96,6 +106,37 @@ def items(path):
     """the ItemSparse rows a hotfix adds or changes, by ID: [the ITEM_FIELDS' values] (a later row
     wins; a row that removes one drops it)"""
     return {k: v for k, v in item_rows(path).items() if v is not None}
+
+
+def reagent_rows(path):
+    """the SpellReagents rows a hotfix adds, changes or removes, by ID: [spell, item, count, item,
+    count, ...], or None for one it removes (a later row wins)"""
+    out = {}
+    for table, rec, status, data in dbcache(path):
+        if table != SPELL_REAGENTS:
+            continue
+        if status == 1 and data:
+            if len(data) != REAGENTS_ROW.size:
+                raise SystemExit("%s: SpellReagents row %d has %d bytes, not %d: the table changed" % (
+                    path, rec, len(data), REAGENTS_ROW.size))
+            spell, *rest = REAGENTS_ROW.unpack(data)
+            out[rec] = [spell] + [x for i in range(8) if rest[i] for x in (rest[i], rest[8 + i])]
+        elif status == 2:
+            out[rec] = None
+        else:
+            out.pop(rec, None)
+    return out
+
+
+def newest_push(path):
+    """the newest hotfix push a cache has rows of: of two caches, the one with the higher is the newer"""
+    with open(path, "rb") as f:
+        b = f.read()
+    newest, off = -1, 44
+    while off + 32 <= len(b):
+        newest = max(newest, struct.unpack_from("<i", b, off + 8)[0])
+        off += 32 + struct.unpack_from("<i", b, off + 24)[0]
+    return newest
 
 
 RAIDBOTS = "https://www.raidbots.com/api/dbcache/verified"
@@ -160,9 +201,11 @@ def Names(creature, encounter):
 
 
 def from_game(game, maps):
-    """every language's encounters, creatures and items, as a game install's caches have them"""
-    result = {"DungeonEncounter": {}, "creatures": {}}
+    """every language's encounters, creatures and items, as a game install's caches have them, and
+    the newest cache's reagents"""
+    result = {"DungeonEncounter": {}, "creatures": {}, "SpellReagents": {}}
     hot_items = {}
+    newest = None
     adb = os.path.join(game, "Cache", "ADB")
     for loc in sorted(os.listdir(adb)):
         path = os.path.join(adb, loc, "DBCache.bin")
@@ -172,6 +215,11 @@ def from_game(game, maps):
         found = items(path)
         hot_items.update({k: v for k, v in found.items() if k not in hot_items})
         print("%s: %d items" % (loc, len(found)))
+        # (reagents are every language's too, but change: a language not played for a while has old ones)
+        push = newest_push(path)
+        if newest is None or push > newest:
+            newest = push
+            result["SpellReagents"] = reagent_rows(path)
         rows = [r for r in encounters(path).values() if r["MapID"] in maps]
         if not rows:
             continue
@@ -190,7 +238,7 @@ def from_game(game, maps):
 
 def merge(result, hot_items, path, loc, maps):
     """one language's DBCache.bin over what there is: its encounters replace the language's, its item
-    rows (added, changed, removed) the items'"""
+    rows (added, changed, removed) the items', its reagents all there were"""
     rows = sorted((r for r in encounters(path).values() if r["MapID"] in maps), key=lambda r: r["ID"])
     if rows:
         result["DungeonEncounter"][loc] = rows
@@ -202,34 +250,38 @@ def merge(result, hot_items, path, loc, maps):
         else:
             added += k not in hot_items
             hot_items[k] = v
-    print("%s %s: %d encounters, %d items (%d new, %d removed)" % (
-        os.path.basename(path), loc, len(rows), len(hot_items), added, removed))
+    result["SpellReagents"] = reagent_rows(path)
+    print("%s %s: %d encounters, %d items (%d new, %d removed), %d rows of reagents" % (
+        os.path.basename(path), loc, len(rows), len(hot_items), added, removed, len(result["SpellReagents"])))
 
 
 def load(path):
-    """what a hotfixes.json holds: (the encounters and creatures, the items)"""
+    """what a hotfixes.json holds: (the encounters, creatures and reagents, the items)"""
     if not os.path.exists(path):
-        return {"DungeonEncounter": {}, "creatures": {}}, {}
+        return {"DungeonEncounter": {}, "creatures": {}, "SpellReagents": {}}, {}
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     hot_items = {int(k): v for k, v in data.pop("ItemSparse", {}).items()}
     data.setdefault("DungeonEncounter", {})
     data.setdefault("creatures", {})
+    data["SpellReagents"] = {int(k): v for k, v in data.get("SpellReagents", {}).items()}
     return data, hot_items
 
 
 def write(result, hot_items, path):
-    # (the items last, one a line: [ITEM_FIELDS' values])
-    text = json.dumps(result, ensure_ascii=False, indent=1, sort_keys=True)
-    rows = ",\n".join('  "%d": %s' % (k, json.dumps(v)) for k, v in sorted(hot_items.items()))
-    text = text[:-2] + ',\n "ItemSparse": {\n' + rows + "\n }\n}"
+    # (the items and reagents last, one a line: [ITEM_FIELDS' values], [spell, item, count, ...])
+    rest = {k: v for k, v in result.items() if k != "SpellReagents"}
+    text = json.dumps(rest, ensure_ascii=False, indent=1, sort_keys=True)[:-2]
+    for table, rows in (("ItemSparse", hot_items), ("SpellReagents", result["SpellReagents"])):
+        text += ',\n "%s": {\n' % table + ",\n".join('  "%d": %s' % (k, json.dumps(v)) for k, v in sorted(rows.items())) + "\n }"
+    text += "\n}"
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text + "\n")
     print("wrote " + path)
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Read the game's hotfixed dungeon encounters and items")
+    ap = argparse.ArgumentParser(description="Read the game's hotfixed dungeon encounters, items and reagents")
     ap.add_argument("game", nargs="?", help="the client's folder, e.g. E:/World of Warcraft/_forever_")
     ap.add_argument("-o", "--out", default=os.path.join(HERE, "hotfixes.json"))
     ap.add_argument("--maps", default="2981,3052", help="the maps whose encounters to keep (comma separated)")
