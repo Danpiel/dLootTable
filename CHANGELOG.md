@@ -1,6 +1,6 @@
 # dLootTable changelog
 
-## Unreleased
+## 1.4.0
 
 - **Random world drops are off the bosses**: the classic game's greens, blues and recipes that any
   creature of their level may drop were listed as a boss's own after one or two lucky drops, some at
@@ -25,7 +25,7 @@
   their loot: Gyth, Solakar Flamewreath and Goraluk Anvilcrack in Upper Blackrock Spire, the
   Stratholme Courier, Death Knight Darkreaver, Knot Thimblejack's cache, Bossman Toof and more,
   with the rares no one has seen fought in WoW Forever yet (Jed Runewatcher, Bannok Grimaxe). Their
-  loot no longer mixes into the trash's. Hyjal Summit's 25 items nobody knows the boss of are in
+  loot no longer mixes into the trash's. Hyjal Summit's 19 items nobody knows the boss of are in
   its Shared loot. These items show no chance until they're seen dropping.
 - **Darkmoon decks with their cards**: the Darkmoon Faire's Items tab puts each deck under a header
   of its own: the deck (it says what it's turned in for), its Darkmoon Card trinket, and its eight
