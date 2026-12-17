@@ -20,15 +20,17 @@
 import collections
 import csv
 import glob
+import http.client
 import json
 import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
-# The build the data was last built from by hand: the floor below newest_build's answer, and its
-# answer when neither wago.tools nor the cache has a newer one.
+# The build the data was last built from by hand: newest_build's answer when wago.tools has no newer
+# one, and never an older one than this.
 BUILD = "1.60.1.71346"
 PRODUCT = "wowf"
 USER_AGENT = "dLootTable data build"
@@ -39,6 +41,25 @@ FRAMES_BUILD = "5.5.4.71317"
 # Discovery's schematics, for the skill their recipes are learnt at)
 ERA_BUILD = "1.15.9.71313"
 LOCALES = ["deDE", "esES", "esMX", "frFR", "itIT", "koKR", "ptBR", "ruRU", "zhCN", "zhTW"]
+
+
+class NotThere(SystemExit):
+    """wago.tools answered, and has no such table or build"""
+
+
+def fetch(url, timeout=60, waits=(10, 30, 60)):
+    """What wago.tools answers. It goes silent for a while now and then, so it's asked again after each of
+    the waits (seconds); only its "no such thing" (400, 404) is an answer at once."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except (OSError, http.client.HTTPException) as e:
+            if wait is None or isinstance(e, urllib.error.HTTPError) and e.code in (400, 404):
+                raise
+            print("warning: %s: %s, asking again in %d s" % (url, e, wait), file=sys.stderr)
+            time.sleep(wait)
 
 
 class Wago:
@@ -55,10 +76,14 @@ class Wago:
         path = os.path.join(self.dir, "%s-%s%s.csv" % (name, self.build, "-" + locale if locale else ""))
         if not os.path.exists(path) or os.path.getsize(path) < 100:
             url = "https://wago.tools/db2/%s/csv?build=%s%s" % (name, self.build, "&locale=" + locale if locale else "")
-            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            data = urllib.request.urlopen(req, timeout=120).read()
+            try:
+                data = fetch(url, timeout=120)
+            except urllib.error.HTTPError as e:
+                if e.code not in (400, 404):
+                    raise
+                raise NotThere("wago.tools has no %s for build %s: %s" % (name, self.build, e))
             if data.startswith(b"{"):
-                raise SystemExit("wago.tools has no %s for build %s: %s" % (name, self.build, data[:200]))
+                raise NotThere("wago.tools has no %s for build %s: %s" % (name, self.build, data[:200]))
             with open(path, "wb") as f:
                 f.write(data)
             time.sleep(0.3)
@@ -71,10 +96,11 @@ class Wago:
         return {int(r["ID"]): r for r in self.rows(name, locale)}
 
     def has(self, name):
-        """whether wago.tools has (or the cache holds) the table for this build"""
+        """whether wago.tools has (or the cache holds) the table for this build; an error when it doesn't
+        answer, which says nothing about the table"""
         try:
             return len(self.rows(name)) > 0
-        except (OSError, ValueError, SystemExit):
+        except NotThere:
             return False
 
 
@@ -84,28 +110,22 @@ def version(build):
 
 def newest_build(cache):
     """WoW Forever's newest client build whose tables wago.tools has: a new patch's items, bosses and
-    names come in without a change here. Offline, the newest one the cache has tables of; never older
-    than BUILD."""
+    names come in without a change here. Never older than BUILD. When wago.tools doesn't say, it stops
+    rather than guess: data from an older build lacks what the newest one brought (four bosses of The
+    Barrow Deeps once). build_data.py --build names a build to go on without it."""
     try:
-        req = urllib.request.Request("https://wago.tools/api/builds", headers={"User-Agent": USER_AGENT})
-        builds = json.load(urllib.request.urlopen(req, timeout=60)).get(PRODUCT) or []
+        builds = json.loads(fetch("https://wago.tools/api/builds")).get(PRODUCT)
+        if not builds:
+            raise ValueError("no builds of %s listed" % PRODUCT)
         newer = sorted({b["version"] for b in builds if b.get("version") and version(b["version"]) > version(BUILD)},
                        key=version, reverse=True)
         # (a build wago.tools has only just seen may not have its tables yet: the one before it then)
-        for build in newer[:3]:
+        for build in newer + [BUILD]:
             if Wago(cache, build).has("DungeonEncounter"):
                 return build
-        if not newer:
-            return BUILD
-    except (OSError, ValueError) as e:
-        print("warning: wago.tools' builds: %s" % e, file=sys.stderr)
-    found = [BUILD]
-    folder = os.path.join(cache, "db2")
-    for name in os.listdir(folder) if os.path.isdir(folder) else ():
-        m = re.match(r"DungeonEncounter-(\d+\.\d+\.\d+\.\d+)\.csv$", name)
-        if m and m.group(1).split(".")[0] == BUILD.split(".")[0]:
-            found.append(m.group(1))
-    return max(found, key=version)
+        raise ValueError("no tables for any build since %s" % BUILD)
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        raise SystemExit("error: wago.tools doesn't say which client build is the newest: %s" % e)
 
 
 class EGLink:

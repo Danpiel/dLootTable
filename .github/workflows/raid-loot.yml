@@ -42,7 +42,10 @@ jobs:
 
       - name: Pick the newest client build
         id: build
-        run: echo "build=$(python3 tools/sources.py newest-build cache)" >> "$GITHUB_OUTPUT"
+        run: |
+          # (on its own line: inside the echo a failure wouldn't stop the step)
+          build=$(python3 tools/sources.py newest-build cache)
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
       - name: Keep the game's tables between runs
         uses: actions/cache@v4

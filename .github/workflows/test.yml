@@ -54,6 +54,7 @@ jobs:
           lua5.1 tests/run.lua enUS plain
           lua5.1 tests/run.lua deDE plain
           python3 tests/test_hotfixes.py
+          python3 tests/test_sources.py
 
       - name: Pick the client build the data was made from
         id: build
