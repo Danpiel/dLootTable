@@ -280,6 +280,21 @@ def enchant_slot(row):
     return None
 
 
+def enchant_slots(row):
+    """every slot an enchantment goes on, as enchant_slot names them: an armor kit's chest, legs, hands
+    and feet, an arcanum's head and legs"""
+    if not row or int(row["EquippedItemClass"]) != 4 or not int(row["EquippedItemInvTypes"]):
+        slot = enchant_slot(row)
+        return [slot] if slot else []
+    invs = int(row["EquippedItemInvTypes"])
+    out = []
+    for inv in sorted(INVTYPES):
+        slot = "INVTYPE_" + INVTYPES[inv]
+        if invs & (1 << inv) and slot not in out:
+            out.append(slot)
+    return out
+
+
 # What a profession's item or enchantment raises, for the groups its pages sort them into (the keys
 # are Views/Common.lua's STATS): a piece of gear's own stats (ItemSparse's, by the share of its
 # budget each takes), what an item does when worn, on a hit or used, or the enchantment (a weapon
@@ -309,6 +324,53 @@ AURA_EFFECTS = (6, 35, 65, 119, 128, 143, 174)
 def school_of(mask):
     """one school's name, or None for all of them (or none known)"""
     return SCHOOLS.get(mask) if mask & 126 != 126 else None
+
+
+# What an enchantment gives, with amounts (LibForeverProfessions' "amounts"; its README lists the
+# keys): SpellItemEnchantment's own stats (kind 5, by ItemStat: these, the ones WoW Forever's
+# enchantments use), resistances (4) and weapon damage (2), and the auras of the spell it casts
+# while worn (kind 3, as most of this client's enchantments are), by SpellEffect.EffectAura and its
+# misc value. A proc (kind 1), a use spell (7) and an aura with no amount to it (a proc trigger, an
+# immunity, a dummy) are not amounts: the build reports them.
+STAT_KEYS = ("str", "agi", "sta", "int", "spi")
+AMOUNT_MODS = {0: ("mana",), 1: ("health",), 3: ("agi",), 4: ("str",), 5: ("int",), 6: ("spi",), 7: ("sta",),
+               12: ("defense",), 38: ("ap", "rap"), 39: ("rap",), 41: ("heal",), 42: ("sp",), 43: ("mp5",),
+               45: ("sp", "heal"), 51: ("res_fire",), 52: ("res_frost",), 53: ("res_holy",), 54: ("res_shadow",),
+               55: ("res_nature",), 56: ("res_arcane",), 84: ("sp_holy",), 85: ("sp_fire",), 86: ("sp_nature",),
+               87: ("sp_frost",), 88: ("sp_shadow",), 89: ("sp_arcane",)}
+AURA_AMOUNTS = {10: ("threat",), 15: ("thorns",), 31: ("speed",), 34: ("health",), 47: ("parry",), 49: ("dodge",),
+                51: ("block",), 52: ("crit",), 54: ("hit",), 55: ("spell_hit",), 57: ("spell_crit",), 65: ("spell_haste",),
+                99: ("ap",), 124: ("rap",), 130: ("mount_speed",), 135: ("heal",), 138: ("haste",),
+                140: ("ranged_haste",), 154: ("stealth",), 158: ("block_value",), 192: ("haste", "ranged_haste"),
+                274: ("block_value",), 290: ("crit",), 319: ("haste",), 342: ("haste", "ranged_haste")}
+CREATURE_TYPES = {1: "beast", 2: "dragonkin", 4: "demon", 8: "elemental", 16: "giant", 32: "undead", 64: "humanoid",
+                  256: "mechanical"}
+SKILL_DEFENSE = 95
+
+
+def aura_keys(e):
+    """what an aura of an enchantment's spell raises: its keys, or None when it is no amount"""
+    a, m = int(e["EffectAura"]), int(e["EffectMiscValue_0"])
+    if a == 29:
+        return list(STAT_KEYS) if m == -1 else ([STAT_KEYS[m]] if 0 <= m < len(STAT_KEYS) else None)
+    if a == 13:
+        if m & 1 or not m & 126:
+            return None
+        return ["sp"] if m & 126 == 126 else ["sp_" + SCHOOLS[b] for b in sorted(SCHOOLS) if m & b]
+    if a in (22, 674):
+        return (["armor"] if m & 1 else []) + ["res_" + SCHOOLS[b] for b in sorted(SCHOOLS) if m & b] or None
+    if a == 30:
+        return ["defense" if m == SKILL_DEFENSE else "skill_%d" % m] if m > 0 else None
+    if a in (35, 85):
+        return [{35: "mana", 85: "mp5"}[a]] if m == 0 else None
+    if a == 59:
+        return ["slay_" + CREATURE_TYPES[b] for b in sorted(CREATURE_TYPES) if m & b] or None
+    return list(AURA_AMOUNTS.get(a, ())) or None
+
+
+def number(text):
+    x = float(text or 0)
+    return int(x) if x.is_integer() else round(x, 2)
 
 
 class Stats:
@@ -375,6 +437,45 @@ class Stats:
             elif kind == 5:
                 out.append(ITEM_MODS.get(arg))
         return out
+
+    def amounts(self, eid):
+        """an enchantment's effects as SpellItemEnchantment has them ([[kind, arg, points]]), what they give
+        as amounts ({ key: amount }, AMOUNT_MODS and aura_keys), and the parts that are no amount (["proc
+        20007", ...]); None when the game has no such enchantment"""
+        en = self.enchants.get(eid)
+        if not en:
+            return None
+        effects, amounts, rest = [], {}, []
+
+        def add(keys, n, part):
+            if not keys or not n:
+                rest.append(part)
+                return
+            for key in keys:
+                amounts[key] = amounts.get(key, 0) + n
+
+        for k in range(3):
+            kind, arg, points = int(en["Effect_%d" % k]), int(en["EffectArg_%d" % k]), int(en["EffectPointsMin_%d" % k])
+            if not kind:
+                continue
+            effects.append([kind, arg, points])
+            if kind == 2:
+                add(["weapon"], points, "weapon damage %d" % points)
+            elif kind == 4:
+                add([RESISTANCES[arg]] if arg in RESISTANCES else None, points, "resistance %d" % arg)
+            elif kind == 5:
+                add(AMOUNT_MODS.get(arg), points, "stat %d" % arg)
+            elif kind == 3:
+                auras = sorted(self.eff.get(arg, []), key=lambda x: int(x["EffectIndex"]))
+                if not auras:
+                    rest.append("spell %d (no effects)" % arg)
+                for e in auras:
+                    keys = aura_keys(e) if int(e["Effect"]) in AURA_EFFECTS else None
+                    add(keys, number(e["EffectBasePointsF"]), "spell %d: aura %s" % (arg, e["EffectAura"])
+                        if int(e["Effect"]) in AURA_EFFECTS else "spell %d: effect %s" % (arg, e["Effect"]))
+            else:
+                rest.append({1: "proc %d", 7: "use spell %d"}.get(kind, "kind %d" % kind + " %d") % arg)
+        return effects, {k: v for k, v in sorted(amounts.items()) if v}, rest
 
     @staticmethod
     def tidy(keys):
@@ -2021,6 +2122,7 @@ class Builder:
         self.made_count = {}   # craft -> how many items one craft makes, when more than one
         self.profs = []
         self.recipe_items = set()
+        self.enchant_gaps = []    # what of the enchantments is no amount, for the report
         for sk in PROFESSIONS:
             rows = []
             seen = set()
@@ -2085,9 +2187,11 @@ class Builder:
                         rec["sl"] = int(row["ContainerSlots"])
                 else:
                     keys = []
-                    for e in eff.get(sid, []):
+                    for e in sorted(eff.get(sid, []), key=lambda x: int(x["EffectIndex"])):
                         if e["Effect"] == "53":
                             keys += stats.enchant(int(e["EffectMiscValue_0"]))
+                            if "en" not in rec:
+                                self.put_enchant(rec, int(e["EffectMiscValue_0"]), stats, "recipe %d" % sid)
                     keys = Stats.tidy(keys)
                     main = len(keys)
                 if keys:
@@ -2097,6 +2201,56 @@ class Builder:
                 rows.append(rec)
             rows.sort(key=lambda r: (r["k"], r.get("y", 0), r["s"]))
             self.profs.append({"id": sk, "icon": int(skill[sk]["SpellIconFileID"]), "name": skill[sk]["DisplayName_lang"], "recipes": rows})
+        self.read_enchant_items(spells, eff, equipped, stats)
+
+    def put_enchant(self, rec, eid, stats, what):
+        """an enchantment's ID (the one item links carry), its SpellItemEnchantment effects and their
+        amounts into a record; what of it is no amount goes into the build's report"""
+        rec["en"] = eid
+        got = stats.amounts(eid)
+        if got is None:
+            self.enchant_gaps.append("%s: enchantment %d, which the game hasn't" % (what, eid))
+            return
+        effects, amounts, rest = got
+        if effects:
+            rec["ef"] = effects
+        else:
+            rest.append("no effects")
+        if amounts:
+            rec["am"] = amounts
+        if rest:
+            self.enchant_gaps.append("%s: enchantment %d %s: %s" % (
+                what, eid, self.wago.by_id("SpellItemEnchantment")[eid]["Name_lang"], ", ".join(rest)))
+
+    def read_enchant_items(self, spells, eff, equipped, stats):
+        """The items that put an enchantment on when used (their spell's SpellEffect 53): armor kits,
+        scopes, shield spikes, weapon chains, arcanums, the Argent Dawn's mantles... Of the many the client
+        has, the ones a recipe here makes or something is known to give (a vendor, a quest, a drop): the
+        client keeps placeholders and items nobody can get yet (the closed raids' rewards). Not the recipe
+        items, whose spell teaches the enchanting recipe."""
+        crafted = {r["i"] for p in self.profs for r in p["recipes"] if r.get("i")}
+        self.enchant_items = {}
+        for iid in sorted(spells):
+            it = self.items.get(iid)
+            if not it or it["cls"] == 9 or not it["name"]:
+                continue
+            for trigger, sid in sorted(spells[iid]):
+                put = [e for e in sorted(eff.get(sid, []), key=lambda x: int(x["EffectIndex"])) if e["Effect"] == "53"]
+                if trigger != "0" or not put:
+                    continue
+                if iid not in crafted and not self.sources_of(iid):
+                    break
+                rec = {"sp": sid, "sl": enchant_slots(equipped.get(sid))}
+                if it["level"] > 1:
+                    rec["lv"] = it["level"]
+                self.put_enchant(rec, int(put[0]["EffectMiscValue_0"]), stats, "item %d %s" % (iid, it["name"]))
+                self.enchant_items[iid] = rec
+                break
+        n_rec = sum(1 for p in self.profs for r in p["recipes"] if "en" in r)
+        self.note("enchantments: %d recipes, %d items that put one on; parts that are no amount (a proc, a "
+                  "spell): %d" % (n_rec, len(self.enchant_items), len(self.enchant_gaps)))
+        for line in self.enchant_gaps:
+            self.note("  " + line)
 
     # ------------------------------------------------------------------ vendors
     def read_vendors(self):
@@ -2906,10 +3060,13 @@ class Builder:
         many one craft makes, when more than one), slot (where an enchantment goes, as INVTYPE_*),
         recipe_item (the item that teaches it), trainer (a trainer teaches it: its price in copper, 0 not
         seen), auto (learnt with the skill), reagents ([[item, count]]), stats, stats_main (what it raises,
-        as Professions.lua's st, sm), set (ItemSet), bag_slots } ] } ], recipe_items: { item: [[kind, id,
-        chance]] (as RecipeSources) }, vendor_prices: { reagent: copper }, npcs, objects: { id: { name,
-        place: [uiMap, x, y] } }, quests: { id: { title, level, side, giver } }, items: { id: { name,
-        quality } }, sets: { id: name } }"""
+        as Professions.lua's st, sm), set (ItemSet), bag_slots, enchant (an enchantment's
+        SpellItemEnchantment ID, as item links carry it), effects ([[kind, arg, points]], that row's), amounts
+        ({ key: amount }: what it gives, Stats.amounts) } ] } ], recipe_items: { item: [[kind, id, chance]]
+        (as RecipeSources) }, enchant_items: { item: { spell (its use spell), enchant, slots ([INVTYPE_*]),
+        level (to use it), effects, amounts } } (the items that put an enchantment on: read_enchant_items),
+        vendor_prices: { reagent: copper }, npcs, objects: { id: { name, place: [uiMap, x, y] } }, quests:
+        { id: { title, level, side, giver } }, items: { id: { name, quality } }, sets: { id: name } }"""
         skill_names = {loc: {i: r["DisplayName_lang"] for i, r in self.wago.by_id("SkillLine", loc).items()} for loc in LOCALES}
         spell_en = {i: r["Name_lang"] for i, r in self.wago.by_id("SpellName").items()}
         spell_names = {loc: {i: r["Name_lang"] for i, r in self.wago.by_id("SpellName", loc).items()} for loc in LOCALES}
@@ -2926,7 +3083,8 @@ class Builder:
                 rec = {"spell": sid, "name": spell_en.get(sid) or "#%d" % sid, "skill": r["k"]}
                 rec["names"] = names(rec["name"], spell_names, sid)
                 for k, out in (("y", "yellow"), ("g", "grey"), ("i", "item"), ("e", "slot"), ("r", "recipe_item"),
-                               ("a", "auto"), ("st", "stats"), ("sm", "stats_main"), ("set", "set"), ("sl", "bag_slots")):
+                               ("a", "auto"), ("st", "stats"), ("sm", "stats_main"), ("set", "set"), ("sl", "bag_slots"),
+                               ("en", "enchant"), ("ef", "effects"), ("am", "amounts")):
                     if r.get(k) is not None:
                         rec[out] = r[k]
                 if sid in self.made_count:
@@ -2952,6 +3110,14 @@ class Builder:
             npcs.update(trainers)
             profs.append({"id": p["id"], "name": p["name"], "names": names(p["name"], skill_names, p["id"]),
                           "icon": p["icon"], "trainers": trainers, "recipes": recs})
+        enchant_items = {}
+        for iid, e in sorted(self.enchant_items.items()):
+            rec = {"spell": e["sp"], "enchant": e["en"]}
+            for k, out in (("sl", "slots"), ("lv", "level"), ("ef", "effects"), ("am", "amounts")):
+                if e.get(k):
+                    rec[out] = e[k]
+            enchant_items[str(iid)] = rec
+            items.add(iid)
         for src in recipe_items.values():
             for s in src:
                 if s[0] in ("v", "d"):
@@ -2990,7 +3156,7 @@ class Builder:
         set_names = self.wago.by_id("ItemSet")
         data = {
             "build": self.build, "emulators": False, "questie": self.questie, "professions": profs,
-            "recipe_items": {str(i): s for i, s in sorted(recipe_items.items())},
+            "recipe_items": {str(i): s for i, s in sorted(recipe_items.items())}, "enchant_items": enchant_items,
             "vendor_prices": {str(i): c for i, c in ((i, self.vendor_price(i)) for i in sorted(reagents)) if c},
             "npcs": who(self.npcs, "npc", npcs), "objects": who(self.objects, "object", objs), "quests": out_quests,
             "items": {str(i): {"name": (self.items.get(i) or {}).get("name"), "quality": (self.items.get(i) or {}).get("q")}
