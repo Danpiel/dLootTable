@@ -1,7 +1,7 @@
 -- The Sets tab: the item sets WoW Forever has (Data/Sets.lua), a page for each class (the player's
 -- opens first) and one for each kind of the sets anyone wears (made by a profession, PvP, dropped,
 -- other). A set on its page: its name and how many of its slots the player has a piece for, its
--- bonuses (those the pieces they wear give, lit), then its pieces, each with where it comes from; a
+-- tier and spec variants, then its pieces, each with where it comes from; a
 -- click opens that (a boss, a recipe, a faction, honor) or puts a waypoint on it (a vendor, a quest's
 -- giver, a creature). The player's side's sets and both sides' come first, the other side's after.
 
@@ -27,10 +27,6 @@ local KINDS = {
 }
 
 local CHECK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
-local ACTIVE, INACTIVE = { 0.1, 1, 0.1 }, { 0.5, 0.5, 0.5 }
-
-local GetSpellDescription = (C_Spell and C_Spell.GetSpellDescription) or _G.GetSpellDescription
-
 local function Header(text, right)
 	return { kind = "header", text = text, right = right }
 end
@@ -122,44 +118,45 @@ function ns.SetWhat(set)
 end
 
 ------------------------------------------------------------------------
--- A set's bonuses
-------------------------------------------------------------------------
-
--- (a bonus whose text the game hasn't loaded yet: asked for, the tab drawn again when it comes)
-local requested = {}
-local spells = CreateFrame("Frame")
-pcall(spells.RegisterEvent, spells, "SPELL_DATA_LOAD_RESULT")
-pcall(spells.RegisterEvent, spells, "SPELL_TEXT_UPDATE")
-spells:SetScript("OnEvent", function(_, _, id)
-	if id and requested[id] then
-		requested[id] = nil
-		ns.SoonRefresh()
-	end
-end)
-
-local function BonusText(spell)
-	local text = GetSpellDescription and GetSpellDescription(spell)
-	if type(text) == "string" and text ~= "" then
-		return text
-	end
-	if not requested[spell] then
-		requested[spell] = true
-		if C_Spell and C_Spell.RequestLoadSpellData then
-			pcall(C_Spell.RequestLoadSpellData, spell)
-		end
-	end
-	return Views.SpellName(spell)
+-- Forever uses a single set ID for the base and all specialised T0.5
+-- pieces. Use confirmed item ranges, never a translated name or slot order.
+local T = ns.ForeverUI.Text
+local roles = {
+	base = T("Base", "Базовый"), damage = T("Damage", "Урон"),
+	heal = T("Healing", "Исцеление"), tank = T("Protection", "Защита"),
+	ret = T("Retribution", "Воздаяние"), shadow = T("Shadow", "Тьма"),
+	balance = T("Balance", "Баланс"), bear = T("Bear", "Медведь"), cat = T("Cat", "Кошка"),
+	enhance = T("Enhancement", "Совершенствование"), elemental = T("Elemental", "Стихии"),
+}
+local variants = {
+	[1667] = { 226772, "balance", "heal", "cat", "bear" },
+	[1669] = { 226881, "damage" }, [1671] = { 226929, "damage" },
+	[1673] = { 226969, "ret", "heal", "tank" }, [1675] = { 226945, "heal", "shadow" },
+	[1676] = { 226825, "damage" }, [1679] = { 227001, "elemental", "heal", "enhance" },
+	[1681] = { 226905, "damage" }, [1778] = { 226857, "damage", "tank" },
+}
+local tierOne = {
+	[2098]="damage", [2099]="damage", [2100]="damage", [2101]="damage",
+	[2102]="damage", [2103]="tank", [2104]="heal", [2105]="shadow",
+	[2106]="ret", [2107]="heal", [2108]="tank",
+	[2109]="heal", [2110]="enhance", [2111]="elemental",
+	[2112]="heal", [2113]="bear", [2114]="balance", [2115]="cat",
+}
+function Views.SetTier(id)
+	if variants[id] then return "T0.5" end
+	if tierOne[id] then return "T1" end
+	if id >= 181 and id <= 189 then return "T0" end
 end
 
-local function BonusLine(count, text)
-	local format = _G.ITEM_SET_BONUS_GRAY
-	if type(format) ~= "string" or not format:find("%d", 1, true) then
-		format = L["(%d) Set: %s"]
-	end
-	return format:format(count, text)
+function Views.SetRole(setID, item)
+	local def = variants[setID]
+	if not def then return roles[tierOne[setID]] end
+	-- Feralheart skips 226800 between the legs and helm.
+	if setID == 1667 and item > 226800 then item = item - 1 end
+	local group = math.floor((item - def[1]) / 8) + 2
+	return roles[group >= 2 and def[group] or "base"]
 end
 
-------------------------------------------------------------------------
 -- Its pieces
 ------------------------------------------------------------------------
 
@@ -167,11 +164,6 @@ end
 local function Has(id)
 	local GetItemCount = (C_Item and C_Item.GetItemCount) or _G.GetItemCount
 	return GetItemCount and (GetItemCount(id, true) or 0) > 0 or false
-end
-
-local function Worn(id)
-	local IsEquippedItem = (C_Item and C_Item.IsEquippedItem) or _G.IsEquippedItem
-	return IsEquippedItem and IsEquippedItem(id) and true or false
 end
 
 -- A waypoint to where a piece no other list holds comes from (SetSources): its first vendor,
@@ -236,21 +228,18 @@ local function PieceEntry(id)
 	})
 end
 
--- A set's entries: its header (how many of its slots the player has a piece for), its bonuses,
+-- A set's entries: its header (how many of its slots the player has a piece for), its variants,
 -- its pieces (those that pass the quality filter and the search: all of them when its name
 -- matches). false when none is shown.
 local function SetEntries(entries, set, filter)
 	local named = Widgets.Matches(filter, Views.SetName(set.id), set.name)
 	local cells = {}
-	local slots, have, worn = {}, {}, 0
+	local slots, have = {}, {}
 	for _, id in ipairs(set.items) do
 		local slot = Views.ItemSection(id)
 		slots[slot] = true
 		if Has(id) then
 			have[slot] = true
-		end
-		if Worn(id) then
-			worn = worn + 1
 		end
 		if Views.ItemShown(id, named and "" or filter) then
 			cells[#cells + 1] = PieceEntry(id)
@@ -270,18 +259,28 @@ local function SetEntries(entries, set, filter)
 	if set.side and set.side ~= (ns.PlayerSide() or 1) then
 		right = ns.SideName(set.side) .. "  " .. right
 	end
-	entries[#entries + 1] = Header(Views.SetName(set.id), right)
-	local bonus = set.bonus or {}
-	for i = 1, #bonus, 2 do
-		entries[#entries + 1] = {
-			kind = "text",
-			text = BonusLine(bonus[i], BonusText(bonus[i + 1])),
-			font = "GameFontHighlightSmall",
-			textColor = worn >= bonus[i] and ACTIVE or INACTIVE,
-		}
-	end
-	for _, cell in ipairs(cells) do
-		entries[#entries + 1] = cell
+	local tier = Views.SetTier(set.id)
+	local title = (tier and tier .. "  ·  " or "") .. Views.SetName(set.id)
+	if tierOne[set.id] then title = title .. "  /  " .. roles[tierOne[set.id]] end
+	entries[#entries + 1] = Header(title, right)
+	local def = variants[set.id]
+	if def then
+		local groups = {}
+		for _, cell in ipairs(cells) do
+			local role = Views.SetRole(set.id, cell.item)
+			groups[role] = groups[role] or {}
+			table.insert(groups[role], cell)
+		end
+		for i = 1, #def do
+			local role = roles[i == 1 and "base" or def[i]]
+			if groups[role] then
+				entries[#entries + 1] = { band = true, text = role, spec = role, height = 24,
+					textColor = ns.ForeverUI.accent, right = tostring(#groups[role]) }
+				for _, cell in ipairs(groups[role]) do entries[#entries + 1] = cell end
+			end
+		end
+	else
+		for _, cell in ipairs(cells) do entries[#entries + 1] = cell end
 	end
 	return true
 end
@@ -331,7 +330,7 @@ Providers.sets = {
 		end
 		return entries
 	end,
-	Content = function(key, filter)
+	Content = function(key, filter, state)
 		filter = filter or ""
 		local class = ClassDef(tonumber(tostring(key):match("^class:(%d+)$")))
 		local kind = KindDef(tostring(key):match("^kind:(%a)$"))
@@ -342,8 +341,9 @@ Providers.sets = {
 		-- other side's after them)
 		local mine = ns.PlayerSide() or 1
 		local first, later = {}, {}
+		local tier = class and state and state.part or "all"
 		for _, set in ipairs(ns.Sets) do
-			if OnPage(set, key) then
+			if OnPage(set, key) and (tier == "all" or Views.SetTier(set.id) == tier) then
 				local list = (set.side and set.side ~= mine) and later or first
 				list[#list + 1] = set
 			end
@@ -358,6 +358,6 @@ Providers.sets = {
 			entries[1] = Note(L["Nothing here matches."])
 		end
 		local title = class and ClassName(class) or kind[2]
-		return title, L["%d sets"]:format(#first + #later), entries
+		return title, L["%d sets"]:format(#first + #later), entries, class and { tiers = true, selected = tier } or nil
 	end,
 }

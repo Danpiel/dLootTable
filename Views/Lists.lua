@@ -105,28 +105,169 @@ local FIT_COLORS = {
 }
 Views.FIT_COLORS = FIT_COLORS
 
+local function LevelText(min, max, world)
+	if world then
+		return ""
+	elseif min == max then
+		return tostring(max)
+	end
+	return min .. "–" .. max
+end
+
+-- A name's words.
+local function Words(s)
+	local t = {}
+	for w in s:gmatch("%S+") do
+		t[#t + 1] = w
+	end
+	return t
+end
+
+-- A name with its first letter a capital (string.upper only knows the Latin letters).
+local CAPITALS = {}
+do
+	local lower = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
+	local upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
+	local letter = "[%z\1-\127\194-\244][\128-\191]*"
+	local caps = {}
+	for c in upper:gmatch(letter) do
+		caps[#caps + 1] = c
+	end
+	local i = 0
+	for c in lower:gmatch(letter) do
+		i = i + 1
+		CAPITALS[c] = caps[i]
+	end
+end
+local function Capital(s)
+	local first, rest = s:match("^([%z\1-\127\194-\244][\128-\191]*)(.*)$")
+	if not first then
+		return s
+	end
+	return (CAPITALS[first] or first:upper()) .. rest
+end
+
+-- The words all of names share at their start (fromEnd: at their end): how many.
+local function SharedWords(lists, fromEnd)
+	local n = 0
+	while true do
+		local word
+		for _, w in ipairs(lists) do
+			local k = fromEnd and #w - n or n + 1
+			if k < 1 or k > #w then
+				return n
+			end
+			if word == nil then
+				word = w[k]
+			elseif w[k] ~= word then
+				return n
+			end
+		end
+		n = n + 1
+	end
+end
+
+-- (the dashes and brackets around a part of a name; the long dashes as whole letters: a character
+-- class takes their bytes one by one, and those are inside the Cyrillic letters too)
+local function Trim(s)
+	s = s:gsub("^[%s%-:(]+", ""):gsub("[%s%-:)]+$", "")
+	s = s:gsub("^–%s*", ""):gsub("^—%s*", ""):gsub("%s*–$", ""):gsub("%s*—$", "")
+	return s
+end
+
+-- What tells each wing of a dungeon from the others: its name less the words they all share at the
+-- start, else at the end, without the dash or brackets ("Graveyard", "East", "Lower"); and the
+-- dungeon's own name: the game's for its map, else the words they share.
+local function WingNames(map, names)
+	local lists = {}
+	for i, name in ipairs(names) do
+		lists[i] = Words(name)
+	end
+	local front = SharedWords(lists, false)
+	local back = front == 0 and SharedWords(lists, true) or 0
+	-- (a common noun the shared end starts with stays with the wing: "Нижняя часть", not "Нижняя")
+	local first = back > 1 and lists[1][#lists[1] - back + 1]
+	local letter = first and first:match("^[%z\1-\127\194-\244][\128-\191]*")
+	if letter and (CAPITALS[letter] or letter:match("^%l$")) then
+		back = back - 1
+	end
+	local wings = {}
+	for i, w in ipairs(lists) do
+		local part = Trim(table.concat(w, " ", front + 1, #w - back))
+		wings[i] = part ~= "" and Capital(part) or names[i]
+	end
+	local own
+	if GetRealZoneText then
+		local ok, zone = pcall(GetRealZoneText, map)
+		if ok and type(zone) == "string" and zone ~= "" then
+			own = zone
+			for _, name in ipairs(names) do
+				if name == zone then
+					own = nil
+				end
+			end
+		end
+	end
+	if not own then
+		local w = lists[1]
+		own = Capital(Trim(front > 0 and table.concat(w, " ", 1, front) or table.concat(w, " ", #w - back + 1, #w)))
+		if own == "" then
+			own = names[1]
+		end
+	end
+	return own, wings
+end
+
+local function InstanceEntry(inst, level, text, indent)
+	local fit = LevelFit(inst, level)
+	return { key = InstanceKey(inst), text = text or ns.InstanceName(inst), inst = inst,
+		right = LevelText(inst.min, inst.max, inst.world), level = fit, fit = fit == "fit",
+		rightColor = FIT_COLORS[fit], indent = indent, wrap = true, wrapRoom = 56 }
+end
+
+-- The dungeons (raids) by their lowest level; the wings of one dungeon (one map: Scarlet Monastery's
+-- four, Dire Maul's three, Blackrock Spire's two) together under its name where the first of them
+-- comes, each by what tells it from the others. A long name takes two lines.
 local function InstanceNav(raids)
 	return function(filter)
 		local entries = {}
 		local level = UnitLevel("player")
+		local shown, wingsOf = {}, {}
 		for _, inst in ipairs(ns.Instances) do
 			if (inst.raid and true or false) == raids and Widgets.Matches(filter, ns.InstanceName(inst), inst.name) then
-				local right
-				if inst.world then
-					right = ""
-				elseif inst.min == inst.max then
-					right = tostring(inst.max)
-				else
-					right = inst.min .. "–" .. inst.max
+				shown[#shown + 1] = inst
+				local wings = wingsOf[inst.map] or {}
+				wingsOf[inst.map] = wings
+				wings[#wings + 1] = inst
+			end
+		end
+		local done = {}
+		for _, inst in ipairs(shown) do
+			local wings = wingsOf[inst.map]
+			if #wings > 1 and not inst.world then
+				if not done[inst.map] then
+					done[inst.map] = true
+					local names, low, high = {}, math.huge, 0
+					for i, w in ipairs(wings) do
+						names[i] = ns.InstanceName(w)
+						low, high = math.min(low, w.min or low), math.max(high, w.max or 0)
+					end
+					local own, short = WingNames(inst.map, names)
+					local fit = LevelFit({ min = low, max = high }, level)
+					entries[#entries + 1] = { kind = "header", text = own, right = LevelText(low, high),
+						rightColor = FIT_COLORS[fit], wing = inst.map }
+					for i, w in ipairs(wings) do
+						entries[#entries + 1] = InstanceEntry(w, level, short[i], 1)
+					end
 				end
-				local fit = LevelFit(inst, level)
-				entries[#entries + 1] = { key = InstanceKey(inst), text = ns.InstanceName(inst), right = right, inst = inst,
-					level = fit, fit = fit == "fit", rightColor = FIT_COLORS[fit] }
+			else
+				entries[#entries + 1] = InstanceEntry(inst, level)
 			end
 		end
 		return entries
 	end
 end
+ns.WingNames = WingNames
 
 Providers.dungeons = { label = L["Dungeons"], instances = true, Nav = InstanceNav(false) }
 Providers.raids = { label = L["Raids"], instances = true, Nav = InstanceNav(true) }

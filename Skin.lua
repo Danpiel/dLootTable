@@ -3,8 +3,8 @@
 --     check boxes), with slim scroll bars in its colours;
 --   * flat: dark panels with thin borders, a line under the chosen tab, slim scroll bars. With
 --     EllesmereUI it's in EllesmereUI's colours, accent and font, and follows their changes;
---     without, the same dark greys with the game's gold.
--- Flat is the default when EllesmereUI is there.
+--     without, the same dark greys with EllesmereUI's default accent (LibForeverUI's palette).
+-- Flat is the default unless explicitly disabled.
 --
 -- Every frame of ours is painted by its kind (Skin:Apply) and painted again when the look changes.
 -- The flat look puts textures of its own over a template's and only fades the template's art
@@ -43,7 +43,7 @@ end
 function Skin:Flat()
 	local flat = ns.db and ns.db.flat
 	if flat == nil then
-		return self:HasEllesmere()
+		return true
 	end
 	return flat and true or false
 end
@@ -78,6 +78,7 @@ function Skin:Accent()
 		if r then
 			return r, g, b
 		end
+		return unpack(ns.ForeverUI.accent)
 	end
 	return GOLD[1], GOLD[2], GOLD[3]
 end
@@ -87,16 +88,7 @@ function Skin:AccentHex()
 	return ("|cff%02x%02x%02x"):format(r * 255, g * 255, b * 255)
 end
 
--- The flat look's colours (EllesmereUI's house colours: its windows' "modern" background, its
--- panels and borders), as { r, g, b, a }.
-local FLAT = {
-	window = { 0.067, 0.067, 0.067, 0.97 },
-	fill = { 0.08, 0.08, 0.08, 0.92 },
-	inset = { 0.04, 0.04, 0.04, 0.85 },
-	input = { 0.02, 0.02, 0.02, 1 },
-	border = { 0.2, 0.2, 0.2, 1 },
-	bar = { 0, 0, 0, 0.35 },
-}
+local FLAT = ns.ForeverUI.style
 
 function Skin:Color(key)
 	local c = FLAT[key]
@@ -342,7 +334,8 @@ local function FadeArt(d, flat)
 	end
 end
 
--- A flat plate on a button: fill, border, a white wash on hover.
+-- A flat plate on a button: fill, a one-pixel border, a white wash on hover. Square corners, as
+-- EllesmereUI draws its own.
 local function Plate(frame, d)
 	if d.fill then
 		return
@@ -411,7 +404,8 @@ function Kinds.Tab(tab, d, flat)
 	if flat then
 		local r, g, b, a = Skin:Color("fill")
 		if d.selected then
-			r, g, b = r + 0.06, g + 0.06, b + 0.06
+			local ar, ag, ab = Skin:Accent()
+			r, g, b = r * .8 + ar * .2, g * .8 + ag * .2, b * .8 + ab * .2
 		end
 		Paint(d.fill, r, g, b, a)
 		PaintBorder(d.border, Skin:Color("border"))
@@ -622,13 +616,13 @@ function Kinds.Window(frame, d, flat)
 	ShowAll(d.border, flat)
 	if flat then
 		Paint(d.fill, Skin:Color("window"))
-		Paint(d.bar, 0, 0, 0, 0.3)
+		Paint(d.bar, 0, 0, 0, 0.25)
 		PaintBorder(d.border, Skin:Color("border"))
 		Paint(d.rule, Skin:Color("border"))
 	end
 	if frame.titleText then
 		if flat then
-			frame.titleText:SetTextColor(1, 1, 1)
+			frame.titleText:SetTextColor(Skin:Accent())
 		else
 			frame.titleText:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 		end

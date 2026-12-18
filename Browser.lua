@@ -15,7 +15,7 @@ local TABS = { "dungeons", "raids", "professions", "factions", "pvp", "sets", "e
 local WIDTH, HEIGHT = 1000, 640
 ns.BROWSER_WIDTH = WIDTH
 local NAV_W = 220
-local TOP = 60
+local TOP = 90
 local PAGE_TOP, PAGE_TABS_TOP = 46, 72   -- (the page's list under its title; under its tabs too)
 local BOTTOM = 36
 
@@ -124,6 +124,10 @@ local function CreatePage(parent)
 		Browser:SetPageTab(key)
 	end)
 	page.tabs[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
+	page.tiers = Widgets.Tabs(page, { { "all", ns.ForeverUI.Text("All", "Все") }, { "T0", "T0" },
+		{ "T0.5", "T0.5" }, { "T1", "T1" } }, function(key) Browser:SetPageTab(key) end)
+	page.tiers[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
+	page.tiers.SetShown(false)
 	page.tabs.SetShown(false)
 	return page
 end
@@ -131,8 +135,11 @@ end
 -- The page's tabs: parts = { selected = key, labels = { [key] = text } } from the tab's Content, or
 -- nil (none: the list right under the title).
 local function ShowPageTabs(page, parts)
-	page.tabs.SetShown(parts ~= nil)
-	if parts then
+	page.tabs.SetShown(parts ~= nil and not parts.tiers)
+	page.tiers.SetShown(parts and parts.tiers or false)
+	if parts and parts.tiers then
+		page.tiers.Select(parts.selected)
+	elseif parts then
 		for key, text in pairs(parts.labels or {}) do
 			page.tabs.SetLabel(key, text)
 		end
@@ -141,13 +148,35 @@ local function ShowPageTabs(page, parts)
 	page.list:SetPoint("TOPLEFT", 0, -(parts and PAGE_TABS_TOP or PAGE_TOP))
 end
 
--- The Settings tab: every setting, in sections, where the lists are. A section that works with
--- another addon (EllesmereUI's colours, OpenMap's maps) only while that addon is there.
-local function CreateSettings(frame)
-	local page = CreateFrame("Frame", nil, frame)
-	page:SetPoint("TOPLEFT", 10, -TOP)
-	page:SetPoint("BOTTOMRIGHT", -10, BOTTOM)
-	Skin:Inset(page)
+-- The previews of the lists' two looks: rows across the list, or cells side by side.
+local function DrawTable(canvas, w)
+	local UI = ns.ForeverUI
+	for i = 0, 3 do
+		local y = 2 + i * 12
+		UI:PreviewBar(canvas, 0, y, 8, 8, .75, true)
+		UI:PreviewBar(canvas, 13, y + 2, w - 13 - 22, 4, .32)
+		UI:PreviewBar(canvas, w - 14, y + 2, 14, 4, .18)
+	end
+end
+
+local function DrawGrid(canvas, w)
+	local UI = ns.ForeverUI
+	local cell = math.floor((w - 8) / 3)
+	for row = 0, 2 do
+		for col = 0, 2 do
+			local x, y = col * (cell + 4), 2 + row * 16
+			UI:PreviewBar(canvas, x, y, 8, 8, .75, true)
+			UI:PreviewBar(canvas, x + 11, y + 1, cell - 11, 3, .32)
+			UI:PreviewBar(canvas, x + 11, y + 6, math.floor((cell - 11) * .6), 2, .18)
+		end
+	end
+end
+
+-- Every setting, in sections, on dLootTable's page of the shared settings window (/daddons). A
+-- section that works with another addon (OpenMap's maps) only while that addon is there.
+local function CreateSettings(parent)
+	local UI, T = ns.ForeverUI, ns.ForeverUI.Text
+	local page = CreateFrame("Frame", nil, parent)
 	local function Flag(key)
 		return function()
 			return ns.db[key]
@@ -166,19 +195,30 @@ local function CreateSettings(frame)
 			end },
 			{ L["Drop sources in item tooltips"], Flag("tooltip") },
 			{ L["The game's sell price line in item tooltips"], Flag("sellPrice") },
+			{ T("Open at the dungeon you're in, at its nearest boss", "Открывать подземелье, в котором вы находитесь, на ближайшем боссе"),
+				function()
+					return ns.db.openHere ~= false
+				end, function(on)
+					ns.db.openHere = on
+				end },
+		} },
+		{ T("Lists", "Списки"), nil, {
+			{ T("How loot, recipes and favorites are listed", "Как показывать добычу, рецепты и избранное"),
+				choice = {
+					{ value = false, title = T("Table", "Таблица"), draw = DrawTable },
+					{ value = true, title = T("Grid", "Сетка"), draw = DrawGrid },
+				},
+				get = function()
+					return ns.db.gridLoot and true or false
+				end,
+				set = function(grid)
+					ns.db.gridLoot = grid or nil
+					ns.Fire("Layout")
+				end },
 		} },
 		{ L["Quests"], nil, {
 			{ L["Quests of the other faction"], Flag("otherFaction") },
 			{ L["Quests of other classes"], Flag("otherClasses") },
-		} },
-		{ "EllesmereUI", function()
-			return Skin:HasEllesmere()
-		end, {
-			{ L["Flat look (EllesmereUI's colours when it's installed)"], function()
-				return Skin:Flat()
-			end, function(on)
-				Skin:SetFlat(on)
-			end },
 		} },
 		{ "OpenMap", function()
 			return ns.HasOpenMapAPI and ns.HasOpenMapAPI()
@@ -189,22 +229,22 @@ local function CreateSettings(frame)
 	}
 	page.parts = {}
 	for _, section in ipairs(sections) do
-		local title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-		title:SetText(section[1])
-		Skin:Font(title)
+		local title = UI:Section(page, section[1])
 		local checks = {}
 		for _, option in ipairs(section[3]) do
-			checks[#checks + 1] = Widgets.Check(page, option[1], option[2], option[3])
+			if option.choice then
+				checks[#checks + 1] = UI:Choice(page, option[1], option.choice, option.get, option.set)
+			else
+				checks[#checks + 1] = UI:Switch(page, option[1], option[2], option[3])
+			end
 		end
 		page.parts[#page.parts + 1] = { title = title, checks = checks, shown = section[2] }
 	end
-	page.credit = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	page.credit:SetJustifyH("LEFT")
+	page.credit = UI:Label(page, 11, UI.style.textDim[4])
 	page.credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] .. "\n" .. ns.version)
-	Skin:Font(page.credit)
-	-- (the sections whose addon is there, one under another)
+	-- (the sections whose addon is there, one under another; each section's rows striped afresh)
 	function page.Layout()
-		local y = -14
+		local y = 0
 		for _, part in ipairs(page.parts) do
 			local on = not part.shown or part.shown() and true or false
 			part.title:SetShown(on)
@@ -213,22 +253,24 @@ local function CreateSettings(frame)
 			end
 			if on then
 				part.title:ClearAllPoints()
-				part.title:SetPoint("TOPLEFT", 18, y)
-				y = y - 26
-				for _, check in ipairs(part.checks) do
+				part.title:SetPoint("TOPLEFT", 0, y)
+				part.title:SetPoint("TOPRIGHT", 0, y)
+				y = y - part.title:GetHeight() - 4
+				for i, check in ipairs(part.checks) do
 					check:ClearAllPoints()
-					check:SetPoint("TOPLEFT", 16, y)
-					y = y - 26
+					check:SetPoint("TOPLEFT", 0, y)
+					check:SetPoint("TOPRIGHT", 0, y)
+					check:SetStripe(i)
+					y = y - check:GetHeight()
 				end
-				y = y - 12
+				y = y - 10
 			end
 		end
 		page.credit:ClearAllPoints()
-		page.credit:SetPoint("TOPLEFT", 18, y - 4)
-		page.credit:SetPoint("TOPRIGHT", -18, y - 4)
+		page.credit:SetPoint("TOPLEFT", 14, y - 6)
+		page.credit:SetPoint("TOPRIGHT", -14, y - 6)
 	end
 	page:SetScript("OnShow", page.Layout)
-	page:Hide()
 	return page
 end
 
@@ -253,23 +295,18 @@ function Browser:Create()
 	frame:Hide()
 	table.insert(UISpecialFrames, "dLootTableFrame")
 	RestorePlace(frame)
-	Skin:Window(frame, "dLootTable")
+	Skin:Window(frame, ns.ForeverUI.Text("Loot tables", "Таблицы добычи"))
 
 	local defs = {}
 	for _, key in ipairs(TABS) do
 		defs[#defs + 1] = { key, ns.Providers[key].label }
 	end
-	defs[#defs + 1] = { "settings", L["Settings"] }
 	frame.tabs = Widgets.Tabs(frame, defs, function(key)
-		if key == "settings" then
-			Browser:ShowSettings(true)
-			return
-		end
 		Browser:ClearSearch()
 		Browser:SelectTab(key)
 	end)
 	-- (on their bottom edge, just above the lists: the game's tabs are taller than the flat ones)
-	frame.tabs[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 14, -(TOP - 2))
+	frame.tabs[1]:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 14, -56)
 
 	frame.search = Widgets.Search(frame, 220, L["Search everything"], function(text)
 		Browser:OnSearch(text)
@@ -278,7 +315,7 @@ function Browser:Create()
 	frame.search:HookScript("OnEditFocusGained", function()
 		ns.WarmItemNames()
 	end)
-	frame.search:SetPoint("TOPRIGHT", -16, -(TOP - 23))
+	frame.search:SetPoint("TOPRIGHT", -14, -62)
 
 	frame.nav = CreateFrame("Frame", nil, frame)
 	frame.nav:SetPoint("TOPLEFT", 10, -TOP)
@@ -322,7 +359,6 @@ function Browser:Create()
 	frame.grouping:SetScript("OnEnter", GroupingEnter)
 	frame.grouping:SetScript("OnLeave", GameTooltip_Hide)
 	frame.grouping:SetPoint("LEFT", frame.quality, "RIGHT", 6, 0)
-	frame.settings = CreateSettings(frame)
 
 	frame.hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 	-- (both ends on the buttons' middle line: 9 up, half of their 22)
@@ -359,7 +395,6 @@ function Browser:Create()
 		if PlaySound and SOUNDKIT then
 			PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
 		end
-		Browser:ShowSettings(false)
 		ns.Fire("BrowserShown", false)
 	end)
 
@@ -385,6 +420,7 @@ function Browser:Create()
 			Browser:Refresh()
 		end
 	end)
+	self:BuildNavigation()
 	self:SelectTab(ns.db.tab)
 end
 
@@ -413,38 +449,32 @@ function Browser:Known(key)
 	return false
 end
 
--- The Settings tab over the lists (on), or the lists again, at the tab they were on.
+-- The settings: dLootTable's page of the settings window all of Danpiel's addons share (/daddons),
+-- over this window (on), or put away (off: only when it's at dLootTable's page).
 function Browser:ShowSettings(on)
-	local frame = self.frame
-	if not frame then
-		return
+	local UI = ns.ForeverUI
+	if on then
+		UI:Menu("dLootTable")
+	elseif self:SettingsShown() then
+		UI.frame:Hide()
 	end
-	on = on and true or false
-	self.settingsShown = on
-	frame.settings:SetShown(on)
-	frame.nav:SetShown(not on)
-	frame.content:SetShown(not on)
-	frame.tabs.Select(on and "settings" or self.tab)
 end
 
--- The window at its Settings tab; again (the tab up): back at the lists.
+function Browser:SettingsShown()
+	local UI = ns.ForeverUI
+	return UI.frame and UI.frame:IsShown() and UI.active == "dLootTable" or false
+end
+
+-- The settings; again (they're up): put away.
 function Browser:ToggleSettings()
-	if self:IsShown() and self.settingsShown then
-		self:ShowSettings(false)
-		return
-	end
-	if not self:IsShown() then
-		ns.Toggle()
-	end
-	self:ShowSettings(true)
+	self:ShowSettings(not self:SettingsShown())
 end
 
 function Browser:SelectTab(tab)
+	self:Remember()
+	self.switching = true
 	if not ns.Providers[tab] then
 		tab = "dungeons"
-	end
-	if self.settingsShown then
-		self:ShowSettings(false)
 	end
 	self.tab = tab
 	ns.db.tab = tab
@@ -467,6 +497,7 @@ function Browser:SelectTab(tab)
 	end
 	self:Select(key)
 	self:ShowLevelFit()
+	self.switching = nil
 end
 
 -- The dungeons (raids) for the player's level in sight without scrolling: the list scrolled to the
@@ -489,6 +520,8 @@ end
 -- Opens key: in a tab with sub-sections, an entry's key opens its first sub-section (or the one
 -- hint is in: a recipe, an item) and unfolds it under the entry, the others folded.
 function Browser:Select(key, hint)
+	self:Remember()
+	self.overlay = nil
 	local provider = self:Provider()
 	local branch
 	if provider.Resolve and key ~= nil then
@@ -510,6 +543,7 @@ end
 -- they cost, where it's learnt. A reagent's recipe opens over that one; Back returns to the page
 -- under each, the list at the recipe.
 function Browser:ShowRecipe(recipe, prof)
+	self.overlay = nil
 	if not (recipe and prof) then
 		return
 	end
@@ -573,6 +607,7 @@ function Browser:RefreshNav()
 			else
 				entry.selected = entry.key == self.key
 			end
+			if self:Provider().instances then entry.height = 26 end
 			entry.onClick = NavClick
 		end
 	end
@@ -590,6 +625,10 @@ end
 function Browser:ShowSelection(keep)
 	local frame = self.frame
 	ShowPageTabs(frame.page, nil)
+	if self.overlay and not self.searchText then
+		self:ShowOverlay(keep)
+		return
+	end
 	if self.searchText then
 		frame.instance:Hide()
 		frame.page:Show()
@@ -657,12 +696,10 @@ function Browser:OnSearch(text)
 		ns.WarmItemNames()
 	end
 	local searching = text and Widgets.Length(text) >= 2 and text or nil
-	if searching and self.settingsShown then
-		self:ShowSettings(false)
-	end
 	if searching == self.searchText then
 		return
 	end
+	if searching then self.overlay = nil end
 	self.searchText = searching
 	self:ShowSelection()
 end
@@ -691,6 +728,9 @@ end
 -- Opens the window at a tab and what's in it (a boss's loot, a quest's chain, a recipe or an
 -- item, on the sub-section they're in).
 function Browser:Open(tab, key, boss, quest, recipe, item)
+	self:Remember()
+	self.opening = true
+	self.overlay = nil
 	if not self.frame then
 		self:Create()
 	end
@@ -700,6 +740,7 @@ function Browser:Open(tab, key, boss, quest, recipe, item)
 		self:SelectTab(tab)
 	end
 	if key ~= nil then
+		if tab == "sets" and item then self.state.sets.part = "all" end
 		self:Select(key, recipe or item)
 		-- (a dungeon opened from elsewhere: in sight in the list, whatever its level)
 		if self:Provider().instances then
@@ -708,6 +749,7 @@ function Browser:Open(tab, key, boss, quest, recipe, item)
 			end)
 		end
 	end
+	self.opening = nil
 	local view = self.frame.instance
 	if boss and view:IsShown() then
 		view:FocusBoss(boss)
@@ -745,7 +787,8 @@ function Browser:Toggle(tab, key)
 	end
 	if tab then
 		self:Open(tab, key)
-	else
+	elseif not (self.OpenHere and self:OpenHere()) then
+		-- (in a dungeon: at it and its nearest boss, Locate.lua)
 		self.frame:Show()
 	end
 end
@@ -753,3 +796,14 @@ end
 function Browser:IsShown()
 	return self.frame and self.frame:IsShown() or false
 end
+
+ns.ForeverUI:Register("dLootTable", ns.ForeverUI.Text("Loot tables", "Таблицы добычи"), function(host)
+	if not host.settings then
+		local page = CreateSettings(host)
+		page:ClearAllPoints()
+		page:SetAllPoints(host)
+		host.settings = page
+	end
+	host.settings:Show()
+	host.settings.Layout()
+end, { subtitle = ns.version })

@@ -80,6 +80,9 @@ Mock.FireEvent("PLAYER_LOGIN")
 Mock.RunTimers()
 Check(ns.db and ns.db.dock == false and ns.db.inOpenMap == true and ns.db.settingsVersion == 3, "saved settings made")
 Check(type(ns.db.minimap) == "table" and ns.db.minimap.hide == false, "the minimap button's settings")
+Check(ns.db.gridLoot == nil, "the lists as a table by default")
+-- (the grid look for the tests that lay out cells side by side; the settings' test switches it)
+ns.db.gridLoot = true
 
 -- the addon's text in every client language: each file the Russian one's keys, in its order, each
 -- with the key's placeholders in theirs (Lua's format has no positions); the player's own in use
@@ -312,15 +315,15 @@ for _, text in ipairs({ "dead", "Thunderfury", "Мёртвые", "Onyxia", "zzzz
 end
 Browser:ClearSearch()
 
--- the look: flat by default with EllesmereUI only, switched both ways (settings and /dlt flat), live
+-- the look: flat by default with or without EllesmereUI, switched both ways (/dlt flat), live; every
+-- switch of the settings (the shared window's dLootTable page) clicked there and back
 local Skin = ns.Skin
-Check(Skin:Flat() == not plain, "flat by default with EllesmereUI only")
-for _, tab in ipairs(frame.tabs) do
-	if tab.key == "settings" then
-		tab:Click()
-	end
-end
-for _, child in ipairs(frame.settings.__children) do
+local UI = ns.ForeverUI
+Check(Skin:Flat() == true, "flat by default with or without EllesmereUI")
+Browser:ToggleSettings()
+local settings = UI.frame and UI.frame.hosts.dLootTable and UI.frame.hosts.dLootTable.settings
+Check(settings ~= nil and Browser:SettingsShown(), "the settings: the shared window at dLootTable's page")
+for _, child in ipairs(settings.__children) do
 	if child.__kind == "CheckButton" then
 		Mock.Run(child, "OnShow")
 		for _ = 1, 2 do
@@ -330,8 +333,8 @@ for _, child in ipairs(frame.settings.__children) do
 		end
 	end
 end
-Check(Skin:Flat() == not plain, "the settings' switches back as they were")
-for _, flat in ipairs({ true, false, not plain }) do
+Check(Skin:Flat() == true and ns.db.openHere ~= false, "the settings' switches back as they were")
+for _, flat in ipairs({ true, false, true }) do
 	Skin:SetFlat(flat)
 	Mock.RunTimers()
 	Check(Skin:Flat() == flat, "the look switched to " .. tostring(flat))
@@ -347,38 +350,83 @@ for _, flat in ipairs({ true, false, not plain }) do
 end
 Mock.Call(SlashCmdList.DLOOTTABLE, "flat")
 Mock.Call(SlashCmdList.DLOOTTABLE, "flat")
-Check(Skin:Flat() == not plain, "/dlt flat twice: as it was")
+Check(Skin:Flat() == true, "/dlt flat twice: as it was")
 Browser:ShowSettings(false)
+Check(not Browser:SettingsShown(), "the settings put away")
 
 ;(function()
-	-- the Settings tab: in the lists' place, every setting; EllesmereUI's and OpenMap's only with their addon
-	local tab
+	-- the settings: a button by Favorites, no tab of their own; the shared window at dLootTable's
+	-- page beside the lists, every setting; OpenMap's only with OpenMap
 	for _, t in ipairs(frame.tabs) do
-		if t.key == "settings" then
-			tab = t
-		end
+		Check(t.key ~= "settings", "no Settings tab")
 	end
-	local before = Browser.tab
-	Check(tab and frame.settingsButton == nil, "a Settings tab, no Settings button at the bottom")
-	tab:Click()
-	Check(frame.settings:IsShown() and not frame.nav:IsShown() and not frame.content:IsShown(), "the settings in the lists' place")
-	local parts = frame.settings.parts
-	Check(#parts == 4 and parts[1].checks[3]:IsShown() and parts[2].checks[2]:IsShown(), "the general and quest settings always")
-	Check(parts[3].title:IsShown() == not plain and parts[3].checks[1]:IsShown() == not plain, "the flat look only with EllesmereUI")
+	Check(frame.settingsButton ~= nil and frame.layout == nil, "a Settings button, no Table/Grid button")
+	frame.settingsButton:Click()
+	Check(Browser:SettingsShown() and frame.nav:IsShown() and frame.content:IsShown(), "the settings in their own window, the lists where they were")
+	local parts = settings.parts
+	Check(#parts == 4 and parts[1].checks[4]:IsShown() and parts[2].checks[1]:IsShown() and parts[3].checks[2]:IsShown(), "the general, list and quest settings always")
 	Check(parts[4].title:IsShown() and parts[4].checks[1]:IsShown() and parts[4].checks[2]:IsShown(), "OpenMap's settings with OpenMap")
 	local api = OpenMapAPI
 	OpenMapAPI = nil
-	frame.settings.Layout()
+	settings.Layout()
 	Check(not parts[4].title:IsShown() and not parts[4].checks[1]:IsShown() and not parts[4].checks[2]:IsShown(), "and not without it")
 	OpenMapAPI = api
-	frame.settings.Layout()
-	Browser:OnSearch("dagger")
-	Check(not frame.settings:IsShown() and frame.nav:IsShown() and frame.content:IsShown(), "a search: the lists back")
-	Browser:ClearSearch()
-	tab:Click()
-	frame.tabs[2]:Click()
-	Check(not frame.settings:IsShown() and frame.nav:IsShown() and Browser.tab == "raids", "another tab: its list")
-	Browser:SelectTab(before)
+	settings.Layout()
+
+	-- the lists' look from the settings' two cards (each with a preview): every list follows at once,
+	-- the loot, a profession's recipes, the favorites
+	local choice = parts[2].checks[1]
+	Check(choice.cards and #choice.cards == 2 and choice.cards[1].canvas and choice.cards[2].canvas, "a card for each look, with its preview")
+	local function MostInALine(list)
+		local most, lines = 0, {}
+		for _, e in ipairs(list.entries) do
+			if e.cell and e._y then
+				lines[e._y] = (lines[e._y] or 0) + 1
+				most = math.max(most, lines[e._y])
+			end
+		end
+		return most
+	end
+	local lw
+	for _, prof in ipairs(ns.Professions) do
+		if prof.id == 165 then
+			lw = prof
+		end
+	end
+	local pages = {
+		function()
+			Browser:Open("dungeons", ns.InstanceKey(ns.Instances[1]))
+			frame.instance:SetTab("loot")
+			-- (the boss with the most loot: groups of more than one)
+			local most
+			for _, boss in ipairs(frame.instance.inst.bosses) do
+				if not most or #(boss.loot or {}) > #(most.loot or {}) then
+					most = boss
+				end
+			end
+			frame.instance:Choose(most)
+			return frame.instance.list
+		end,
+		function()
+			for _, section in ipairs(ns.Views.ProfessionSections(lw).list) do
+				if #section.things >= 6 then
+					Browser:Open("professions", lw.id .. ":" .. section.key)
+					break
+				end
+			end
+			return frame.page.list
+		end,
+	}
+	for _, open in ipairs(pages) do
+		local list = open()
+		list.scroll:SetWidth(800)
+		choice.cards[1]:Click()
+		Check(ns.db.gridLoot == nil and MostInALine(list) == 1, "the table: one to a line")
+		choice.cards[2]:Click()
+		Check(ns.db.gridLoot == true and MostInALine(list) > 1, "the grid: side by side")
+	end
+	frame.settingsButton:Click()
+	Check(not Browser:SettingsShown(), "the button again: the settings put away")
 end)()
 
 ;(function()
@@ -514,6 +562,18 @@ Check(long:Range() > 0, "a list longer than its window")
 if long then
 	Mock.Run(long.scroll, "OnMouseWheel", -1)
 	Check(long.scroll:GetVerticalScroll() > 0, "the wheel scrolls")
+	local oldCtrl, oldShift = IsControlKeyDown, IsShiftKeyDown
+	IsControlKeyDown = function() return true end
+	Mock.Run(long.scroll, "OnMouseWheel", 1)
+	Check(long.scroll:GetVerticalScroll() == 0, "ctrl-wheel to start")
+	IsControlKeyDown = function() return false end
+	IsShiftKeyDown = function() return true end
+	Mock.Run(long.scroll, "OnMouseWheel", -1)
+	Check(long.scroll:GetVerticalScroll() > 0, "shift-wheel pages")
+	IsControlKeyDown = function() return true end
+	Mock.Run(long.scroll, "OnMouseWheel", -1)
+	Check(long.scroll:GetVerticalScroll() == long:Range(), "ctrl-wheel to end")
+	IsControlKeyDown, IsShiftKeyDown = oldCtrl, oldShift
 	long:ScrollBy(1e6)
 	Check(long.scroll:GetVerticalScroll() == long:Range(), "scrolled to the end, no further")
 	Check(long.bar:IsShown(), "a scroll bar for a long list")
@@ -693,9 +753,9 @@ Check(Browser:IsShown(), "the minimap button opens the window")
 Mock.Call(launcher.OnClick, nil, "LeftButton")
 Check(not Browser:IsShown(), "and closes it")
 Mock.Call(launcher.OnClick, nil, "RightButton")
-Check(Browser:IsShown() and frame.settings:IsShown(), "a right-click: the window's settings")
+Check(Browser:SettingsShown(), "a right-click: the settings (the shared window, at dLootTable's page)")
 Mock.Call(launcher.OnClick, nil, "RightButton")
-Check(Browser:IsShown() and not frame.settings:IsShown(), "a right-click again: the settings put away")
+Check(not Browser:SettingsShown(), "a right-click again: the settings put away")
 Browser.frame:Hide()
 Mock.Call(SlashCmdList.DLOOTTABLE, "minimap")
 Check(ns.db.minimap.hide == true and not MinimapShown(), "/dlt minimap hides it")
@@ -1175,7 +1235,6 @@ do
 	-- (nobody has seen them die yet, and AllTheThings lists nothing for them)
 	local lootless = {
 		[2959] = { "Mana Wraith" },
-		[3052] = { "Sonya Darkhallow", "Umbrinoth", "Torment of the Sayaad", "Del'lynar Songwood" },
 	}
 	local function Keys(lists)
 		local set = {}
@@ -1257,8 +1316,11 @@ Check(not bandalar.lang and ns.BossName(bandalar) == (({ ruRU = "Бандала�
 	or "Bandalar, Summit Guardian"),
 	"a hotfixed boss: the hotfix's name in the player's language, else English: " .. ns.BossName(bandalar))
 Check(ns.BossName(sonya) == (locale == "ruRU" and "Соня Священная Тьма" or "Sonya Darkhallow"),
-	"without a creature: the hotfix's name")
-Check(#sonya.loot == 0 and not sonya.npc, "no loot seen from it yet")
+	"the encounter name in the client locale")
+local sonyaBase = #sonya.loot
+Check(sonyaBase >= 14 and sonya.npc[1] == 259912, "Sonya and her raid drops")
+Check(#gloom.loot >= 12 and gloom.npc[1] == 259913, "hidden boss drops")
+Check(#bossOf[3485].loot >= 22 and #bossOf[3485].npc >= 2, "one encounter for Ravus and Darlissa")
 
 -- secret values (in an instance or a fight): a tooltip's name, a boss frame's unit, a loot source
 Mock.secrets["Creature 777001"] = true
@@ -1278,7 +1340,7 @@ do
 	Mock.FireEvent("LOOT_OPENED")
 	Mock.loot = {}
 	Mock.RunTimers()
-	Check(ns.db.looted[secret] == nil and #sonya.loot == 0, "a secret loot source is left out")
+	Check(ns.db.looted[secret] == nil and #sonya.loot == sonyaBase, "a secret loot source is left out")
 	Mock.secrets[secret] = nil
 end
 
@@ -1301,16 +1363,18 @@ Mock.RunTimers()
 local rec = ns.db.drops[3490]
 Check(rec and rec.w == 1 and rec.i[280001] == 1 and rec.i[280002] == 1, "a corpse counts once")
 Check(not ns.db.drops.n12345, "trash isn't a boss")
-Check(#sonya.loot == 4 and sonya.loot[2] == 100 and sonya.own and sonya.own[280001] and sonya.ownSeen == 1, "the boss's loot: what the player saw")
+Check(#sonya.loot == sonyaBase + 4 and sonya.loot[sonyaBase + 2] == 100 and sonya.own and sonya.own[280001] and sonya.ownSeen == 1, "the boss's loot: what the player saw")
 local sources = ns.Views.Sources(280001)
 Check(sources and sources[1].boss == sonya, "the item's source: that boss")
 
 Mock.loot = { { item = 280001, quality = 4, sources = { "Creature-0-1-3052-4-999001-0000F" } } }
 Mock.FireEvent("LOOT_OPENED")
 Mock.RunTimers()
-Check(rec.w == 2 and sonya.loot[1] == 280001 and sonya.loot[2] == 100 and sonya.loot[4] == 50, "chances over the player's windows")
+Check(rec.w == 2 and sonya.loot[sonyaBase + 1] == 280001 and sonya.loot[sonyaBase + 2] == 100 and sonya.loot[sonyaBase + 4] == 50, "chances over the player's windows")
 
 -- a chest a moment after a boss with no creature counts for it; a herb or a late chest doesn't
+local knownNPC = gloom.npc
+gloom.npc = nil  -- simulate a new encounter before its creature has been identified
 Mock.FireEvent("ENCOUNTER_END", 3488, "x", 0, 10, 1)
 Mock.loot = { { item = 280010, quality = 4, sources = { "GameObject-0-1-3052-4-500000-0000C" } } }
 Mock.FireEvent("LOOT_OPENED")
@@ -1320,6 +1384,7 @@ Mock.now = Mock.now + 600
 Mock.loot = { { item = 280011, quality = 4, sources = { "GameObject-0-1-3052-4-500001-0000E" } } }
 Mock.FireEvent("LOOT_OPENED")
 Mock.RunTimers()
+gloom.npc = knownNPC
 rec = ns.db.drops[3488]
 Check(rec and rec.w == 1 and rec.i[280010] == 1 and not rec.i[2447] and not rec.i[280011], "a boss's chest, not a herb or a later one")
 Check(gloom.own and gloom.own[280010], "the chest's loot on the boss")
@@ -2934,7 +2999,7 @@ end)()
 end)()
 
 -- item sets: a page for each class (the player's opens first) and for each kind of the sets anyone
--- wears; a set: its header (the slots the player has a piece for), its bonuses (lit when worn), its
+-- wears; a set: its header (the slots the player has a piece for), its variants, its
 -- pieces with where each comes from, a click opening that; the player's side's sets before the
 -- other side's; the search finds a set and opens its page at it. The battlegrounds: both sides'
 -- factions with their quartermasters, the player's side's first; what honor buys, by side.
@@ -2990,7 +3055,7 @@ end)()
 		end
 	end
 	Check(keys[1] == "class:1" and keys[#keys]:match("^kind:"), "the classes, then the sets anyone wears: " .. table.concat(keys, " "))
-	-- a set's page: its header, bonuses, pieces with their sources; the Horde's after the Alliance's
+	-- a set's page: its header, variants, pieces with their sources; the Horde's after the Alliance's
 	local entries = frame.page.list.entries
 	Check(entries[1].kind == "header" and entries[1].right:match("^0/%d+$"), "a set's header: no piece of it yet")
 	local headers, pieces, bonuses, hordeAt = 0, 0, 0, nil
@@ -3008,7 +3073,7 @@ end)()
 			Check(entry.sub2 ~= nil and entry.sub2 ~= "", "a piece: where it comes from")
 		end
 	end
-	Check(headers > 5 and pieces > 30 and bonuses > 5, ("a warrior's sets: %d, %d pieces, %d bonuses"):format(headers, pieces, bonuses))
+	Check(headers > 5 and pieces > 30 and bonuses == 0, ("a warrior's sets: %d, %d pieces, %d bonuses"):format(headers, pieces, bonuses))
 	Check(hordeAt ~= nil, "the Horde's sets marked")
 	for i = hordeAt or 1, #entries do
 		local entry = entries[i]
@@ -3036,29 +3101,22 @@ end)()
 	end
 	Check(checked and entries[1].right:match("^1/%d+$"), "a piece the player has: checked, counted")
 	C_Item.GetItemCount = GetItemCount
-	-- worn: its bonuses lit
-	local IsEquippedItem = C_Item.IsEquippedItem
-	local worn = {}
-	C_Item.IsEquippedItem = function(id)
-		return worn[id] == true
-	end
-	local top
-	for _, set in ipairs(ns.Sets) do
-		if Views.SetName(set.id) == entries[1].text then
-			top = set
+	-- Specialisations are separate groups, with all eight slots of each variant.
+	local _, _, variants = ns.Providers.sets.Content("class:11", "", { part = "T0.5" })
+	local groups, seen, role = {}, {}, nil
+	for _, entry in ipairs(variants) do
+		if entry.spec then role = entry.spec end
+		if entry.item then
+			Check(role and not seen[entry.item], "one group per piece")
+			seen[entry.item] = true
+			groups[role] = (groups[role] or 0) + 1
 		end
 	end
-	for _, id in ipairs(top.items) do
-		worn[id] = true
-	end
-	Browser:Refresh()
-	for _, entry in ipairs(frame.page.list.entries) do
-		if entry.kind == "text" then
-			Check(entry.textColor[2] == 1, "a worn set's bonuses lit")
-			break
-		end
-	end
-	C_Item.IsEquippedItem = IsEquippedItem
+	local n = 0
+	for _, count in pairs(groups) do n = n + 1; Check(count == 8, "eight pieces per variant") end
+	Check(n == 5, "four druid specs and base")
+	local _, _, raid = ns.Providers.sets.Content("class:11", "", { part = "T1" })
+	Check(raid[1].text:find("T1", 1, true), "tier one only")
 	Browser:Refresh()
 	-- a piece clicked: its source opened (a boss, a recipe, a faction, honor)
 	for _, entry in ipairs(frame.page.list.entries) do
@@ -3182,6 +3240,218 @@ if Mock.skin then
 	table.sort(kinds)
 	print("  EllesmereUI skin calls: " .. table.concat(kinds, ", "))
 end
+-- The dungeons list: by level, the wings of one dungeon together under its name (Scarlet
+-- Monastery's four, Dire Maul's three, Blackrock Spire's and Stratholme's two), each by its own part
+-- of the name, a long name in two lines where one doesn't hold it.
+;(function()
+	local nav = ns.Providers.dungeons.Nav("")
+	local seen, last, headers = {}, nil, 0
+	for i, e in ipairs(nav) do
+		if e.inst then
+			local map = e.inst.map
+			Check(not seen[map] or last == map, "a dungeon's wings one after another")
+			seen[map], last = true, map
+			Check(e.wrap == true and e.wrapRoom, "a long name may take two lines")
+		else
+			headers = headers + 1
+			Check(e.kind == "header" and nav[i + 1] and nav[i + 1].inst and nav[i + 1].inst.map == e.wing
+				and nav[i + 1].indent == 1, "a dungeon's name over its wings, indented")
+			last = e.wing
+		end
+	end
+	Check(headers == 4, "four dungeons in wings")
+	if locale == "enUS" then
+		local texts = {}
+		for _, e in ipairs(nav) do
+			texts[e.text] = true
+		end
+		Check(texts["Scarlet Monastery"] and texts.Graveyard and texts.Cathedral and texts["Dire Maul"] and texts.East
+			and texts["Blackrock Spire"] and texts.Lower and texts.Upper and texts["Main Gate"], "the wings by their own part of the name")
+	end
+	local own, wings = ns.WingNames(229, { "Нижняя часть пика Черной горы", "Верхняя часть пика Черной горы" })
+	Check(wings[1] == "Нижняя часть" and wings[2] == "Верхняя часть" and own == "Пика Черной горы", "Russian wings: the common noun with the wing")
+	own, wings = ns.WingNames(189, { "Монастырь Алого ордена: собор", "Монастырь Алого ордена: кладбище" })
+	Check(own == "Монастырь Алого ордена" and wings[1] == "Собор" and wings[2] == "Кладбище", "Russian wings: a capital, the letters whole")
+	-- the list's rows taller for two lines (the mock's text: 6 pixels a letter, 14 a line)
+	local list = Widgets.List(frame.content)
+	list.scroll:SetWidth(200)
+	local long = { key = 1, text = "A very long dungeon name that takes two lines", wrap = true, wrapRoom = 56, height = 26 }
+	local short = { key = 2, text = "Short", wrap = true, wrapRoom = 56, height = 26 }
+	list:SetEntries({ short, long })
+	Check(short._h == 26, "a short name: one line")
+end)()
+
+-- The bosses in the order they're killed (Data/BossOrder.lua, AtlasLoot Forever's), the shared loot
+-- and trash after them
+;(function()
+	for _, inst in ipairs(ns.Instances) do
+		local order = ns.BossOrder[inst.name]
+		if order then
+			local rank, last, extra = {}, 0, false
+			for i, name in ipairs(order) do
+				rank[name] = i
+			end
+			for _, boss in ipairs(inst.bosses) do
+				if boss.shared or boss.trash or boss.rare then
+					extra = true
+				else
+					Check(not extra, inst.name .. ": the shared loot, trash and rares after the bosses")
+					if rank[boss.name] then
+						Check(rank[boss.name] > last, inst.name .. ": " .. boss.name .. " in the order they're killed")
+						last = rank[boss.name]
+					end
+				end
+			end
+		end
+	end
+	local deadmines
+	for _, inst in ipairs(ns.Instances) do
+		if inst.name == "Deadmines" then
+			deadmines = inst
+		end
+	end
+	local at = {}
+	for i, boss in ipairs(deadmines.bosses) do
+		at[boss.name] = i
+	end
+	Check(at["Rhahk'Zor"] < at.Sneed and at.Sneed < at["Captain Greenskin"] and at.Cookie < at["Edwin VanCleef"], "the Deadmines: the way in, Cookie before VanCleef")
+end)()
+
+-- Where the player is: the window opens at the dungeon they're in (its wing) at its nearest boss:
+-- a boss in sight, else the first not killed on their floor, else the first not killed
+;(function()
+	local Locate = ns.Locate
+	local saved = { IsInInstance, GetInstanceInfo, UnitGUID, C_Map.GetBestMapForUnit, C_Map.GetMapGroupID, C_Map.GetMapGroupMembersInfo }
+	local map, lfg, units, here = 189, nil, {}, nil
+	IsInInstance = function() return true, "party" end
+	GetInstanceInfo = function() return "Scarlet Monastery", "party", 1, "Normal", 5, 0, false, map, 5, lfg end
+	UnitGUID = function(unit) return units[unit] end
+	C_Map.GetBestMapForUnit = function() return here end
+	C_Map.GetMapGroupID = function() return 7 end
+	C_Map.GetMapGroupMembersInfo = function()
+		local floors = {}
+		for i, floor in ipairs(ns.DungeonMaps[map]) do
+			floors[i] = { mapID = 900 + i, name = floor.name .. "?", relativeHeightIndex = i }
+		end
+		return floors
+	end
+	local function Wing(name)
+		for _, inst in ipairs(ns.Instances) do
+			if inst.name == name then
+				return inst
+			end
+		end
+	end
+	local function Boss(inst, name)
+		for _, boss in ipairs(inst.bosses) do
+			if boss.name == name then
+				return boss
+			end
+		end
+	end
+	local armory, library = Wing("Scarlet Monastery - Armory"), Wing("Scarlet Monastery - Library")
+	-- Herod targeted: the Armory, Herod
+	units.target = ("Creature-0-1-189-1-%d-00001234AB"):format(Boss(armory, "Herod").npc[1])
+	local tab, key, boss = Locate:Here()
+	Check(tab == "dungeons" and key == ns.InstanceKey(armory) and boss.name == "Herod", "a boss targeted: its wing, that boss")
+	-- nothing in sight, on the Library's floor: the Library's first boss, then the next once it's killed
+	units.target = nil
+	here = 900 + library.floors[1]
+	tab, key, boss = Locate:Here()
+	local first = Locate:NextBoss(library, library.floors[1])
+	Check(key == ns.InstanceKey(library) and boss == first and boss == library.bosses[1], "on a wing's floor: its first boss")
+	Mock.FireEvent("ENCOUNTER_END", first.enc, first.name, 1, 5, 1)
+	tab, key, boss = Locate:Here()
+	Check(boss ~= first and boss == library.bosses[2], "the first killed: the next one")
+	-- the window opened there, with the setting on; not with it off
+	Browser.frame:Hide()
+	ns.Toggle()
+	Check(Browser:IsShown() and Browser.key == ns.InstanceKey(library) and frame.instance:Chosen() == boss, "the window opens at the dungeon, at that boss")
+	Browser.frame:Hide()
+	ns.db.openHere = false
+	Browser:Open("raids")
+	Browser.frame:Hide()
+	ns.Toggle()
+	Check(Browser.tab == "raids", "the setting off: as it was")
+	ns.db.openHere = nil
+	-- Blackrock Spire: the group finder's dungeon tells the wing
+	map, lfg, here = 229, 43, nil
+	tab, key = Locate:Here()
+	Check(key == ns.InstanceKey(Wing("Upper Blackrock Spire")), "the group finder's dungeon: Upper Blackrock Spire")
+	-- another instance: the kills forgotten
+	Mock.FireEvent("PLAYER_ENTERING_WORLD")
+	Check(next(Locate.killed) == nil, "another instance: the kills forgotten")
+	-- out of every instance: nothing
+	IsInInstance = function() return false end
+	Check(Locate:Here() == nil, "out of an instance: nowhere")
+	IsInInstance, GetInstanceInfo, UnitGUID = saved[1], saved[2], saved[3]
+	C_Map.GetBestMapForUnit, C_Map.GetMapGroupID, C_Map.GetMapGroupMembersInfo = saved[4], saved[5], saved[6]
+	Browser.frame:Hide()
+end)()
+
+-- Standalone browser navigation and saved items.
+do
+	local B = ns.Browser
+	local f, v = B.frame, B.frame.instance
+	ns.db.minQuality = 0
+	B:Open("dungeons", ns.Providers.dungeons.Nav("")[1].key)
+	v:SetTab("loot")
+	v:Choose(v.inst.bosses[1])
+	local before = v:Chosen()
+	B:StepBoss(v, 1)
+	local after = v:Chosen()
+	Check(before ~= after, "boss step")
+	B:Travel(false)
+	Check(v:Chosen() == before, "back to first boss")
+	B:Travel(true)
+	Check(v:Chosen() == after, "forward to second boss")
+	v.sortButton:Click()
+	local prev, id = 101
+	for _, cell in ipairs(v.list.entries) do
+		if cell.item then
+			id = id or cell.item
+			local n = math.abs(cell.chance or 0)
+			Check(n <= prev, "chance descending")
+			prev = n
+		end
+	end
+	Check(id and ns.Views.ItemFound(id, tostring(id)), "lookup by ID")
+	B:ToggleFavorite(id)
+	f.saved:Click()
+	Check(f.page.list.entries[1].item == id, "favorite saved")
+	B:Overlay(id)
+	Check(#f.page.list.entries > 0 and f.page.list.entries[1].item == id, "item sources")
+	B:ToggleFavorite(id)
+	Check(not ns.db.favorites[id], "favorite removed")
+	B:Open("sets", "class:11")
+	B:SetPageTab("T0.5")
+	Check(f.page.list.entries[1].text:find("T0.5", 1, true), "tier selector")
+end
+
+-- The settings host loads on demand and shares registrations across copies.
+InCombatLockdown = function() return false end
+SlashCmdList.LIBFOREVERUI()
+local ui = ns.ForeverUI
+local hub = ui.frame
+Check(hub.hosts.dLootTable.settings:IsVisible(), "loot settings mounted")
+local other = {}
+assert(loadfile("LibForeverUI.lua"))("dExtra", other)
+Check(other.ForeverUI == ui, "one embedded library")
+other.ForeverUI:Register("dExtra", "test", function(host)
+	ui:Rows(host, { { title = "test", run = function() ui:Menu("dLootTable") end } })
+end)
+local extra
+for _, button in ipairs(hub.nav) do
+	if button:IsShown() and button.label:GetText() == "test" then
+		extra = button
+	end
+end
+Check(extra ~= nil, "the new registration in the sidebar while open")
+extra:Click()
+Check(ui.active == "dExtra" and not hub.hosts.dLootTable:IsShown(), "new registration while open")
+hub.hosts.dExtra.rows[1]:Click()
+Check(ui.active == "dLootTable" and hub.hosts.dLootTable:IsVisible(), "return to loot settings")
+hub:Hide()
 if #Mock.errors > 0 then
 	local seen, shown = {}, 0
 	for _, err in ipairs(Mock.errors) do

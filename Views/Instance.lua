@@ -131,7 +131,7 @@ function InstanceView:Create(parent, compact, bare)
 
 	view.title = view:CreateFontString(nil, "OVERLAY", compact and "GameFontNormal" or "GameFontNormalLarge")
 	view.title:SetPoint("TOPLEFT", 6, -6)
-	view.title:SetPoint("TOPRIGHT", compact and -110 or -6, -6)
+	view.title:SetPoint("TOPRIGHT", compact and -110 or -90, -6)
 	view.title:SetJustifyH("LEFT")
 	view.title:SetWordWrap(false)
 	Skin:Font(view.title)
@@ -165,6 +165,7 @@ function InstanceView:Create(parent, compact, bare)
 	end
 
 	view.list = Widgets.List(view)
+	if not compact then ns.Browser:LootControls(view) end
 
 	if not compact then
 		view.map = ns.MapView:Create(view)
@@ -248,6 +249,7 @@ function Methods:SetTab(key)
 		key = "loot"
 	end
 	self.tab = key
+	if self.controls then self.controls:SetShown(key == "loot") end
 	if self.bare then
 		-- (no tab of its own to remember: OpenMap's panel chose it)
 	elseif self.compact then
@@ -296,6 +298,7 @@ end
 
 -- (another boss's loot fades in where the one before's was; its row in the column lights up)
 function Methods:Choose(boss)
+	if not self.compact and self:Chosen() ~= boss then ns.Browser:Remember() end
 	local another = self:Chosen() ~= boss
 	self.chosen[self.inst] = boss
 	self:Refresh(false, true)
@@ -387,6 +390,7 @@ function Methods:BossEntries()
 			end,
 		}, boss)
 	end
+	for _, entry in ipairs(entries) do entry.height = 36 end
 	return entries
 end
 
@@ -435,7 +439,7 @@ function Methods:GridEntries()
 		for i = 1, #boss.loot, 2 do
 			local id = boss.loot[i]
 			any = true
-			if Views.ItemShown(id, filter) then
+			if id == self.revealItem or Views.ItemShown(id, filter) then
 				items[#items + 1] = { id, boss.loot[i + 1], {
 					seen = boss.seen,
 					own = boss.own and boss.own[id] and boss.ownSeen or nil,
@@ -443,12 +447,13 @@ function Methods:GridEntries()
 			end
 		end
 	end
+	items = ns.Browser:FilterLoot(self, items)
 	if #items == 0 then
 		local none = chosen ~= ALL and chosen.inShared and L["All its loot is in the Shared loot."] or L["No loot seen yet."]
 		entries[#entries + 1] = { kind = "text", font = "GameFontDisable", text = any and L["Nothing here matches."] or none }
 		return entries
 	end
-	return Views.GroupedEntries(items, entries)
+	return ns.Browser:LootRows(self, items, entries)
 end
 
 -- The narrow views' loot: each boss's under its name, folding.

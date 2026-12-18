@@ -691,6 +691,10 @@ function GetRealZoneText()
 	return nil
 end
 
+function InCombatLockdown()
+	return Mock.combat or false
+end
+
 C_Timer = {
 	After = function(_, fn)
 		table.insert(Mock.timers, fn)

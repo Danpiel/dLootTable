@@ -265,7 +265,7 @@ end
 function ns.Item(id)
 	local name, link, quality, _, _, _, _, _, _, icon = GetItemInfo(id)
 	if name then
-		return name, quality, icon, link
+		return name, quality or ns.ItemQuality[id] or 1, icon or (GetItemIconByID and GetItemIconByID(id)) or 134400, link
 	end
 	Request(id)
 	icon = GetItemIconByID and GetItemIconByID(id) or nil

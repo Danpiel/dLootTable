@@ -23,6 +23,8 @@
 --             its left edge; a light sweeps across it when it's newly chosen: selectKey, else its
 --             boss, key or text, tells it from the one chosen before)
 --   onClick(entry, mouseButton), onEnter(entry, row), height
+--   wrap      a row's name in two lines where one doesn't hold it (the row as tall as it needs);
+--             wrapRoom: the width its right text takes
 -- and anything else the view keeps on it.
 
 local _, ns = ...
@@ -310,6 +312,24 @@ local function CreateRow(list)
 	row.tag:SetJustifyH("RIGHT")
 	row.tag:SetWordWrap(false)
 	row.second = CreateSecond(row)
+	local star = CreateFrame("Button", nil, row)
+	row.star = star
+	star:SetSize(22, 22)
+	star:SetPoint("RIGHT", -2, 0)
+	star:SetNormalTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+	star:SetScript("OnEnter", function()
+		star:SetAlpha(1)
+		GameTooltip:SetOwner(star, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(ns.ForeverUI.Text("Toggle favorite", "В избранное / убрать"))
+		GameTooltip:Show()
+	end)
+	star:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+		star:SetAlpha(row.entry and ns.db.favorites[row.entry.item] and 1 or .32)
+	end)
+	star:SetScript("OnClick", function()
+		if row.entry and row.entry.item then ns.Browser:ToggleFavorite(row.entry.item) end
+	end)
 	row.list = list
 	Skin:Font(row.text)
 	Skin:Font(row.sub)
@@ -324,6 +344,8 @@ end
 
 local function SetRow(row, entry, width)
 	row.entry = entry
+	row.star:SetShown(entry.favorite and true or false)
+	if entry.favorite then row.star:SetAlpha(ns.db.favorites[entry.item] and 1 or .32) end
 	local kind = entry.kind or "row"
 	local x = 4 + (entry.indent or 0) * INDENT
 	local r, g, b = Skin:Accent()
@@ -399,16 +421,17 @@ local function SetRow(row, entry, width)
 
 	-- the small icon at the right end: in a tall row under the right text, else beside it
 	local second = entry.second
-	local secondW = 0
+	local pad = entry.favorite and 24 or 0
+	local secondW = pad
 	if second then
 		local size = tall and 22 or math.max(12, math.min(22, height - 8))
 		local button = row.second
 		button:SetSize(size, size)
 		button:ClearAllPoints()
 		if tall then
-			button:SetPoint("BOTTOMRIGHT", -6, 5)
+			button:SetPoint("BOTTOMRIGHT", -6 - pad, 5)
 		else
-			button:SetPoint("RIGHT", -6, 0)
+			button:SetPoint("RIGHT", -6 - pad, 0)
 		end
 		button.icon:SetTexture(second.icon or 134400)
 		if second.quality and second.quality >= 2 then
@@ -418,7 +441,7 @@ local function SetRow(row, entry, width)
 			button.edge:SetVertexColor(0, 0, 0, 0.9)
 		end
 		button:Show()
-		secondW = size + 8
+		secondW = size + 8 + pad
 	else
 		row.second:Hide()
 	end
@@ -432,7 +455,8 @@ local function SetRow(row, entry, width)
 	row.right:ClearAllPoints()
 	local rightW = entry.right and (row.right:GetStringWidth() + 10) or 0
 	if tall then
-		row.right:SetPoint("TOPRIGHT", -6, -6)
+		row.right:SetPoint("TOPRIGHT", -6 - pad, -6)
+		rightW = rightW + pad
 	else
 		row.right:SetPoint("RIGHT", -6 - secondW, 0)
 		rightW = rightW + secondW
@@ -444,7 +468,7 @@ local function SetRow(row, entry, width)
 	if entry.tag and entry.tag ~= "" and kind ~= "text" and kind ~= "header" then
 		row.tag:SetWidth(TAG_W)
 		row.tag:SetText(entry.tag)
-		row.tag:SetTextColor(1, 0.82, 0)
+		if Skin:Flat() then row.tag:SetTextColor(1, 1, 1, .6) else row.tag:SetTextColor(1, .82, 0) end
 		local w = math.min(math.ceil(row.tag:GetStringWidth()) + 2, TAG_W)
 		row.tag:SetWidth(w)
 		if tall then
@@ -462,7 +486,7 @@ local function SetRow(row, entry, width)
 
 	row.text:SetFontObject(kind == "header" and "GameFontNormal" or (entry.font or "GameFontHighlight"))
 	Skin:Font(row.text)
-	row.text:SetWordWrap(kind == "text")
+	row.text:SetWordWrap(kind == "text" or entry.wrap and true or false)
 	row.text:SetText(entry.text or "")
 	if entry.textColor then
 		row.text:SetTextColor(unpack(entry.textColor))
@@ -596,14 +620,32 @@ local function CreateBar(list)
 	end)
 	scroll:EnableMouseWheel(true)
 	scroll:SetScript("OnMouseWheel", function(_, delta)
-		list:ScrollBy(-delta * WHEEL)
+		-- Shift pages with one row of overlap. Ctrl jumps to either end.
+		if IsControlKeyDown and IsControlKeyDown() then
+			list:SetScroll(delta > 0 and 0 or list:Range())
+		elseif IsShiftKeyDown() then
+			list:ScrollBy(-delta * math.max(ROW_H, scroll:GetHeight() - ROW_H))
+		else
+			list:ScrollBy(-delta * WHEEL)
+		end
 	end)
 	Skin:Apply("ScrollBar", bar)
 	return bar
 end
 
+-- Every list made, to lay out again when the settings switch between table and grid.
+local lists = setmetatable({}, { __mode = "k" })
+ns.On("Layout", function()
+	for list in pairs(lists) do
+		if list.given then
+			list:SetEntries(list.given, true)
+		end
+	end
+end)
+
 function Widgets.List(parent)
 	local list = setmetatable({ entries = {}, rows = {}, pool = {} }, List)
+	lists[list] = true
 	local scroll = CreateFrame("ScrollFrame", nil, parent)
 	list.scroll = scroll
 	list.child = CreateFrame("Frame", nil, scroll)
@@ -772,8 +814,13 @@ function List:SetEntries(entries, keep)
 	end
 	local width = self.scroll:GetWidth() or 0
 	self.measuredWidth = math.floor(width)
-	-- (cells side by side, as many as the width holds; a line of them as tall as its tallest)
-	local columns = math.max(1, math.min(MAX_COLUMNS, math.floor(width / CELL_W)))
+	-- (cells side by side, as many as the width holds, in the grid look; one under another in the
+	-- table look: the settings' choice for every list, ns.db.gridLoot; a list's tableMode wins)
+	local tableMode = self.tableMode
+	if tableMode == nil then
+		tableMode = not (ns.db and ns.db.gridLoot)
+	end
+	local columns = tableMode and 1 or math.max(1, math.min(MAX_COLUMNS, math.floor(width / CELL_W)))
 	self.given = entries
 	self.entries = Arrange(entries, columns)
 	-- (the entries chosen now that weren't before: their rows' entrance plays when they're drawn)
@@ -814,6 +861,11 @@ function List:SetEntries(entries, keep)
 			else
 				height = entry.sub2 and CELL_H or entry.sub and SUB_H or ROW_H
 			end
+		end
+		-- (a long name in two lines where it doesn't fit in one: wrapRoom, the room its right text takes)
+		if entry.wrap and kind == "row" and entry.text then
+			local room = width - 12 - (entry.indent or 0) * INDENT - (entry.wrapRoom or 0) - (entry.icon and 26 or 0)
+			height = math.max(height, TextHeight(entry.text, room, entry.font) + 2)
 		end
 		if entry.cell and kind == "row" then
 			-- (its place in the line: its own column's, else the next; a line of other columns ends)

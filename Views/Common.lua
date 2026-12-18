@@ -748,7 +748,7 @@ function Views.ItemFound(id, filter)
 	if (ns.ItemQuality[id] or 1) < (ns.db.minQuality or 0) then
 		return false
 	end
-	if Widgets.Matches(filter, ns.ItemNames[id]) then
+	if tonumber(filter) == id or Widgets.Matches(filter, ns.ItemNames[id]) then
 		return true
 	end
 	if IsCached and IsCached(id) then

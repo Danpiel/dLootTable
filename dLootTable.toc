@@ -24,6 +24,7 @@
 ## AddonCompartmentFuncOnEnter: dLootTable_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: dLootTable_OnAddonCompartmentLeave
 
+LibForeverUI.lua
 Libs\LibForeverProfessions\LibStub\LibStub.lua
 Libs\LibForeverProfessions\lib.xml
 Libs\LibForeverFactions\lib.xml
@@ -51,6 +52,7 @@ Data\Professions.lua
 Data\PvP.lua
 Data\Events.lua
 Data\Sets.lua
+Data\BossOrder.lua
 Data\Names\deDE.lua
 Data\Names\esES.lua
 Data\Names\esMX.lua
@@ -61,6 +63,7 @@ Data\Names\ptBR.lua
 Data\Names\ruRU.lua
 Data\Names\zhCN.lua
 Data\Names\zhTW.lua
+Order.lua
 Professions.lua
 Factions.lua
 
@@ -74,6 +77,8 @@ Views\Lists.lua
 Views\Sets.lua
 Views\Recipe.lua
 Browser.lua
+Navigator.lua
+Locate.lua
 OpenMap.lua
 Tooltip.lua
 Drops.lua
