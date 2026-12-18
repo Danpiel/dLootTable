@@ -133,3 +133,9 @@ files (the classic clients' world map tiles, fetched through wago.tools and made
 `tools/build_maps.py`), there because WoW Forever's client can't draw them: they are Blizzard
 Entertainment's, and neither this addon's licence nor its sources' cover them. Every other picture
 the addon shows is drawn from the client.
+
+## Additional encounter evidence (2026-12-18)
+
+- [Method raid loot tables](https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair), [Umbral Market](https://umbralmarket.com/forever/guides/barrow-deeps/umbrinoth) and [Forever Discoveries](https://www.curseforge.com/wow/addons/forever-discoveries/files/10377457) for encounter and item IDs. [Ravus and Darlissa](https://umbralmarket.com/forever/guides/barrow-deeps/ravus-and-darlissa) share encounter 3485.
+- [Zockify](https://www.zockify.com/forever/raids/onyxias-lair/) and [WoW Forever KB](https://github.com/gBlaku/wow-forever-kb) for the Onyxia quest drop. No Classic rates imported.
+- Forever Drop Tables contributors, https://github.com/valcheffnet/DropTables and Everloot contributors, https://everloot.app. The two recipe associations (3670 → 252792 and 10082 → 254038) are filtered from corpse observations with counts and rates removed. These data remain under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Everloot is a subset of the shared data and is never added a second time.
