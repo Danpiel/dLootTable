@@ -27,7 +27,14 @@
 #     NOTICE.md);
 #   - tools/hotfixes.json (tools/read_hotfixes.py, from a game install's caches or raidbots' copy of
 #     them): the encounters the server adds by hotfix, the new raids' bosses, which the client build's
-#     tables lack, the items it adds or changes, and the recipes' reagents it changes.
+#     tables lack, the items it adds or changes, and the recipes' reagents it changes;
+#   - Chain Reaction's game data (MIT; cr.danpiel.net's export, laid out as EG Link's output; --crdata,
+#     --no-crdata leaves it out): what the guild's players' Chain Reaction Companion recorded in WoW
+#     Forever. It never takes away or changes what the client's tables, the hotfixes or EG Link say:
+#     its loot windows, drops and kills add to EG Link's counts, and the rest fills in only what they
+#     leave out (an encounter no one else fought, a giver or a vendor no one else saw, the reagents and
+#     skill colours of a recipe the tables have none of). Only WoW Forever's builds that wago.tools
+#     lists, and only items, spells, encounters and maps the client's tables and the hotfixes know.
 # No private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) goes in, nor anything built from
 # it (pfQuest's database, forever-db): no classic loot tables, no classic quest database.
 #
@@ -53,8 +60,8 @@ sys.path.insert(0, HERE)
 import json  # noqa: E402
 import luaout  # noqa: E402
 from read_hotfixes import Names as names_creature  # noqa: E402
-from sources import (ATT, ERA_BUILD, LOCALES, AtlasLoot, EGLink, GameCaches, OpenMapData, QuestieTraces, Wago,  # noqa: E402
-                     map_frames, newest_build, on_frame)
+from sources import (ATT, ERA_BUILD, LOCALES, AtlasLoot, CRData, EGLink, GameCaches, OpenMapData, QuestieTraces,  # noqa: E402
+                     Wago, map_frames, newest_build, on_frame)
 
 REPO = os.path.dirname(HERE)
 DATA = os.path.join(REPO, "Data")
@@ -534,6 +541,57 @@ def race_side(mask):
     return 0
 
 
+def count(v):
+    """a count in Chain Reaction's data: a whole number not below 0, else 0"""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+
+
+def cr_costs(entry):
+    """{ standing: copper } of a vendor's entry or a trainer's service in Chain Reaction's data: its costs,
+    else at each standing the price its players saw most often (a tie: the higher, as discounts only lower
+    a price)"""
+    out = {}
+    for s, c in (entry.get("costs") or {}).items():
+        if str(s).isdigit() and isinstance(c, int) and c >= 0:
+            out[int(s)] = c
+    if out:
+        return out
+    for s, prices in (entry.get("prices") or {}).items():
+        seen = [(count(n), int(c)) for c, n in (prices or {}).items() if str(c).isdigit() and count(n)]
+        if str(s).isdigit() and seen:
+            out[int(s)] = max(seen)[1]
+    return out
+
+
+# A recipe's colours as Chain Reaction's players saw them at each skill rank (difficulty[rank][colour]), in
+# the order they come as the skill rises: optimal (orange), medium (yellow), easy (green), trivial (grey).
+COLOURS = {"optimal": 0, "medium": 1, "easy": 2, "trivial": 3}
+
+
+def colour_ranks(difficulty):
+    """(yellow, grey): the skill rank at which a recipe turns medium and the one at which it turns trivial,
+    from difficulty observations, each only where a rank seen in the colour before and one seen in that
+    colour are next to each other; (None, None) unless every observation agrees (one colour a rank, never
+    an earlier colour at a higher rank)"""
+    seen = {}
+    for rank, colours in (difficulty or {}).items():
+        cs = {COLOURS[c] for c, n in (colours or {}).items() if c in COLOURS and count(n)}
+        if not str(rank).isdigit() or not cs:
+            continue
+        if len(cs) > 1:
+            return None, None
+        seen[int(rank)] = cs.pop()
+    ranks = sorted(seen)
+    if any(seen[a] > seen[b] for a, b in zip(ranks, ranks[1:])):
+        return None, None
+
+    def turns(colour):
+        below = [r for r in ranks if seen[r] < colour]
+        at = [r for r in ranks if seen[r] >= colour]
+        return at[0] if below and at and at[0] == below[-1] + 1 and seen[at[0]] == colour else None
+    return turns(1), turns(3)
+
+
 class Builder:
     def __init__(self, args):
         cache = args.cache
@@ -541,8 +599,12 @@ class Builder:
         self.wago = Wago(cache, args.build)
         self.build = args.build
         self.eg = EGLink(args.eg or os.path.join(cache, "eg-link"))
+        # Chain Reaction's game data (cr.danpiel.net's export): beside EG Link's, never over it
+        self.cr = CRData(getattr(args, "crdata", None), cache)
+        for line in self.cr.summary():
+            print(line)
         # (the creatures' and objects' names, ranks and places: players' game caches and sessions)
-        self.caches = GameCaches(self.eg)
+        self.caches = GameCaches(self.eg, self.cr)
         self.om = OpenMapData(args.openmap) if args.openmap else None
         self.att = ATT(args.att or os.path.join(cache, "att"))
         self.qt = QuestieTraces(None if args.no_questie else args.questie or os.path.join(cache, "questie"))
@@ -557,6 +619,7 @@ class Builder:
         path = os.path.join(HERE, "hotfixes.json")
         self.hot = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
         self.report = []
+        self.cr_vendors = set()
 
     def hot_encounters(self, loc=None):
         """the hotfixed DungeonEncounter rows in a language (None: every language's, English first,
@@ -631,6 +694,28 @@ class Builder:
                 "set": s["ItemSet"] if s else 0,
                 "name": (s or {}).get("Display_lang") or h.get("name"),
             }
+        # (Chain Reaction's players' games, a later build's over an earlier one's: the English name and the
+        # quality of an item the client has a row of but neither the client nor the hotfixes name)
+        cr = {}
+        for data in self.cr.load("items"):
+            for iid, c in (data.get("items") or {}).items():
+                if str(iid).isdigit() and isinstance(c, dict):
+                    cr.setdefault(int(iid), {}).update({k: c[k] for k in ("name", "quality") if c.get(k) is not None})
+        named = rated = 0
+        for iid, c in cr.items():
+            it = self.items.get(iid)
+            if it is None:
+                continue
+            if not it["name"] and isinstance(c.get("name"), str) and c["name"].strip():
+                it["name"] = c["name"].strip()
+                named += 1
+            q = c.get("quality")
+            if it["q"] is None and isinstance(q, int) and not isinstance(q, bool) and 0 <= q <= 7:
+                it["q"] = q
+                rated += 1
+        if cr:
+            self.note("Chain Reaction's items: %d read (%d not the client's), names for %d, qualities for %d" % (
+                len(cr), sum(1 for i in cr if i not in self.items), named, rated))
 
     # ------------------------------------------------------------------ who drops what
     def read_loot(self):
@@ -642,12 +727,9 @@ class Builder:
                     "obj": collections.defaultdict(lambda: {"windows": 0, "items": collections.Counter()}),
                     "kills": collections.defaultdict(lambda: [0, 0, 0]),    # npc -> deaths, empty, unknown
                     "rolls": collections.defaultdict(lambda: collections.defaultdict(lambda: [0, collections.Counter()]))}
-        products = collections.defaultdict(tally)
-        for path in self.eg.files("loot"):
-            t = products[os.path.basename(os.path.dirname(os.path.dirname(path)))]
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            for k, s in data.get("sources", {}).items():
+        def add(t, data, known=None):
+            """a loot file's counts into a tally; known: the items to count (None: all)"""
+            for k, s in (data.get("sources") or {}).items():
                 m = re.match(r"^(npc|object):(\d+)(.*)$", k)
                 if not m:
                     continue
@@ -655,17 +737,17 @@ class Builder:
                 if kind == "npc" and "|spell:" in rest:
                     continue    # (pick pocket, skinning)
                 acc = t["npc" if kind == "npc" else "obj"][oid]
-                acc["windows"] += s.get("windows", 0)
-                for iid, d in s.get("items", {}).items():
-                    acc["items"][int(iid)] += d.get("drops", 0)
-            for k, kl in data.get("kills", {}).items():
+                acc["windows"] += s.get("windows", 0) if known is None else count(s.get("windows"))
+                for iid, d in (s.get("items") or {}).items():
+                    if known is None or str(iid).isdigit() and int(iid) in known and isinstance(d, dict):
+                        acc["items"][int(iid)] += d.get("drops", 0) if known is None else count(d.get("drops"))
+            for k, kl in (data.get("kills") or {}).items():
                 m = re.match(r"^npc:(\d+)(\|quest)?$", k)
                 if m:
                     kills = t["kills"][int(m.group(1))]
-                    kills[0] += kl.get("deaths", 0)
-                    kills[1] += kl.get("empty", 0)
-                    kills[2] += kl.get("unknown", 0)
-            for k, r in data.get("rolls", {}).items():
+                    for n, f in enumerate(("deaths", "empty", "unknown")):
+                        kills[n] += kl.get(f, 0) if known is None else count(kl.get(f))
+            for k, r in (data.get("rolls") or {}).items() if known is None else ():
                 m = re.match(r"^encounter:(\d+)\|threshold:(\d+)$", k)
                 if not m:
                     continue
@@ -673,6 +755,11 @@ class Builder:
                 acc[0] += r.get("kills", 0) + r.get("unconfirmed", 0)
                 for iid, d in r.get("items", {}).items():
                     acc[1][int(iid)] += d.get("drops", 0)
+
+        products = collections.defaultdict(tally)
+        for path in self.eg.files("loot"):
+            with open(path, encoding="utf-8") as f:
+                add(products[os.path.basename(os.path.dirname(os.path.dirname(path)))], json.load(f))
         live, beta = products["wowf"], products["wow_classic_beta"]
 
         def pick(name, has):
@@ -684,6 +771,41 @@ class Builder:
         self.eg_obj = pick("obj", lambda acc: acc["windows"] > 0)
         self.eg_kills = pick("kills", lambda t: t[0] > 0)
         self.eg_rolls = pick("rolls", lambda rolls: any(kills for kills, _ in rolls.values()))
+        # Chain Reaction's players' loot windows, drops and kills (the live game's; only the items the
+        # client's tables and the hotfixes know), added to EG Link's live counts. Not to a corpse or chest
+        # EG Link has only the beta's records of: those stay as they are. No group loot rolls.
+        cr = tally()
+        read = 0
+        for data in self.cr.load("loot"):
+            read += len(data.get("sources") or {}) + len(data.get("kills") or {})
+            add(cr, data, self.items)
+        got = collections.Counter()
+        for name, mine in (("npc", self.eg_npc), ("obj", self.eg_obj), ("kills", self.eg_kills)):
+            for k, acc in sorted(cr[name].items()):
+                if not (acc[0] if name == "kills" else acc["windows"] or acc["items"]):
+                    continue
+                if k in mine and k in beta[name] and mine[k] is beta[name][k]:
+                    got["beta"] += 1
+                    continue
+                if k not in mine:
+                    mine[k] = acc
+                    got["new " + name] += 1
+                elif name == "kills":
+                    mine[k] = [a + b for a, b in zip(mine[k], acc)]
+                else:
+                    mine[k]["windows"] += acc["windows"]
+                    mine[k]["items"].update(acc["items"])
+                if name == "kills":
+                    got["deaths"] += acc[0]
+                else:
+                    got["windows"] += acc["windows"]
+                    got["drops"] += sum(acc["items"].values())
+        if read:
+            self.note("Chain Reaction's loot: %d records read; %d loot windows (%d drops) and %d kills added, %d "
+                      "creatures and %d objects no one else had seen looted, %d corpses with kills no one else "
+                      "counted; %d left as EG Link has them (the beta's records only)" % (
+                          read, got["windows"], got["drops"], got["deaths"], got["new npc"], got["new obj"],
+                          got["new kills"], got["beta"]))
         # how many creatures drop each item: a world drop has many
         droppers = collections.defaultdict(set)
         for npc, acc in self.eg_npc.items():
@@ -881,20 +1003,67 @@ class Builder:
                         x["pos"].append((p["map"], p.get("x"), p.get("y")))
                 for o, n in e.get("sameRun", {}).items():
                     x["same"][int(o)] += n
+        # Chain Reaction's players' fights (a later build's name and map over an earlier one's): the
+        # difficulties added to EG Link's, and what EG Link has none of filled in (the name, the map, the
+        # bosses, where pulls began); an encounter EG Link never saw, with its kills and players
+        cr_enc = {}
+        for data in self.cr.load("encounters"):
+            for eid, e in (data.get("encounters") or {}).items():
+                if not str(eid).isdigit() or not isinstance(e, dict):
+                    continue
+                x = cr_enc.setdefault(int(eid), {"bosses": set(), "pos": [], "diffs": set(), "kills": 0, "sources": 0})
+                x["bosses"].update(b for b in e.get("bosses") or [] if count(b))
+                if isinstance(e.get("name"), str) and e["name"].strip():
+                    x["name"] = e["name"].strip()
+                if count(e.get("map")):
+                    x["map"] = e["map"]
+                x["diffs"].update(int(d) for d in (e.get("difficulties") or {}) if str(d).isdigit())
+                x["kills"] += count(e.get("kills"))
+                # (a build's contributors; across builds the most of any one, as they may be the same)
+                x["sources"] = max(x["sources"], count(e.get("sources")))
+                for p in e.get("positions") or []:
+                    if isinstance(p, dict) and p.get("instance") is not None:
+                        x["pos"].append((p["instance"], p.get("worldX"), p.get("worldY")))
+        filled = collections.Counter()
+        for eid, c in sorted(cr_enc.items()):
+            x = self.eg_enc.get(eid)
+            if x is None:
+                x = self.eg_enc[eid] = {"bosses": set(), "pos": [], "same": collections.Counter(), "diffs": set(),
+                                        "cr": c}
+                filled["new"] += 1
+            for k in ("name", "map", "bosses", "pos"):
+                if x.get(k) in (None, "", set(), []) and c.get(k):
+                    x[k] = set(c[k]) if k == "bosses" else list(c[k]) if k == "pos" else c[k]
+                    filled[k] += "cr" not in x
+            filled["diffs"] += "cr" not in x and bool(c["diffs"] - x["diffs"])
+            x["diffs"] |= c["diffs"]
+        if cr_enc:
+            self.note("Chain Reaction's encounters: %d read, %d no one else fought; of EG Link's, names filled in %d, "
+                      "maps %d, bosses %d, places %d, more difficulties %d" % (
+                          len(cr_enc), filled["new"], filled["name"], filled["map"], filled["bosses"], filled["pos"],
+                          filled["diffs"]))
         # the encounters players fought that neither the client build nor tools/hotfixes.json has
-        # (the server added them since): EG Link's, English names, after the instance's known bosses
+        # (the server added them since): EG Link's, English names, after the instance's known bosses;
+        # one only Chain Reaction's players fought, once two of them have or it has been killed twice
         have = {r["ID"] for r in enc}
         self.eg_only = []
         for eid, x in sorted(self.eg_enc.items()):
             mid = x.get("map")
             if str(eid) in have or not x.get("name") or mid not in maps or maps[mid]["InstanceType"] not in ("1", "2"):
                 continue
+            if x.get("cr") and x["cr"]["sources"] < 2 and x["cr"]["kills"] < 2:
+                self.note("encounter only Chain Reaction's players fought, not a boss yet (%d players, %d kills): "
+                          "%s (%d) in %s (%d)" % (x["cr"]["sources"], x["cr"]["kills"], x["name"], eid,
+                                                  maps[mid]["MapName_lang"], mid))
+                continue
             row = {"ID": str(eid), "Name_lang": x["name"], "MapID": str(mid), "DifficultyID": "0",
                    "OrderIndex": "99", "Flags": "0"}
             enc.append(row)
             self.eg_only.append(row)
             self.hot_enc_ids.add(eid)
-            self.note("boss from EG Link's combat logs: %s (%d) in %s (%d)" % (x["name"], eid, maps[mid]["MapName_lang"], mid))
+            self.note("boss from %s: %s (%d) in %s (%d)" % (
+                "Chain Reaction's players' fights (%d players, %d kills)" % (x["cr"]["sources"], x["cr"]["kills"])
+                if x.get("cr") else "EG Link's combat logs", x["name"], eid, maps[mid]["MapName_lang"], mid))
         # a hotfixed encounter's English name: as EG Link heard it, else the hotfix's own (its
         # language noted: the addon asks the game for the boss's name in the player's)
         for r in enc:
@@ -926,6 +1095,30 @@ class Builder:
                     elif p.get("instance") is not None:
                         self.inst_creatures[p["instance"]].add(npc)
                         self.inst_pos[(npc, p["instance"])].append((p.get("worldX"), p.get("worldY")))
+        # (Chain Reaction's players' too: where a creature was looted or died adds to where it's found;
+        # its places in an instance only where EG Link has none of it there)
+        placed = set(self.inst_pos)
+        got = collections.Counter()
+        for data in self.cr.load("creatures"):
+            for npc, c in (data.get("creatures") or {}).items():
+                if not str(npc).isdigit() or not isinstance(c, dict):
+                    continue
+                npc = int(npc)
+                got["read"] += 1
+                for p in c.get("positions") or []:
+                    inst = p.get("instance") if isinstance(p, dict) else None
+                    if inst in (0, 1):
+                        got["open"] += npc not in open_world
+                        open_world.add(npc)
+                    elif count(inst):
+                        got["inside"] += npc not in self.inst_creatures[inst]
+                        self.inst_creatures[inst].add(npc)
+                        if (npc, inst) not in placed:
+                            self.inst_pos[(npc, inst)].append((p.get("worldX"), p.get("worldY")))
+        if got["read"]:
+            self.note("Chain Reaction's creatures: %d read, %d more found in instances, %d more in the open world; "
+                      "names for %d creatures and objects no game cache named" % (
+                          got["read"], got["inside"], got["open"], self.caches.cr_named))
         self.map_creatures = collections.defaultdict(set, {m: set(ns) for m, ns in self.inst_creatures.items()})
         # (how many of them drop each item: a world drop, many)
         self.open_world = open_world
@@ -1658,6 +1851,31 @@ class Builder:
                 for kind in ("offers", "takes"):
                     for m in (h.get(kind) or {}):
                         self.hidden[int(m)].add(int(qid))
+        # (and those Chain Reaction's players saw, after EG Link's: who else offers and takes a quest)
+        cr_offers, cr_takes = collections.defaultdict(list), collections.defaultdict(list)
+        got = collections.Counter()
+        for data in self.cr.load("npcs"):
+            for kind, key in (("npc", "npcs"), ("object", "objects")):
+                for oid, r in sorted(((o, r) for o, r in (data.get(key) or {}).items()
+                                      if str(o).isdigit() and isinstance(r, dict)), key=lambda t: int(t[0])):
+                    got["read"] += 1
+                    for table, mine, qs in ((cr_offers, offers, r.get("offers")), (cr_takes, takes, r.get("takes"))):
+                        for qid in qs or {}:
+                            if str(qid).isdigit() and (kind, int(oid)) not in mine.get(int(qid), ()) \
+                                    and (kind, int(oid)) not in table[int(qid)]:
+                                table[int(qid)].append((kind, int(oid)))
+            for qid, h in (data.get("hidden") or {}).items():
+                for kind in ("offers", "takes"):
+                    for m in (h.get(kind) or {}):
+                        if str(m).isdigit() and str(qid).isdigit() and int(qid) not in self.hidden.get(int(m), ()):
+                            self.hidden[int(m)].add(int(qid))
+                            got["hidden"] += 1
+        eg_offers, eg_takes = offers, takes
+        offers = collections.defaultdict(list, {q: list(v) for q, v in eg_offers.items()})
+        takes = collections.defaultdict(list, {q: list(v) for q, v in eg_takes.items()})
+        for table, cr in ((offers, cr_offers), (takes, cr_takes)):
+            for qid, who in cr.items():
+                table[qid] += who
         self.q = {}
         self.q_start = collections.defaultdict(list)
         self.q_end = collections.defaultdict(list)
@@ -1692,13 +1910,20 @@ class Builder:
             # (who players saw offer it, who AllTheThings says gives it; else an object it says provides it;
             # the items that start it (ItemSparse). Not the server's startItemId: the item the quest gives
             # when it's taken)
-            starts = list(offers.get(qid, []))
+            # (and after them those only Chain Reaction's players saw)
+            starts = list(eg_offers.get(qid, []))
             starts += [("npc", g) for g in a.get("givers", []) if ("npc", g) not in starts]
             if not starts:
                 starts += [("object", i) for k, i in a.get("starts", []) if k == "o"]
+            new = [s for s in cr_offers.get(qid, []) if s not in starts]
+            got["givers"] += bool(new)
+            got["first giver"] += bool(new and not starts)
+            starts += new
             starts += [("item", i) for i in starter_items.get(qid, []) if ("item", i) not in starts]
             self.q_start[qid] = starts
             self.q_end[qid] = list(takes.get(qid, []))
+            got["takers"] += bool(cr_takes.get(qid))
+            got["first taker"] += bool(cr_takes.get(qid) and not eg_takes.get(qid))
             if not self.q_end[qid] and qid in told:
                 self.q_end[qid] = [("npc", told[qid])]
             for o in e.get("objectives") or []:
@@ -1757,6 +1982,12 @@ class Builder:
         self.ui_maps = set(self.wago.by_id("UiMap"))
         self.places = self.caches.places()
         self.att_at = self.att.places()
+        if got["read"]:
+            self.note("Chain Reaction's npcs: %d read; more givers for %d quests (%d had none), more takers for %d (%d "
+                      "had none), %d quests offered or taken inside instances; sides for %d creatures, places for %d "
+                      "creatures and objects EG Link has none of" % (
+                          got["read"], got["givers"], got["first giver"], got["takers"], got["first taker"],
+                          got["hidden"], self.caches.cr_sides, self.caches.cr_placed))
         self.note("quests: %d (EG Link's records %d, AllTheThings' %d; %d no one gave or AllTheThings lists left "
                   "out); offered by someone known %d, turned in %d (players saw it %d)" % (
                       len(self.q), len(self.egq), len(self.att_q), unseen, sum(1 for q in self.q if self.q_start.get(q)),
@@ -2058,6 +2289,55 @@ class Builder:
                     if costs:
                         self.trainer_cost[int(sid)] = max(self.trainer_cost.get(int(sid), 0), max(costs))
                     self.trainers_of[int(sid)].add(int(npc))
+        # (Chain Reaction's players' trainers: who else teaches a craft; the skill and the price only of
+        # those EG Link saw no trainer of)
+        cr_trained, cr_cost = {}, {}
+        got = collections.Counter()
+        for data in self.cr.load("trainers"):
+            for npc, t in (data.get("trainers") or {}).items():
+                if not str(npc).isdigit() or not isinstance(t, dict):
+                    continue
+                got["read"] += 1
+                for sid, service in (t.get("services") or {}).items():
+                    if not str(sid).isdigit() or not isinstance(service, dict):
+                        continue
+                    sid = int(sid)
+                    cr_trained[sid] = max(cr_trained.get(sid, 0), count(service.get("skillRank")))
+                    costs = [c for c in cr_costs(service).values() if c]
+                    if costs:
+                        cr_cost[sid] = max(cr_cost.get(sid, 0), max(costs))
+                    got["teachers"] += int(npc) not in self.trainers_of[sid]
+                    self.trainers_of[sid].add(int(npc))
+        for sid, k in cr_trained.items():
+            got["skills"] += sid not in trained
+            trained.setdefault(sid, k)
+        for sid, c in cr_cost.items():
+            got["prices"] += sid not in self.trainer_cost
+            self.trainer_cost.setdefault(sid, c)
+        if got["read"]:
+            self.note("Chain Reaction's trainers: %d read, %d more teachers of a spell, skills for %d spells and prices "
+                      "for %d no trainer EG Link saw teaches" % (got["read"], got["teachers"], got["skills"], got["prices"]))
+        # (Chain Reaction's players' profession windows, every build's counts added: the reagents most often
+        # seen, how often, by how many players at most; the colours seen at each rank)
+        cr_recipes = {}
+        for data in self.cr.load("recipes"):
+            for sid, r in (data.get("recipes") or {}).items():
+                if not str(sid).isdigit() or not isinstance(r, dict):
+                    continue
+                c = cr_recipes.setdefault(int(sid), {"variants": collections.Counter(), "seen": 0, "sources": 0,
+                                                     "difficulty": collections.defaultdict(collections.Counter)})
+                variants = r.get("reagentVariants") or {}
+                if not variants and isinstance(r.get("reagents"), dict):
+                    variants = {",".join("%sx%s" % (i, n) for i, n in sorted(r["reagents"].items(), key=lambda t: int(t[0]))):
+                                count(r.get("seen")) or 1}
+                for sig, n in variants.items():
+                    c["variants"][sig] += count(n)
+                c["seen"] += count(r.get("seen"))
+                c["sources"] = max(c["sources"], count(r.get("sources")))
+                for rank, colours in (r.get("difficulty") or {}).items():
+                    for colour, n in (colours or {}).items():
+                        c["difficulty"][rank][colour] += count(n)
+        cr_used, cr_got, self.cr_lines = set(), collections.Counter(), []
         self.made_count = {}   # craft -> how many items one craft makes, when more than one
         self.profs = []
         self.recipe_items = set()
@@ -2116,6 +2396,9 @@ class Builder:
                     rec["a"] = True
                 if sid in reag:
                     rec["re"] = reag[sid]
+                if sid in cr_recipes:
+                    cr_used.add(sid)
+                    self.cr_recipe(rec, cr_recipes[sid], a, reag.get(sid), cr_got)
                 if made:
                     it, row = self.items[made], sparse.get(made)
                     keys, main = stats.made(row, sorted(spells.get(made, [])), (it["cls"], it["sub"]) == (0, 5))
@@ -2140,7 +2423,57 @@ class Builder:
                 rows.append(rec)
             rows.sort(key=lambda r: (r["k"], r.get("y", 0), r["s"]))
             self.profs.append({"id": sk, "icon": int(skill[sk]["SpellIconFileID"]), "name": skill[sk]["DisplayName_lang"], "recipes": rows})
+        if cr_recipes:
+            self.note("Chain Reaction's recipes: %d read (%d none of the professions' recipes here); reagents for %d the "
+                      "tables have none for (%d more seen too seldom), %d whose reagents differ from the tables' "
+                      "(below), %d with a reagent the tables don't know; yellow inferred for %d, grey for %d" % (
+                          len(cr_recipes), len(set(cr_recipes) - cr_used), cr_got["reagents"], cr_got["seldom"],
+                          cr_got["differ"], cr_got["unknown"], cr_got["y"], cr_got["g"]))
+            for line in self.cr_lines:
+                self.note("  " + line)
         self.read_enchant_items(spells, eff, equipped, stats)
+
+    @staticmethod
+    def reagent_signature(sig):
+        """Chain Reaction's reagent signature ("<item>x<count>,...") -> { item: count }, or None"""
+        out = {}
+        for part in str(sig).split(","):
+            m = re.match(r"^\s*(\d+)x(\d+)\s*$", part)
+            if not m:
+                return None
+            out[int(m.group(1))] = out.get(int(m.group(1)), 0) + int(m.group(2))
+        return out or None
+
+    def cr_recipe(self, rec, c, ability, mine, got):
+        """What Chain Reaction's players' profession windows add to a recipe (rec, read_professions'): its
+        reagents where the tables and the hotfixes have none (mine: theirs, [item, count, ...]), once seen
+        twice or by two players, and only items the tables know; where they differ from the tables', a line
+        in the report. Its yellow and grey where the client's SkillLineAbility row has 0 (colour_ranks)."""
+        sigs = sorted(c["variants"].items(), key=lambda t: (-t[1], t[0]))
+        got_re = self.reagent_signature(sigs[0][0]) if sigs and sigs[0][1] else None
+        if got_re:
+            if any(i not in self.items for i in got_re):
+                got["unknown"] += 1
+            elif not mine:
+                if c["seen"] >= 2 or c["sources"] >= 2:
+                    rec["re"] = [x for i in sorted(got_re) for x in (i, got_re[i])]
+                    got["reagents"] += 1
+                else:
+                    got["seldom"] += 1
+            elif dict(zip(mine[::2], mine[1::2])) != got_re:
+                got["differ"] += 1
+                self.cr_lines.append("recipe %d %s: reagents %s in the tables, %s in players' windows (seen %d, by %d "
+                                     "players)" % (rec["s"], (self.items.get(rec.get("i")) or {}).get("name") or "", mine,
+                                                   [x for i in sorted(got_re) for x in (i, got_re[i])], sigs[0][1],
+                                                   c["sources"]))
+        if not int(ability["TrivialSkillLineRankLow"]) or not int(ability["TrivialSkillLineRankHigh"]):
+            y, g = colour_ranks(c["difficulty"])
+            if y and not int(ability["TrivialSkillLineRankLow"]) and "y" not in rec:
+                rec["y"] = y
+                got["y"] += 1
+            if g and not int(ability["TrivialSkillLineRankHigh"]) and "g" not in rec:
+                rec["g"] = g
+                got["g"] += 1
 
     def put_enchant(self, rec, eid, stats, what):
         """an enchantment's ID (the one item links carry), its SpellItemEnchantment effects and their
@@ -2195,6 +2528,8 @@ class Builder:
     def read_vendors(self):
         self.vendor_items = collections.defaultdict(dict)    # item -> { npc: { standing: copper } }
         self.vendor_cost = collections.defaultdict(dict)     # item -> { npc: [(currency or item, id, amount)] }
+        # (a later build's price at a standing over an earlier one's; an entry that has none at a standing
+        # doesn't take away the one an earlier build gave)
         for data in self.eg.load("vendors"):
             for npc, v in data.get("vendors", {}).items():
                 npc = int(npc)
@@ -2202,15 +2537,61 @@ class Builder:
                     iid = e.get("itemId")
                     if not iid:
                         continue
-                    self.vendor_items[iid][npc] = {int(s): c for s, c in (e.get("costs") or {}).items()}
+                    self.vendor_items[iid].setdefault(npc, {}).update({int(s): c for s, c in (e.get("costs") or {}).items()})
                     if e.get("costItems"):
                         self.vendor_cost[iid][npc] = [("c" if c.get("currencyId") else "i", c.get("currencyId") or c.get("itemId"), c.get("amount", 1))
                                                       for c in e["costItems"]]
+        # (Chain Reaction's players' vendors, only items the tables know: a vendor of an item EG Link didn't
+        # see sell it, a price at a standing EG Link has none at, and what an item costs besides money
+        # where EG Link saw no vendor ask for anything)
+        self.cr_vendors = set()     # (item, npc) only Chain Reaction's players saw
+        costed = set(self.vendor_cost)
+        cr_cost = collections.defaultdict(dict)
+        got = collections.Counter()
+        for data in self.cr.load("vendors"):
+            for npc, v in (data.get("vendors") or {}).items():
+                if not str(npc).isdigit() or not isinstance(v, dict):
+                    continue
+                npc = int(npc)
+                got["read"] += 1
+                for k, e in (v.get("entries") or {}).items():
+                    iid = e.get("itemId") if isinstance(e, dict) else None
+                    if not count(iid) or iid not in self.items:
+                        got["unknown"] += bool(iid)
+                        continue
+                    costs = cr_costs(e)
+                    have = self.vendor_items[iid].get(npc)
+                    if have is None or (iid, npc) in self.cr_vendors:
+                        got["sold"] += have is None
+                        self.vendor_items[iid].setdefault(npc, {}).update(costs)
+                        self.cr_vendors.add((iid, npc))
+                    else:
+                        got["prices"] += sum(1 for s in costs if s not in have)
+                        for s, c in costs.items():
+                            have.setdefault(s, c)
+                    parts = []
+                    for c in e.get("costItems") or []:
+                        cid = c.get("currencyId") or c.get("itemId") if isinstance(c, dict) else None
+                        if count(cid) and count(c.get("amount")) and (c.get("currencyId") or cid in self.items):
+                            parts.append(("c" if c.get("currencyId") else "i", cid, c["amount"]))
+                    if parts and iid not in costed:
+                        cr_cost[iid][npc] = parts
+        for iid, by in cr_cost.items():
+            self.vendor_cost[iid].update(by)
+        if got["read"]:
+            self.note("Chain Reaction's vendors: %d read; %d items at vendors EG Link didn't see sell them, %d prices at "
+                      "standings it has none at, what %d items cost besides money; %d entries of items the tables "
+                      "don't know left out" % (got["read"], got["sold"], got["prices"], len(cr_cost), got["unknown"]))
         # (and the vendors AllTheThings lists, their prices not known)
         for iid, recs in self.att_things.items():
             for r in recs:
                 if r.get("vendor") and not r.get("given"):
                     self.vendor_items[iid].setdefault(r["vendor"], {})
+                    self.cr_vendors.discard((iid, r["vendor"]))
+
+    def vendors_of(self, iid):
+        """the vendors of an item, those only Chain Reaction's players saw sell it after the others"""
+        return sorted(self.vendor_items.get(iid, {}), key=lambda npc: ((iid, npc) in self.cr_vendors, npc))
 
     def sources_of(self, iid, limit=3):
         """where an item comes from: vendors ("v", npc), quests that reward it ("q", quest), creatures
@@ -2235,7 +2616,7 @@ class Builder:
                     for i in items:
                         self.dropped_by[i].setdefault((kind, oid), 0)
         out = []
-        for npc in sorted(self.vendor_items.get(iid, {}))[:limit]:
+        for npc in self.vendors_of(iid)[:limit]:
             out.append(["v", npc])
         for qid in sorted(q for q in self.reward_of.get(iid, ()) if q in self.q)[:2]:
             out.append(["q", qid])
@@ -2262,11 +2643,14 @@ class Builder:
         for fid, lst in items.items():
             f = fac[fid]
             lst.sort(key=lambda t: (t[0], -(self.items[t[1]]["q"] or 0), t[1]))
-            vendors = set()
+            # (those only Chain Reaction's players saw sell its rewards after the others)
+            vendors, others = set(), set()
             for _, iid in lst:
                 vendors.update(self.vendor_items.get(iid, {}).keys())
+                others.update(n for n in self.vendor_items.get(iid, {}) if (iid, n) not in self.cr_vendors)
             self.factions.append({"id": fid, "name": f["Name_lang"], "parent": int(f["ParentFactionID"]),
-                                  "items": [[s, i] for s, i in lst], "vendors": sorted(vendors)[:4]})
+                                  "items": [[s, i] for s, i in lst],
+                                  "vendors": sorted(vendors, key=lambda n: (n not in others, n))[:4]})
         self.quartermasters(fac)
         self.factions.sort(key=lambda f: f["name"])
 
@@ -3299,6 +3683,20 @@ class Builder:
                             same += r["change"] == want[r["factionId"]]
         if seen:
             self.note("quests' reputation: %d of %d turn-ins players made paid what the quest says" % (same, seen))
+        # (Chain Reaction's players' too, told apart; what they saw is only checked against the quests, it
+        # changes none: a turn-in's reputation holds the character's racial and talent bonuses)
+        seen = same = read = 0
+        for data in self.cr.load("turn_ins"):
+            for qid, obs in (data.get("quests") or {}).items():
+                read += 1
+                want = dict(map(tuple, rep_of.get(int(qid), []))) if str(qid).isdigit() else {}
+                for o in obs if isinstance(obs, list) else []:
+                    for r in (o.get("rep") if isinstance(o, dict) else None) or []:
+                        if isinstance(r, dict) and r.get("factionId") in want and isinstance(r.get("change"), (int, float)):
+                            seen += 1
+                            same += r["change"] == want[r["factionId"]]
+        if read:
+            self.note("Chain Reaction's turn-ins: %d quests read; %d of %d turn-ins paid what the quest says" % (read, same, seen))
         for data in self.eg.load("game_rules"):
             for st, ranges in (data.get("standings") or {}).items():
                 for rg in ranges:
@@ -3371,6 +3769,9 @@ def main():
     ap.add_argument("--atlasloot", help="AtlasLoot Forever's facts (default: tools/atlasloot.json, tools/read_atlasloot.py; "
                     "the exports leave them out unless this names the file)")
     ap.add_argument("--no-atlasloot", action="store_true", help="build without AtlasLoot Forever's loot lists")
+    ap.add_argument("--crdata", help="Chain Reaction's game data, cr.danpiel.net's export (default: <cache>/crdata, "
+                                     "when tools/fetch_sources.sh fetched it)")
+    ap.add_argument("--no-crdata", action="store_true", help="build without Chain Reaction's game data")
     ap.add_argument("--no-emulators", action="store_true",
                     help="(no effect: the build never reads the private-server emulators' data now; kept for "
                          "LibForeverLoot's workflow)")
@@ -3386,6 +3787,10 @@ def main():
     args = ap.parse_args()
     if not args.openmap:
         args.openmap = os.path.join(args.cache, "openmap", "OpenMap", "Data", "Forever")
+    if args.no_crdata:
+        args.crdata = None
+    elif not args.crdata and os.path.isdir(os.path.join(args.cache, "crdata")):
+        args.crdata = os.path.join(args.cache, "crdata")
     if not args.build:
         args.build = newest_build(args.cache)
     global GENERATED

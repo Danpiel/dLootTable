@@ -17,6 +17,19 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
   (https://efficient.games), licensed under CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Changes: counts summed across client builds,
   reduced to each boss's items and chances, and combined with the sources below.
+- **Chain Reaction's game data** (https://cr.danpiel.net/api/gamedata/export.tar.gz): the players of
+  the guild Chain Reaction's own observations in WoW Forever, recorded by the addon Chain Reaction
+  Companion, collected through CR Sidekick and merged by cr.danpiel.net: loot windows, drops and
+  kills, the encounters they fought, creatures and where they were, vendors and their prices,
+  trainers, who offered and took quests, what turning them in paid, recipes as the profession window
+  showed them, and items. MIT licence (the switch in CR Sidekick that sends it says so; credit:
+  "Chain Reaction's players, through CR Sidekick and cr.danpiel.net"). Only WoW Forever's client
+  builds that wago.tools lists are read, and only items, spells, encounters and maps the game's tables
+  and hotfixes know. It changes nothing the game's tables, the hotfixes or EG Link say: its counts
+  add to EG Link's, and the rest fills only what those leave out (a vendor, trainer, quest giver or
+  creature's name no one else saw; a boss no one else fought, once two players have or it has died
+  twice; a recipe's reagents and skill colours where the tables have none).
+  `tools/build_data.py --no-crdata` builds without it.
 - **OpenMap** (https://github.com/openmap-world/openmap): which of the game's dungeon map pictures belong
   to each dungeon and floor, and where its bosses stand on them (the places OpenMap set itself or
   took from the game's dungeon journals; for those it took from NeedRoll, see below). MIT licence:
