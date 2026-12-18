@@ -247,6 +247,9 @@ def check_loot(bz, p, d):
             for entry in b.get("loot", []):
                 iid = entry[0] if isinstance(entry, list) else entry
                 check_item_ref(bz, p, int(iid), bwhat)
+    # (where else items drop: the items; the creatures and objects are in no client table)
+    for iid in d.get("drops", {}):
+        check_item_ref(bz, p, int(iid), "drops")
     check_items(bz, p, d.get("items", {}))
 
 

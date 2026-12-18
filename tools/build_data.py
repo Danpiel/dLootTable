@@ -31,9 +31,10 @@
 # No private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) goes in, nor anything built from
 # it (pfQuest's database, forever-db): no classic loot tables, no classic quest database.
 #
-# --export FILE writes the dungeons, raids and their bosses' loot as JSON instead (LibForeverLoot's data,
-# github.com/Danpiel/LibForeverLoot, where the addon's Instances.lua takes them from: the addon's own
-# Data/Instances.lua is only what its build adds to the library's, tools/instances.py);
+# --export FILE writes the dungeons, raids and their bosses' loot as JSON instead, and where else each
+# item and recipe drops (creatures, chests: LibForeverLoot's data, github.com/Danpiel/LibForeverLoot,
+# where the addon's Instances.lua takes them from: the addon's own Data/Instances.lua is only what its
+# build adds to the library's, tools/instances.py);
 # --export-professions FILE the professions, their recipes and where the recipes come from
 # (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions);
 # --export-factions FILE the factions, what their standings give and the quests that give reputation
@@ -78,6 +79,12 @@ FOREVER_ITEMS = 200000
 TRASH_KEEP_DROPS = 3
 # The group loot rolls' chances replace the loot windows' once an encounter has been rolled on this often.
 OBSERVED_ENOUGH = 10
+# LibForeverLoot's drops (export): the creatures and objects listed for an item, those with a chance first,
+# the surest of a high chance first (the lower end of the chance's 95% Wilson interval: one drop in one kill
+# isn't 100%); more than that, and the item says how many drop it in all. A chance is given from this many
+# loot windows of the creature or object on; below that it has been seen dropping, its chance not known (0).
+DROPS_LISTED = 5
+DROPS_SEEN = 10
 # The server's quest flags (EG Link's quest records): daily, weekly.
 QUEST_REPEATS = 0x1000 | 0x8000
 # EG Link's quest objectives -> the kinds Quests.lua keeps.
@@ -1019,6 +1026,8 @@ class Builder:
         self.frames = map_frames(self.cache) if self.om else {}
         self.displays = self.eg.displays()
         self.instances = []
+        # (creature -> the wing it was fought in, rares_and_trash: where LibForeverLoot's drops put it)
+        self.npc_wing = {}
         hot_maps = {int(r["MapID"]) for r in self.hot_encounters() + self.eg_only}
 
         for mid, wings in wings_of.items():
@@ -1593,6 +1602,11 @@ class Builder:
                             best, dist = b["wing"], d
             return best
 
+        for npc in sorted(inside - boss_npcs):
+            w = nearest_wing(where(npc))
+            if w is not None:
+                self.npc_wing.setdefault(npc, w)
+
         # the creatures AtlasLoot lists loot for that none of our bosses is (its creature, else the one
         # fought inside of its name): a rare, else a named one (Gyth, the Stratholme Courier), each its
         # own entry; one no one has seen fought here yet, by AtlasLoot's word only (unseen)
@@ -1871,6 +1885,16 @@ class Builder:
             if len(ids) == 1:
                 out[qid] = next(iter(ids))
         return out
+
+    def read_places(self):
+        """where players saw creatures and objects (EG Link) and where AllTheThings puts them, for place(),
+        when read_quests hasn't read them (the loot export doesn't read the quests: no quest giver's place)"""
+        if not hasattr(self, "places"):
+            self.ui_maps = set(self.wago.by_id("UiMap"))
+            self.places = self.caches.places()
+            self.att_at = self.att.places()
+        if not hasattr(self, "giver_at"):
+            self.giver_at = {}
 
     def place(self, kind, oid):
         """(uiMap, x, y) of a creature or object in the open world (map share 0..1): where players saw it
@@ -2309,6 +2333,68 @@ class Builder:
             out.append([kind, oid, round(c, 2 if c < 1 else 1)])
         if len(ranked) > limit:
             out.append(["w", len(ranked)])
+        return out
+
+    def drop_item(self, iid):
+        """whether LibForeverLoot's drops list an item: any in the game but grey junk and the common goods
+        nobody looks for (white gear, food, drink); trade goods, recipes, quest items and keys too"""
+        it = self.items.get(iid)
+        if it is None:
+            return False
+        q = it["q"]
+        return q != 0 and (q != 1 or it["cls"] in (7, 9, 12, 13) or bool(it["startQuest"]))
+
+    def item_drops(self, skip_npcs=(), skip_objects=(), limit=DROPS_LISTED):
+        """item -> [["d", creature, chance] | ["o", object, chance], ...]: the creatures and objects (chests,
+        veins, herbs) players saw drop it in WoW Forever (EG Link), those with a chance first, the surest of a
+        high chance first (DROPS_LISTED), chance in percent of their loot windows that had it (0: fewer than DROPS_SEEN
+        windows, not known yet); the first limit of those with a name, then ["w", how many drop it in all]
+        when that is more. Not the creatures and objects in skip (LibForeverLoot's bosses, rares and chests:
+        their loot is theirs), not pick pocketing or skinning, not QuestieDB's traces (no chance)."""
+        def sure(d, n, z=1.96):
+            p = d / n
+            return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+
+        by_item = collections.defaultdict(list)
+        for kind, eg, skip, names in (("d", self.eg_npc, set(skip_npcs), self.npcs),
+                                      ("o", self.eg_obj, set(skip_objects), self.objects)):
+            for oid, acc in eg.items():
+                n = acc["windows"]
+                if not n or oid in skip:
+                    continue
+                named = bool((names.get(oid) or {}).get("name"))
+                for iid, d in acc["items"].items():
+                    if d > 0:
+                        d = min(d, n)
+                        chance = 100.0 * d / n if n >= DROPS_SEEN else 0
+                        by_item[iid].append((sure(d, n), chance, kind, oid, named))
+        out = {}
+        for iid, rows in by_item.items():
+            if not self.drop_item(iid):
+                continue
+            rows.sort(key=lambda t: (t[1] == 0, -t[0], t[2], t[3]))
+            listed = [[kind, oid, round(c, 2 if c < 1 else 1)] for _, c, kind, oid, named in rows if named][:limit]
+            if not listed:
+                continue
+            if len(rows) > len(listed):
+                listed.append(["w", len(rows)])
+            out[iid] = listed
+        return out
+
+    def who(self, kind, ids):
+        """{ id: { name, place: [uiMap, x, y] } } of creatures (kind "npc") or objects with a name, place where
+        known (place())"""
+        table = self.npcs if kind == "npc" else self.objects
+        out = {}
+        for i in sorted(ids):
+            n = table.get(i)
+            if not n or not n.get("name"):
+                continue
+            rec = {"name": n["name"]}
+            p = self.place(kind, i)
+            if p:
+                rec["place"] = list(p)
+            out[str(i)] = rec
         return out
 
     def vendor_price(self, iid):
@@ -3045,16 +3131,44 @@ class Builder:
         "world"), min, max (levels), sizes, bosses: [ { kind ("boss", "rare", "chest", "shared",
         "trash"), name, names, lang (the language of name where it isn't English), encounter, creatures,
         objects, portrait (CreatureDisplayInfo ID), seen (loot windows looked at), in_shared, loot:
-        [[item, chance]] } ] } ], items: { item: { name (English), quality } } }, chance in percent: > 0 as
-        players saw it drop in WoW Forever (EG Link), 0 not known"""
+        [[item, chance]] } ] } ], drops: { item: [["d", creature, chance] | ["o", object, chance], ...,
+        ["w", how many drop it in all]] } (where else it drops: item_drops, without the bosses' creatures and
+        chests' objects above), creatures, objects: { id: { name, place ([uiMap, x, y] out in the open world),
+        map, lfg (the instance map, and its wing's first GroupFinderActivity ID, of one fought only inside) } },
+        items: { item: { name (English), quality } } }, chance in percent: > 0 as players saw it drop in WoW
+        Forever (EG Link), 0 not known"""
         out = self.loot_records(names=True)
         items = {}
+
+        def item(i):
+            it = self.items.get(i) or {}
+            items[str(i)] = {"name": it.get("name"), "quality": it.get("q")}
+
         for w in out:
             for b in w["bosses"]:
                 for i, _ in b["loot"]:
-                    it = self.items.get(i) or {}
-                    items[str(i)] = {"name": it.get("name"), "quality": it.get("q")}
-        data = {"build": self.build, "emulators": False, "instances": out, "items": items}
+                    item(i)
+        bosses = [b for w in out for b in w["bosses"] if b["kind"] in ("boss", "rare", "chest")]
+        drops = self.item_drops({n for b in bosses for n in b.get("creatures", ())},
+                                {o for b in bosses for o in b.get("objects", ())})
+        npcs, objs = set(), set()
+        for i, rows in drops.items():
+            item(i)
+            for row in rows:
+                if row[0] == "d":
+                    npcs.add(row[1])
+                elif row[0] == "o":
+                    objs.add(row[1])
+        creatures = self.who("npc", npcs)
+        for k, rec in creatures.items():
+            w = self.npc_wing.get(int(k))
+            if w is not None and int(k) not in self.open_world:
+                rec["map"] = w["map"]
+                if w["gfa"]:
+                    rec["lfg"] = w["gfa"][0]
+        data = {"build": self.build, "emulators": False, "instances": out, "items": items,
+                "drops": {str(i): rows for i, rows in sorted(drops.items())},
+                "creatures": creatures, "objects": self.who("object", objs)}
         if any(c < 0 for w in out for b in w["bosses"] for _, c in b["loot"]):
             raise SystemExit("export: a negative chance (a classic table's) went in")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -3062,7 +3176,8 @@ class Builder:
             f.write("\n")
         n_boss = sum(1 for w in out for b in w["bosses"] if b["kind"] in ("boss", "rare", "chest"))
         n_loot = sum(len(b["loot"]) for w in out for b in w["bosses"])
-        print("exported %d instances, %d bosses, %d loot rows to %s" % (len(out), n_boss, n_loot, path))
+        print("exported %d instances, %d bosses, %d loot rows, drops of %d items from %d creatures and %d objects to %s"
+              % (len(out), n_boss, n_loot, len(drops), len(creatures), len(data["objects"]), path))
 
     def export_professions(self, path):
         """The professions and their recipes as JSON (LibForeverProfessions' tools/make_data.py reads it):
@@ -3153,25 +3268,12 @@ class Builder:
                 (npcs if giver[0] == "n" else objs).add(int(giver[1:]))
             out_quests[str(qid)] = rec
 
-        def who(table, kind, ids):
-            out = {}
-            for i in sorted(ids):
-                n = table.get(i)
-                if not n or not n.get("name"):
-                    continue
-                rec = {"name": n["name"]}
-                p = self.place(kind, i)
-                if p:
-                    rec["place"] = list(p)
-                out[str(i)] = rec
-            return out
-
         set_names = self.wago.by_id("ItemSet")
         data = {
             "build": self.build, "emulators": False, "questie": self.questie, "professions": profs,
             "recipe_items": {str(i): s for i, s in sorted(recipe_items.items())}, "enchant_items": enchant_items,
             "vendor_prices": {str(i): c for i, c in ((i, self.vendor_price(i)) for i in sorted(reagents)) if c},
-            "npcs": who(self.npcs, "npc", npcs), "objects": who(self.objects, "object", objs), "quests": out_quests,
+            "npcs": self.who("npc", npcs), "objects": self.who("object", objs), "quests": out_quests,
             "items": {str(i): {"name": (self.items.get(i) or {}).get("name"), "quality": (self.items.get(i) or {}).get("q")}
                       for i in sorted(items)},
             "sets": {str(i): set_names[i]["Name_lang"] for i in sorted(sets) if i in set_names},
@@ -3399,6 +3501,7 @@ class Builder:
         self.read_loot()
         self.read_instances()
         if export:
+            self.read_places()
             self.export(export)
             for line in self.report:
                 print("  " + line)
