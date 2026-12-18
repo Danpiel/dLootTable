@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Таблицы добычи · WoW Forever</title>
+<style>
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#354955 transparent}
+:root{color-scheme:dark;--a:#91e2cc;--m:#94acbf;--line:#b7dff015;--sel:#1a3b40;--bg:#101b27}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 75% 12%,#21434b,transparent 58%),linear-gradient(145deg,#172b40,#080e16);color:#e1ebf3;font:14px/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1200px,96vw);margin:18px auto}
+article{border-radius:18px;background:#0d1620;box-shadow:0 36px 100px #02091688,inset 0 1px #ffffff10;overflow:hidden}
+header,footer,.flex,.bar,.title,.tools,.search,.row,.cell,.split,.brand,button{display:flex;align-items:center;gap:9px}
+header{padding:14px 18px;gap:16px;border-bottom:1px solid var(--line);background:#101c29}
+.brand{font-size:18px;font-weight:600;letter-spacing:-.3px}.brand i,.search i{display:flex}.brand svg{color:var(--a);width:29px;height:29px}
+svg{width:17px;height:17px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+button,select,input{font:inherit;color:inherit;border:0;background:transparent;min-width:0}
+button,select{cursor:pointer;border-radius:8px;padding:8px 10px;justify-content:center;transition:background .14s,color .14s}
+button:hover:not(:disabled),select:hover,.row:hover{background:#203142;color:#f1fbff}
+button:disabled{opacity:.3;cursor:default}
+button:active:not(:disabled){transform:translateY(1px)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--a);outline-offset:-2px}
+button.active,button.active:hover{color:var(--a);background:var(--sel)}
+.search{background:#09121c;border-radius:10px;padding:1px 10px;flex:1;max-width:470px;margin:auto;color:var(--m);box-shadow:inset 0 0 0 1px var(--line)}
+.search:focus-within{box-shadow:inset 0 0 0 1px #73cfb49e}
+.search input{width:100%;padding:9px 0;color:#e3edf8;outline:none}
+input::placeholder{color:#859fb4}
+kbd{font:12px "Segoe UI";color:#afc4d6;background:#1a2938;padding:2px 6px;border-radius:5px}
+#fav{color:#efd195;background:#e9be600d}#fav.active{background:#493c29}
+.grid{display:grid;grid-template-columns:23% 21% minmax(0,1fr);height:clamp(480px,75vh,700px)}
+section{min-width:0;display:flex;flex-direction:column;overflow:hidden}
+aside{display:contents}
+section+section,aside section:nth-child(2),#content{border-left:1px solid var(--line)}
+#content{background:var(--bg)}
+.bar,.title,.tools{padding:12px 14px;flex:none}
+.bar{justify-content:space-between;min-height:60px}
+.tabs{display:flex;gap:2px;padding:3px;background:#08121b;border-radius:10px;width:100%}
+.tabs button{flex:1;font-size:13px;font-weight:600;padding:7px 4px}
+h1,h2,p{margin:0}h1{font-size:19px;letter-spacing:-.2px}h2{font-size:15px}
+small,.muted,footer{font-size:12px;color:var(--m);font-weight:400}
+.list{overflow:auto;min-height:0;padding:0 8px 10px;overscroll-behavior:contain}
+.list button{width:100%;text-align:left;justify-content:flex-start;min-height:39px;margin:2px 0;gap:8px}
+.list button span{flex:1;overflow-wrap:anywhere}
+.list button small{white-space:nowrap;font-size:12px}
+.list button.active{box-shadow:inset 3px 0 var(--a)}
+.list button.active small,.list button.active svg{color:var(--a)}
+.list svg{color:#70899e;width:15px}
+.title{justify-content:space-between;min-height:76px;padding:16px 18px 10px}
+.title small{display:block;margin-bottom:4px;color:var(--a)}
+.tools{flex-wrap:wrap;padding:6px 16px 12px;gap:6px}
+select,.tools button,.arrow{background:#1b2b3c;color:#c1d4e5;font-size:13px;padding:7px 9px}
+.arrow{padding:7px}
+.tools .right{margin-left:auto}
+.table{overflow:auto;overscroll-behavior:contain;min-height:0;flex:1;padding:0 10px 12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 46px 74px 32px;gap:5px;border-bottom:1px solid var(--line);padding:3px 2px;border-radius:7px;transition:background .15s}
+.row.found{background:#1b3c41;box-shadow:inset 2px 0 var(--a)}.row>span{text-align:right;font-size:13px}
+.cell{justify-content:flex-start;text-align:left;min-width:0;padding:5px 6px;gap:11px;width:100%;font-weight:500}
+.cell span{min-width:0;overflow-wrap:anywhere}.cell small{display:block;margin-top:3px}
+.pic{width:35px;height:35px;display:grid;place-items:center;flex:none;border-radius:9px;background:linear-gradient(145deg,color-mix(in srgb,currentColor 22%,#111b27),#0b141f);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 38%,transparent)}
+.pic svg{width:22px;height:22px}
+.star{padding:7px;color:#6b8296}.star.mark{color:#f6cb80}.mark svg{fill:currentColor}
+.head{position:sticky;top:0;z-index:2;background:#142332!important;color:var(--m);font-size:12px}
+.head button{padding:6px 2px;gap:3px;justify-content:flex-end;font-size:12px}
+.head button:first-child{justify-content:flex-start;padding-left:9px}
+.head .sorted{color:var(--a)}
+footer{justify-content:space-between;padding:11px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+footer b{font-weight:500;color:#bdd2e2}
+.empty{padding:42px 12px;text-align:center;color:var(--m)}.empty button{margin:12px auto;color:var(--a);background:var(--sel)}
+.hit{border-bottom:1px solid var(--line);padding:10px;width:100%;justify-content:flex-start;text-align:left}.hit small{display:block;margin-top:3px}
+dialog{background:#101e2b;color:#e7f2ff;border:1px solid #314455;border-radius:16px;width:min(460px,94vw);padding:20px;box-shadow:0 20px 70px #0008}
+dialog::backdrop{background:#050a12a8;backdrop-filter:blur(3px)}
+dialog p{margin:12px 0;color:#abc0d3}dialog h2{margin:18px 0 6px}.split{justify-content:space-between}
+#content>div{animation:appear .15s ease-out}
+@keyframes appear{from{opacity:.6;transform:translateY(3px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:980px){.brand span{display:none}.grid{grid-template-columns:22% 22% 56%}.list button{font-size:13px;padding:7px}.list button svg{display:none}.tabs button{font-size:12px}.bar{padding:8px}.row{grid-template-columns:minmax(0,1fr) 36px 60px 30px}.tools{padding:6px 10px}}
+@media(max-width:760px){header{flex-wrap:wrap;gap:6px;padding:10px}.search{order:3;flex-basis:100%;max-width:none}#fav{margin-left:auto}.grid{display:block;height:auto}aside{display:grid;grid-template-columns:1fr 1fr;height:190px;border-bottom:1px solid var(--line)}.bar{min-height:45px;padding:5px}#content{height:60vh;min-height:400px}.cell{font-size:13px;gap:5px;padding:5px 0}.pic{width:26px;height:28px}.pic svg{width:17px}.list{padding:0 4px}.list button small{font-size:10px}.row{gap:1px}.tools .right{margin:0}footer{font-size:11px}.tabs button{font-size:11px}}
+</style>
+<main><article>
+<header><div class="brand"><i id="logo"></i><span>Таблицы добычи</span></div>
+<div class="flex"><button id="back" class="arrow" title="Назад"></button><button id="forward" class="arrow" title="Вперёд"></button></div>
+<label class="search"><i id="glass"></i><input id="query" type="search" autocomplete="off" placeholder="Подземелье, босс, предмет или ID" aria-label="Поиск"><kbd>/</kbd></label>
+<button id="fav"></button></header>
+<div class="grid"><aside>
+<section><div class="bar"><div class="tabs"><button id="dungeons">Подземелья</button><button id="raids">Рейды</button></div></div><div class="list" id="zones"></div></section>
+<section><div class="bar"><h2>Источники</h2><small id="size"></small></div><div class="list" id="bosses"></div></section>
+</aside><section id="content"></section></div>
+<footer><span id="status" aria-live="polite"></span><span><b>← →</b> Источники　 <b>/</b> Поиск　 <b>Esc</b> Назад</span></footer>
+</article><footer><span>WoW Forever · Макет dLootTable</span><span>EG Link · AllTheThings · Questie · AtlasLoot Forever</span></footer></main>
+<dialog id="detail"></dialog>
+<script src="loot-data.js"></script><script src="loot-ui.js"></script></html>
