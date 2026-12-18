@@ -1,7 +1,8 @@
 -- Each dungeon's bosses in the order they're usually killed (Data/BossOrder.lua, from AtlasLoot
 -- Forever's lists), first to last: down the boss list, in the map's numbers, for the boss the window
 -- opens at. A boss the order doesn't name keeps its place after the boss before it; the shared loot,
--- trash and rares stay at the end, as they were.
+-- trash and rares stay at the end, as they were. Instances.lua sorts each instance with it as it makes
+-- them from LibForeverLoot's records.
 
 local _, ns = ...
 
@@ -45,8 +46,4 @@ function ns.OrderBosses(inst, order)
 	for i, boss in ipairs(out) do
 		inst.bosses[i] = boss
 	end
-end
-
-for _, inst in ipairs(ns.Instances or {}) do
-	ns.OrderBosses(inst, ns.BossOrder and ns.BossOrder[inst.name])
 end

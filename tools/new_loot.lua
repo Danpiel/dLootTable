@@ -1,12 +1,15 @@
--- Compares two builds of Data/Instances.lua (the committed one and a new one) for the daily data
--- workflow (.github/workflows/raid-loot.yml):
+-- Compares the dungeons' loot of two builds for the daily raid-loot workflow
+-- (.github/workflows/raid-loot.yml): the one the last release shipped and LibForeverLoot's newest.
+-- Each is a Data/Instances.lua: LibForeverLoot's (lib.instances), or dLootTable's own from a release
+-- before its loot came from the library (ns.Instances).
 --
 --   stdout: the items the raids' bosses drop in the new build that they didn't in the old one, as
 --           markdown lines for CHANGELOG.md; empty when there are none. Chances that only moved
 --           and the rest of the dungeons don't count.
---   stderr: what the new build lost: an instance, or a boss from an instance (moved to another
---           wing, say). The workflow commits nothing then: a build that differs like that wants
---           a look first (its sources aren't the ones the committed data came from).
+--   stderr: what the new build lost of the raids: a raid, or a boss from one. The workflow releases
+--           nothing then: a build that differs like that wants a look first. (The dungeons' losses
+--           LibForeverLoot's own workflow stops on; their shared loot differs from the addon's own
+--           data of the releases before the library, which QuestieDB's traces made.)
 --
 --   lua5.1 tools/new_loot.lua <old Instances.lua> <new Instances.lua> [Items.lua, for the names]
 
@@ -16,14 +19,39 @@ if not (oldPath and newPath) then
 	os.exit(2)
 end
 
+-- a data file run as the game would: what it puts in the addon's ns, and in LibForeverLoot's lib
 local function Load(path)
-	local ns = {}
+	local ns, lib = {}, { loading = true }
 	local chunk = assert(loadfile(path))
+	setfenv(chunk, setmetatable({ LibStub = function()
+		return lib
+	end }, { __index = _G }))
 	chunk("dLootTable", ns)
-	return ns
+	return ns, lib
 end
 
-local old, new = Load(oldPath).Instances, Load(newPath).Instances
+-- the instances of a Data/Instances.lua, as the addon's records were before the library (LibForeverLoot's
+-- records turned into them)
+local function Instances(path)
+	local ns, lib = Load(path)
+	if ns.Instances then
+		return ns.Instances
+	end
+	local out = {}
+	for _, inst in ipairs(lib.instances or {}) do
+		local rec = { map = inst.map, name = inst.name, raid = inst.kind == "raid", world = inst.kind == "world", bosses = {} }
+		for i, b in ipairs(inst.bosses) do
+			rec.bosses[i] = {
+				name = b.name, enc = b.encounter, loot = b.loot,
+				rare = b.kind == "rare", trash = b.kind == "trash", shared = b.kind == "shared",
+			}
+		end
+		out[#out + 1] = rec
+	end
+	return out
+end
+
+local old, new = Instances(oldPath), Instances(newPath)
 local names = itemsPath and Load(itemsPath).ItemNames or {}
 
 local function InstanceKey(inst)
@@ -66,10 +94,12 @@ end
 local oldInstances = Index(old, InstanceKey)
 local newInstances = Index(new, InstanceKey)
 
--- what the new build lost
+-- what the new build lost of the raids
 for _, inst in ipairs(old) do
 	local now = newInstances[InstanceKey(inst)]
-	if not now then
+	if not (inst.raid or inst.world) then
+		-- (the dungeons: see above)
+	elseif not now then
 		io.stderr:write(("instance gone: %s (map %d)\n"):format(inst.name, inst.map))
 	else
 		local bosses = Index(now.bosses, BossKey)

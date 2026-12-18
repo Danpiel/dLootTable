@@ -16,7 +16,7 @@
 ## Category: Dungeons & Raids
 ## IconTexture: Interface\Icons\INV_Box_01
 ## SavedVariables: dLootTableDB
-## OptionalDeps: EllesmereUI, OpenMap, TomTom, LibForeverProfessions, LibForeverFactions
+## OptionalDeps: EllesmereUI, OpenMap, TomTom, LibForeverProfessions, LibForeverFactions, LibForeverLoot
 ## X-License: GPL-3.0
 ## X-Website: https://github.com/Danpiel/dLootTable
 ## X-Curse-Project-ID: 1867143
@@ -28,6 +28,7 @@ LibForeverUI.lua
 Libs\LibForeverProfessions\LibStub\LibStub.lua
 Libs\LibForeverProfessions\lib.xml
 Libs\LibForeverFactions\lib.xml
+Libs\LibForeverLoot\lib.xml
 
 Locales\enUS.lua
 Locales\deDE.lua
@@ -64,6 +65,7 @@ Data\Names\ruRU.lua
 Data\Names\zhCN.lua
 Data\Names\zhTW.lua
 Order.lua
+Instances.lua
 Professions.lua
 Factions.lua
 

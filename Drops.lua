@@ -165,10 +165,12 @@ function Drops.Merge()
 				if #new > 0 then
 					boss.own = {}
 					boss.ownSeen = rec.w
+					-- (the addon's copy: the library's loot table stays as it is)
+					local loot = ns.WritableLoot(boss)
 					for _, item in ipairs(new) do
 						local chance = rec.w > 0 and math.floor(rec.i[item] / rec.w * 1000 + 0.5) / 10 or 0
-						boss.loot[#boss.loot + 1] = item
-						boss.loot[#boss.loot + 1] = math.min(chance, 100)
+						loot[#loot + 1] = item
+						loot[#loot + 1] = math.min(chance, 100)
 						boss.own[item] = true
 					end
 				end
@@ -237,6 +239,14 @@ frame:SetScript("OnEvent", function(_, event, ...)
 		end
 	elseif event == "LOOT_OPENED" then
 		Drops.Record(LootSlots(), time())
+	end
+end)
+
+-- (the bosses made again from a newer copy of LibForeverLoot, at login: indexed and merged again)
+ns.On("Instances", function()
+	byNpc, byEnc = nil, nil
+	if ns.db and ns.db.drops then
+		Drops.Merge()
 	end
 end)
 

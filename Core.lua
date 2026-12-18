@@ -95,6 +95,10 @@ local function WingsOf(map)
 	return wingCount[map] or 0
 end
 
+ns.On("Instances", function()
+	wingCount = nil
+end)
+
 function ns.InstanceName(inst)
 	if inst.world then
 		return L["World Bosses"]

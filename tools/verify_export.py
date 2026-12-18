@@ -14,7 +14,9 @@
 # asks, an enchantment's ID (the recipe's or item's spell puts it on) and its SpellItemEnchantment
 # effects (their amounts come from the same tables and stay unchecked); factions: name, parent,
 # description, starting reputation by race, and what each reward asks (MinFactionID, MinReputation).
-# dLootTable's data, besides: the dungeons' levels, group sizes and raids, the bosses' portraits, the
+# dLootTable's data, besides: what it adds to LibForeverLoot's dungeons (Data/Instances.lua: their
+# maps, group-finder activities and encounters, the items and portraits; a release before the loot
+# came from the library: the dungeons' levels, group sizes and raids, the bosses' portraits), the
 # level and classes each item asks, the item sets' pieces and bonuses, the PvP ranks' rewards, the
 # battlegrounds, the holidays and their items, the items quests give and ask for. The client has no table of creatures, objects or quests: those stay unchecked.
 #
@@ -518,7 +520,40 @@ def check_addon(bz, p, d):
             if look not in displays:
                 p.missing("display %d" % look, "%s: the game has no creature display %d (its portrait)" % (what, look))
 
-    # dungeons and raids (Instances.lua)
+    # what the addon adds to LibForeverLoot's dungeons and raids (Instances.lua: ns.InstanceExtras, by
+    # map .. ":" .. group-finder activity; the library's own records are checked before its releases)
+    for key, x in sorted(as_map(d.get("InstanceExtras")).items()):
+        m, a = (int(v) for v in str(key).split(":"))
+        row = maps.get(m)
+        what = "%s (map %d)" % (row["MapName_lang"] if row else "?", m)
+        p.checked("instances")
+        if not row:
+            p.missing("map %d" % m, "%s: the game has no such map" % what)
+        if a:
+            g = lfg.get(a)
+            if not g:
+                p.missing("lfg %d" % a, "%s: the game has no group-finder activity %d" % (what, a))
+            elif int(g["MapID"]) != m:
+                p.differs("lfg %d map" % a, "%s: group-finder activity %d is for map %s" % (what, a, g["MapID"]))
+        x = as_map(x)
+        loot, drop, looks = as_map(x.get("loot")), as_map(x.get("drop")), as_map(x.get("look"))
+        for r in sorted(set(loot) | set(drop) | set(looks), key=str):
+            if isinstance(r, int):
+                p.checked("bosses")
+                e = bz.encounter(r)
+                if not e:
+                    p.missing("encounter %d" % r, "%s: the game has no encounter %d" % (what, r))
+                elif int(e["MapID"]) != m:
+                    p.differs("encounter %d map" % r, "%s: encounter %d is on map %s" % (what, r, e["MapID"]))
+        for r, look in sorted(looks.items(), key=lambda t: str(t[0])):
+            check_look(look, "%s, %s" % (what, r))
+        for iid in list(x.get("shared") or [])[0::2]:
+            check_item_ref(bz, p, iid, "%s, shared loot" % what)
+        for r, items in sorted(loot.items(), key=lambda t: str(t[0])):
+            for iid in list(items)[0::2]:
+                check_item_ref(bz, p, iid, "%s, %s" % (what, r))
+
+    # dungeons and raids (Instances.lua of a release before the loot came from LibForeverLoot: a baseline)
     for inst in d.get("Instances", []):
         m, gfa = inst.get("map", 0), inst.get("gfa", [])
         what = "%s (map %d)" % (inst["name"], m)

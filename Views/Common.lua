@@ -1090,8 +1090,12 @@ local function BuildSources()
 	end
 end
 
--- (the player's own loot windows add to the bosses' loot: built again)
+-- (the player's own loot windows add to the bosses' loot, and a newer LibForeverLoot at login makes
+-- the bosses again: built again)
 ns.On("Drops", function()
+	sources = nil
+end)
+ns.On("Instances", function()
 	sources = nil
 end)
 

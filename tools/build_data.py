@@ -32,8 +32,10 @@
 # it (pfQuest's database, forever-db): no classic loot tables, no classic quest database.
 #
 # --export FILE writes the dungeons, raids and their bosses' loot as JSON instead (LibForeverLoot's data,
-# github.com/Danpiel/LibForeverLoot); --export-professions FILE the professions, their recipes and where
-# the recipes come from (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions);
+# github.com/Danpiel/LibForeverLoot, where the addon's Instances.lua takes them from: the addon's own
+# Data/Instances.lua is only what its build adds to the library's, tools/instances.py);
+# --export-professions FILE the professions, their recipes and where the recipes come from
+# (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions);
 # --export-factions FILE the factions, what their standings give and the quests that give reputation
 # (LibForeverFactions' data, github.com/Danpiel/LibForeverFactions).
 #
@@ -51,6 +53,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import json  # noqa: E402
+import instances  # noqa: E402
 import luaout  # noqa: E402
 from read_hotfixes import Names as names_creature  # noqa: E402
 from sources import (ATT, ERA_BUILD, LOCALES, AtlasLoot, EGLink, GameCaches, OpenMapData, QuestieTraces, Wago,  # noqa: E402
@@ -568,6 +571,7 @@ def race_side(mask):
 class Builder:
     def __init__(self, args):
         cache = args.cache
+        self.args = args
         self.cache = cache
         self.wago = Wago(cache, args.build)
         self.build = args.build
@@ -2630,64 +2634,63 @@ class Builder:
     def write(self):
         npcs_used, objs_used = set(), set()
 
-        # Instances.lua
-        lines = ["ns.Instances = {"]
+        # Instances.lua: what the addon shows besides LibForeverLoot's records (tools/instances.py)
         for w in self.instances:
-            rec = {"map": w["map"], "name": w["name"], "gfa": w["gfa"], "min": w["min"], "max": w["max"],
-                   "sizes": sorted(w["sizes"]), "quests": w.get("quests", [])}
-            if w["raid"] and not w["dungeon"]:
-                rec["raid"] = True
-            if w.get("world"):
-                rec["world"] = True
-            if w.get("floors"):
-                rec["floors"] = w["floors"]
-            lines.append("\t{ -- " + w["name"])
-            for k in ("map", "name", "gfa", "min", "max", "sizes", "raid", "world", "floors", "quests"):
-                if rec.get(k) is not None:
-                    lines.append("\t\t%s = %s," % (k, luaout.value(rec[k])))
-            lines.append("\t\tbosses = {")
             for b in w["bosses"]:
-                br = {"name": b["name"]}
-                if b.get("enc"):
-                    br["enc"] = b["enc"]
-                if b.get("lang"):
-                    br["lang"] = b["lang"]
-                if b.get("rare") and not b.get("named"):
-                    br["rare"] = True
-                if b.get("trash"):
-                    br["trash"] = True
-                if b.get("shared"):
-                    br["shared"] = True
-                if b.get("chest"):
-                    br["chest"] = True
-                if b.get("in_shared"):
-                    br["inShared"] = True
-                if b["npcs"]:
-                    br["npc"] = b["npcs"][:8]
-                    npcs_used.update(b["npcs"][:8])
-                if b.get("look"):
-                    br["look"] = b["look"]
-                if b["seen"]:
-                    br["seen"] = b["seen"]
-                br["loot"] = [x for pair in b["loot"] for x in pair]
-                lines.append("\t\t\t" + luaout.value(br) + ",")
-            lines.append("\t\t},")
+                npcs_used.update(b["npcs"][:8])
+        full = self.loot_records()
+        try:
+            extra = instances.extras(full, self.lib_records)
+        except ValueError as e:
+            raise SystemExit("Instances.lua: %s; tools/instances.py's extras can't say that" % e)
+        quality = {i: it.get("q") for i, it in self.items.items()}
+        merged = {instances.instance_key(w): w for w in instances.merge(self.lib_records, extra, quality)}
+        reordered = []
+        for w in full:
+            m = merged[instances.instance_key(w)]
+            mine = [(instances.record_key(b), sorted(map(tuple, b["loot"])), bool(b.get("in_shared")), b.get("portrait"))
+                    for b in w["bosses"]]
+            made = [(instances.record_key(b), sorted(map(tuple, b["loot"])), bool(b.get("in_shared")), b.get("portrait"))
+                    for b in m["bosses"]]
+            if mine != made:
+                raise SystemExit("Instances.lua: the library's %s with the extras isn't this build's (tools/instances.py)"
+                                 % w["name"])
+            if [b["loot"] for b in w["bosses"]] != [b["loot"] for b in m["bosses"]]:
+                reordered.append(w["name"])
+        if reordered:
+            self.note("Instances.lua: loot not in the data's order once merged (the same items and chances): %s"
+                      % ", ".join(reordered))
+        lines = ["ns.InstanceExtras = {"]
+        n_extra = n_inst = 0
+        for w, rec in zip(self.instances, full):
+            k = instances.instance_key(rec)
+            x = dict(extra.get(k) or {})
+            if w.get("floors"):
+                x["floors"] = w["floors"]
+            if w.get("quests"):
+                x["quests"] = w["quests"]
+            if not x:
+                continue
+            lines.append("\t[%s] = { -- %s" % (luaout.string(k), w["name"]))
+            for f in ("floors", "quests", "shared", "loot", "drop", "look"):
+                if x.get(f):
+                    lines.append("\t\t%s = %s," % (f, luaout.value(x[f])))
             lines.append("\t},")
+            n_inst += 1
+            n_extra += sum(len(v) for v in (x.get("loot") or {}).values()) // 2 + len(x.get("shared") or []) // 2
         lines.append("}")
+        self.note("Instances.lua: %d loot entries over LibForeverLoot's, %d instances" % (n_extra, n_inst))
         luaout.write(os.path.join(DATA, "Instances.lua"), [
-            "Dungeons and raids, wings apart, as the group finder lists them (GroupFinderActivity), and the",
-            "raids it doesn't whose bosses come by hotfix (tools/hotfixes.json):",
-            "  { map = instance map ID, name = English name, gfa = { GroupFinderActivity IDs }, min, max = levels,",
-            "    sizes = { group sizes }, raid = true for a raid, world = the open world's raid bosses,",
-            "    floors = { its floors in Maps.lua }, quests = { quest IDs (Quests.lua) },",
-            "    bosses = { { name, enc = DungeonEncounter ID, lang = the language of name where it isn't English",
-            "    (a hotfix's), npc = { creature IDs }, look = its portrait (a CreatureDisplayInfo ID), rare = a rare creature,",
-            "    trash = the trash's own drops, shared = loot two or more of its bosses drop (or its bosses and trash;",
-            "    or no source names its boss),",
-            "    inShared = all its loot is in the shared loot, seen = loot windows looked at,",
-            "    loot = { item, chance, ... } } } }",
-            "  chance in percent: > 0 as players saw it drop in WoW Forever (EG Link), 0 not known (AllTheThings",
-            "  lists it, or Questie's players saw it drop).",
+            "What dLootTable shows of the dungeons and raids besides LibForeverLoot's records (Instances.lua merges",
+            "them; tools/instances.py describes each field): the floors of their maps (Maps.lua) and their quests",
+            "(Quests.lua), and the loot QuestieDB's traces add (the library is built without them): the items its",
+            "players saw drop, the dungeons' shared recipe sets they make, and the portraits NeedRoll's map pins",
+            "give. By instance, map .. \":\" .. its first GroupFinderActivity ID (0 for none):",
+            "  { floors, quests, shared = { item, chance, ... }: shown once, in the shared loot, and taken off its",
+            "    other records, loot = { [record] = { item, chance, ... } }: drops besides the library's,",
+            "    drop = { [record] = { item, ... } }: the library's items not shown, look = { [record] = portrait } }",
+            "  record: its encounter ID, else \"n\" .. its creature, \"o\" .. its object, \"shared\" or \"trash\".",
+            "  chance in percent: > 0 as players saw it drop in WoW Forever (EG Link), 0 not known.",
             GENERATED], lines)
 
         # (where the recipe items come from: the quests that reward them are shipped too)
@@ -2990,20 +2993,17 @@ class Builder:
                 "from English.",
                 GENERATED], lines)
 
-    def export(self, path):
-        """The dungeons, raids and their bosses' loot as JSON (LibForeverLoot's tools/make_data.py reads it):
-        { build, emulators (false: no classic tables went in), instances: [ { map, name (English), names
-        ({ language: name } where it differs), lfg (GroupFinderActivity IDs), kind ("dungeon", "raid",
-        "world"), min, max (levels), sizes, bosses: [ { kind ("boss", "rare", "chest", "shared",
-        "trash"), name, names, lang (the language of name where it isn't English), encounter, creatures,
-        objects, portrait (CreatureDisplayInfo ID), seen (loot windows looked at), in_shared, loot:
-        [[item, chance]] } ] } ], items: { item: { name (English), quality } } }, chance as in Instances.lua"""
-        boss_names = {loc: {int(r["ID"]): r["Name_lang"] for r in self.encounter_rows(loc)} for loc in LOCALES}
-        lfg_names = {loc: {int(r["ID"]): r["FullName_lang"] for r in self.wago.rows("GroupFinderActivity", loc)}
-                     for loc in LOCALES}
-        map_names = {loc: {int(r["ID"]): r["MapName_lang"] for r in self.wago.rows("Map", loc)} for loc in LOCALES}
+    def loot_records(self, names=False):
+        """The dungeons, raids and their bosses as LibForeverLoot's records (export()'s instances), with
+        their names in the other languages where names is true"""
+        if names:
+            boss_names = {loc: {int(r["ID"]): r["Name_lang"] for r in self.encounter_rows(loc)} for loc in LOCALES}
+            lfg_names = {loc: {int(r["ID"]): r["FullName_lang"] for r in self.wago.rows("GroupFinderActivity", loc)}
+                         for loc in LOCALES}
+            map_names = {loc: {int(r["ID"]): r["MapName_lang"] for r in self.wago.rows("Map", loc)}
+                         for loc in LOCALES}
 
-        def names(english, table, key):
+        def named(english, table, key):
             out = {}
             for loc in LOCALES:
                 n = table[loc].get(key)
@@ -3016,17 +3016,18 @@ class Builder:
             kind = "world" if w.get("world") else "raid" if w["raid"] and not w["dungeon"] else "dungeon"
             rec = {"map": w["map"], "name": w["name"], "lfg": w["gfa"], "kind": kind, "min": w["min"],
                    "max": w["max"], "sizes": sorted(w["sizes"]), "bosses": []}
-            if w["gfa"]:
-                rec["names"] = names(w["name"], lfg_names, w["gfa"][0])
-            elif not w.get("world"):
-                rec["names"] = names(w["name"], map_names, w["map"])
+            if names and w["gfa"]:
+                rec["names"] = named(w["name"], lfg_names, w["gfa"][0])
+            elif names and not w.get("world"):
+                rec["names"] = named(w["name"], map_names, w["map"])
             for b in w["bosses"]:
                 bk = "trash" if b.get("trash") else "shared" if b.get("shared") else "chest" if b.get("chest") \
                     else "rare" if b.get("rare") and not b.get("named") else "boss"
                 br = {"kind": bk, "name": b["name"], "loot": [[i, c] for i, c in b["loot"]]}
                 if b.get("enc"):
                     br["encounter"] = b["enc"]
-                    br["names"] = names(None if b.get("lang") else b["name"], boss_names, b["enc"])
+                    if names:
+                        br["names"] = named(None if b.get("lang") else b["name"], boss_names, b["enc"])
                 if b.get("lang"):
                     br["lang"] = b["lang"]
                 for k, v in (("creatures", b["npcs"]), ("objects", b.get("objects")), ("portrait", b.get("look")),
@@ -3035,6 +3036,18 @@ class Builder:
                         br[k] = v
                 rec["bosses"].append(br)
             out.append(rec)
+        return out
+
+    def export(self, path):
+        """The dungeons, raids and their bosses' loot as JSON (LibForeverLoot's tools/make_data.py reads it):
+        { build, emulators (false: no classic tables went in), instances: [ { map, name (English), names
+        ({ language: name } where it differs), lfg (GroupFinderActivity IDs), kind ("dungeon", "raid",
+        "world"), min, max (levels), sizes, bosses: [ { kind ("boss", "rare", "chest", "shared",
+        "trash"), name, names, lang (the language of name where it isn't English), encounter, creatures,
+        objects, portrait (CreatureDisplayInfo ID), seen (loot windows looked at), in_shared, loot:
+        [[item, chance]] } ] } ], items: { item: { name (English), quality } } }, chance in percent: > 0 as
+        players saw it drop in WoW Forever (EG Link), 0 not known"""
+        out = self.loot_records(names=True)
         items = {}
         for w in out:
             for b in w["bosses"]:
@@ -3390,6 +3403,13 @@ class Builder:
             for line in self.report:
                 print("  " + line)
             return
+        # (the same build as LibForeverLoot's, without QuestieDB's traces and NeedRoll's places: the
+        # addon's Data/Instances.lua is what its own build adds to that)
+        lib = Builder(argparse.Namespace(**dict(vars(self.args), no_questie=True, no_needroll=True)))
+        lib.read_items()
+        lib.read_loot()
+        lib.read_instances()
+        self.lib_records = lib.loot_records()
         self.read_quests()
         self.instance_quests()
         self.read_att_things()

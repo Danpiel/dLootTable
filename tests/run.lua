@@ -72,12 +72,119 @@ ns.Widgets.List = function(parent)
 	return list
 end
 
+-- (the library's loot tables as they loaded: Instances.lua and Drops.lua read them, never change them)
+-- (a global: the main chunk has as many locals as Lua 5.1 allows, 200)
+LootTest = { lib = LibStub("LibForeverLoot-1.0") }
+function LootTest.Of(instances)
+	local out = {}
+	for _, inst in ipairs(instances) do
+		for _, boss in ipairs(inst.bosses) do
+			out[boss] = table.concat(boss.loot, ",")
+		end
+	end
+	return out
+end
+LootTest.before = { LootTest.Of(LootTest.lib.instances) }
+LootTest.firstCopy, LootTest.firstInstance = LootTest.lib.instances, ns.Instances[1]
+Check(#ns.Instances == #LootTest.lib.instances and #ns.Instances >= 38 and ns.LootVersion == LootTest.lib.version,
+	"the dungeons: LibForeverLoot's " .. tostring(LootTest.lib.version) .. ", " .. #ns.Instances)
+
 Mock.FireEvent("ADDON_LOADED", "dLootTable")
 if Mock.skin then
 	Mock.Call(Mock.skin.fn, Mock.skin.S)
 end
+-- another addon loaded after dLootTable, with a newer copy of LibForeverLoot (GearSetImprover, say): its
+-- data wins, and at login Instances.lua makes the dungeons again from it
+do
+	local dir = "Libs/LibForeverLoot/"
+	local xml = assert(io.open(dir .. "lib.xml", "rb"))
+	for script in xml:read("*a"):gmatch('<Script file="([^"]+)"/>') do
+		local file = assert(io.open(dir .. script:gsub("\\", "/"), "rb"))
+		local text = file:read("*a"):gsub('("LibForeverLoot%-1%.0", )(%d+)', function(head, minor)
+			return head .. (tonumber(minor) + 1)
+		end, 1)
+		file:close()
+		Mock.Call(assert(loadstring(text, "@" .. dir .. script)), "GearSetImprover", {})
+	end
+	xml:close()
+end
+Check(LootTest.lib.instances ~= LootTest.firstCopy and ns.Instances[1] == LootTest.firstInstance,
+	"a newer LibForeverLoot after dLootTable: no change before login")
+LootTest.before[2] = LootTest.Of(LootTest.lib.instances)
+LootTest.extras = ns.InstanceExtras
 Mock.FireEvent("PLAYER_LOGIN")
 Mock.RunTimers()
+do
+	local records, fromNewer = {}, true
+	for _, inst in ipairs(LootTest.lib.instances) do
+		for _, boss in ipairs(inst.bosses) do
+			records[boss] = true
+		end
+	end
+	for _, inst in ipairs(ns.Instances) do
+		for _, boss in ipairs(inst.bosses) do
+			fromNewer = fromNewer and (not boss.lib or records[boss.lib])
+		end
+	end
+	Check(ns.Instances[1] ~= LootTest.firstInstance and #ns.Instances == #LootTest.lib.instances and fromNewer,
+		"the dungeons made again at login from the newer copy")
+	Check(LootTest.extras and ns.InstanceExtras == nil, "Data/Instances.lua's extras let go after login")
+end
+
+-- what Data/Instances.lua adds to the library's dungeons (Instances.lua): each instance's floors and
+-- quests; the loot QuestieDB's traces add, the shared loot shown once, in the shared record, and none
+-- of the library's items a record isn't to show
+do
+	local function Key(rec)
+		if rec.encounter then
+			return rec.encounter
+		elseif rec.kind == "shared" or rec.kind == "trash" then
+			return rec.kind
+		end
+		return rec.creatures and rec.creatures[1] and "n" .. rec.creatures[1]
+			or rec.objects and rec.objects[1] and "o" .. rec.objects[1] or rec.name
+	end
+	local function Has(boss, item)
+		for i = 1, #boss.loot, 2 do
+			if boss.loot[i] == item then
+				return true
+			end
+		end
+	end
+	local matched, fields, shared, added, dropped = 0, true, true, true, true
+	for _, inst in ipairs(ns.Instances) do
+		local x = LootTest.extras[inst.map .. ":" .. (inst.gfa[1] or 0)]
+		if x then
+			matched = matched + 1
+			fields = fields and inst.floors == x.floors and (inst.quests == x.quests or not x.quests)
+			local byKey = {}
+			for _, boss in ipairs(inst.bosses) do
+				byKey[boss.lib and Key(boss.lib) or "shared"] = boss
+			end
+			for i = 1, #(x.shared or {}), 2 do
+				local item = x.shared[i]
+				shared = shared and byKey.shared and Has(byKey.shared, item)
+				for _, boss in ipairs(inst.bosses) do
+					shared = shared and (boss.shared or not Has(boss, item))
+				end
+			end
+			for key, list in pairs(x.loot or {}) do
+				for i = 1, #list, 2 do
+					added = added and (not byKey[key] or Has(byKey[key], list[i]))
+				end
+			end
+			for key, list in pairs(x.drop or {}) do
+				for _, item in ipairs(list) do
+					dropped = dropped and not (byKey[key] and Has(byKey[key], item))
+				end
+			end
+		end
+	end
+	Check(matched >= 30, "the extras found their instances: " .. matched)
+	Check(fields, "the instances' floors and quests from the extras")
+	Check(shared, "the extras' shared loot in each shared record, on none of the others")
+	Check(added and dropped, "the extras' loot on its records, and what they drop not")
+end
 Check(ns.db and ns.db.dock == false and ns.db.inOpenMap == true and ns.db.settingsVersion == 3, "saved settings made")
 Check(type(ns.db.minimap) == "table" and ns.db.minimap.hide == false, "the minimap button's settings")
 Check(ns.db.gridLoot == nil, "the lists as a table by default")
@@ -1373,8 +1480,10 @@ Mock.RunTimers()
 Check(rec.w == 2 and sonya.loot[sonyaBase + 1] == 280001 and sonya.loot[sonyaBase + 2] == 100 and sonya.loot[sonyaBase + 4] == 50, "chances over the player's windows")
 
 -- a chest a moment after a boss with no creature counts for it; a herb or a late chest doesn't
-local knownNPC = gloom.npc
-gloom.npc = nil  -- simulate a new encounter before its creature has been identified
+-- (simulate a new encounter before its creature has been identified: false, as a record reads the
+-- library's field where it has none of its own)
+local knownNPC = rawget(gloom, "npc")
+gloom.npc = false
 Mock.FireEvent("ENCOUNTER_END", 3488, "x", 0, 10, 1)
 Mock.loot = { { item = 280010, quality = 4, sources = { "GameObject-0-1-3052-4-500000-0000C" } } }
 Mock.FireEvent("LOOT_OPENED")
@@ -3452,6 +3561,19 @@ Check(ui.active == "dExtra" and not hub.hosts.dLootTable:IsShown(), "new registr
 hub.hosts.dExtra.rows[1]:Click()
 Check(ui.active == "dLootTable" and hub.hosts.dLootTable:IsVisible(), "return to loot settings")
 hub:Hide()
+
+-- the library's loot tables (both copies) as they loaded, after all of it: the player's own loot
+-- windows went onto the addon's copies (ns.WritableLoot)
+;(function()
+	for i, copy in ipairs({ LootTest.firstCopy, LootTest.lib.instances }) do
+		local before, same = LootTest.before[i], true
+		for boss, loot in pairs(LootTest.Of(copy)) do
+			same = same and before[boss] == loot
+		end
+		Check(same, "LibForeverLoot's loot tables unchanged (copy " .. i .. ")")
+	end
+end)()
+
 if #Mock.errors > 0 then
 	local seen, shown = {}, 0
 	for _, err in ipairs(Mock.errors) do

@@ -122,6 +122,11 @@ private-server emulator's data (CMaNGOS, VMaNGOS, TrinityCore) is used, nor anyt
   from the sources above (without QuestieDB's traces). MIT licence, copyright (c) 2026 Danpiel; its
   NOTICE.md credits its sources.
 
+- **LibForeverLoot** (https://github.com/Danpiel/LibForeverLoot), embedded in `Libs/LibForeverLoot`:
+  the dungeons and raids, their bosses and what each drops, made by this addon's own build from the
+  sources above (without QuestieDB's traces and NeedRoll's places, which `Data/Instances.lua` adds
+  back). MIT licence, copyright (c) 2026 Danpiel; its NOTICE.md credits its sources.
+
 ## Disclaimer
 
 World of Warcraft and Blizzard Entertainment are trademarks or registered trademarks of Blizzard

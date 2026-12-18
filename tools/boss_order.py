@@ -1,8 +1,8 @@
 """The order each dungeon's bosses are usually killed in, as Data/BossOrder.lua.
 
 AtlasLoot Forever lists every dungeon's bosses the way in (tools/atlasloot.json, read by
-tools/read_atlasloot.py). Each of our instances (Data/Instances.lua, a wing apart) is matched to the
-AtlasLoot list that shares the most of its bosses (by creature ID, else by name), and its bosses
+tools/read_atlasloot.py). Each of our instances (a wing apart, as the addon shows them: LibForeverLoot's
+in Libs/ with Data/Instances.lua's extras, tools/instances.py) is matched to the AtlasLoot list that shares the most of its bosses (by creature ID, else by name), and its bosses
 are written in that list's order, under our names:
 
     ns.BossOrder = { ["Scarlet Monastery - Graveyard"] = { "Interrogator Vishas", ... }, ... }
@@ -13,6 +13,7 @@ its place after the boss before it. Run from the addon's folder: py tools/boss_o
 import json
 import pathlib
 import re
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADER = """-- The order each dungeon's bosses are usually killed in, from AtlasLoot Forever's lists (GPL-2.0;
@@ -40,24 +41,16 @@ def lua_string(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def our_instances(path):
-    """[(name, map, [(boss name, {npc ids})])] from Data/Instances.lua, bosses as listed."""
-    src = path.read_text(encoding="utf-8")
+def our_instances():
+    """[(name, map, [(boss name, {npc ids})])]: the instances as the addon shows them, bosses as listed
+    (no rares, shared loot or trash)"""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import instances
     out = []
-    for block in re.split(r"\n\t\{ -- ", src)[1:]:
-        name = re.search(r'\n\t\tname = "(.*?)",', block).group(1)
-        mid = int(re.search(r"\n\t\tmap = (\d+),", block).group(1))
-        bosses = []
-        for line in re.findall(r"\n\t\t\t\{ (.*?) \},?(?=\n)", block):
-            if "shared = true" in line or "trash = true" in line or "rare = true" in line:
-                continue
-            m = re.search(r'name = "((?:[^"\\]|\\.)*)"', line)
-            if not m:
-                continue
-            npcs = re.search(r"npc = \{ ([\d, ]+) \}", line)
-            ids = {int(x) for x in npcs.group(1).split(",")} if npcs else set()
-            bosses.append((m.group(1).replace('\\"', '"'), ids))
-        out.append((name, mid, bosses))
+    for inst in instances.load(str(ROOT)):
+        bosses = [(b["name"], set(b.get("npc") or ())) for b in inst["bosses"]
+                  if not (b.get("shared") or b.get("trash") or b.get("rare"))]
+        out.append((inst["name"], inst["map"], bosses))
     return out
 
 
@@ -68,7 +61,7 @@ def main():
         bosses = [b for b in al["bosses"] if not b.get("trash")]
         lists.append([(fold(b["name"]), set(b.get("npcs") or [])) for b in bosses])
     lines = []
-    for name, mid, bosses in our_instances(ROOT / "Data" / "Instances.lua"):
+    for name, mid, bosses in our_instances():
         best, best_hits = None, {}
         for al in lists:
             hits = {}

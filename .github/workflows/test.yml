@@ -47,6 +47,12 @@ jobs:
           repository: Danpiel/LibForeverFactions
           path: Libs/LibForeverFactions
 
+      - name: Check out LibForeverLoot (the dungeons, their bosses and loot) for the tests
+        uses: actions/checkout@v7
+        with:
+          repository: Danpiel/LibForeverLoot
+          path: Libs/LibForeverLoot
+
       - name: Tests
         run: |
           lua5.1 tests/run.lua enUS
