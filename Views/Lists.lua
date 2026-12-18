@@ -1281,6 +1281,34 @@ function ns.SourceTarget(source)
 		return "pvp", "honor"
 	elseif kind == "event" then
 		return "events", source.event.id
+	elseif kind == "drop" and source.inst then
+		return source.inst.raid and "raids" or "dungeons", InstanceKey(source.inst)
+	end
+end
+
+-- A waypoint to a creature or chest out in the open world that drops an item, where the data knows its
+-- place: true when one was set.
+function ns.SourceWaypoint(source)
+	if source.kind ~= "drop" or source.inst then
+		return false
+	end
+	local name, uiMap, x, y = ns.Place(source.npc and ("n" .. source.npc) or ("o" .. source.obj))
+	if uiMap and x then
+		ns.Waypoint(uiMap, x, y, name)
+		return true
+	end
+	return false
+end
+
+-- Goes where a source is: its tab (go(tab, key, ...)), or a waypoint to a creature or chest out in the
+-- open world; nothing for a source that is neither.
+function ns.GoToSource(source, go)
+	if ns.SourceWaypoint(source) then
+		return
+	end
+	local target = { ns.SourceTarget(source) }
+	if target[1] then
+		go(unpack(target, 1, 6))
 	end
 end
 
@@ -1401,7 +1429,7 @@ function ns.SearchEntries(filter, go)
 				right = #list > 1 and ("+" .. (#list - 1)) or nil,
 				lines = lines,
 				onPlainClick = function()
-					go(ns.SourceTarget(list[1]))
+					ns.GoToSource(list[1], go)
 				end,
 			})
 			entries[#entries + 1] = entry

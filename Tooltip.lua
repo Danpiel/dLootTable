@@ -1,7 +1,8 @@
 -- Where an item comes from, in its tooltip: the bosses that drop it (with the chance), the
--- profession that makes it, the faction that sells it, the PvP rank, the holiday. Three lines at
--- most; Shift shows them all. Off with /dlt tooltip, or in the window's settings. And the game's
--- own sell price line, hidden with /dlt sellprice.
+-- profession that makes it, the faction that sells it, the PvP rank, the holiday, the creatures and
+-- chests that drop it (LibForeverLoot's drops). Three lines at most; Shift shows them all. Off with
+-- /dlt tooltip, or in the window's settings. And the game's own sell price line, hidden with
+-- /dlt sellprice.
 
 local _, ns = ...
 local L = ns.L
@@ -13,11 +14,17 @@ local COLOR = { 0.9, 0.72, 0.36 }
 
 local done = setmetatable({}, { __mode = "k" })   -- tooltip -> the item it got its lines for
 
+-- (the bosses first, the likelier first; then a profession, a faction...; then the creatures and chests
+-- that drop it, the likelier first; their count last)
 local function Weight(source)
 	if source.kind == "boss" then
 		return 1000 + math.abs(source.chance or 0)
+	elseif source.kind == "drop" then
+		return source.chance or 0
+	elseif source.kind == "drops" then
+		return -1
 	end
-	return 0
+	return 500
 end
 
 local function Line(source)

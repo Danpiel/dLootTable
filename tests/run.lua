@@ -910,6 +910,105 @@ Mock.Call(SlashCmdList.DLOOTTABLE, "sellprice")
 Check(ns.db.sellPrice == true and not Mock.LineTaken(GameTooltip, SELL_PRICE), "and shows it again")
 
 ------------------------------------------------------------------------
+-- Where else items drop: LibForeverLoot's creatures and chests, after the other sources
+------------------------------------------------------------------------
+
+do
+	local Views, L = ns.Views, ns.L
+	local LFL = ns.LootLibrary()
+	Check(LFL and LFL.GetItemDrops and LFL.IterateDropItems, "the library has the drops")
+	-- an item only creatures out in the open world drop, hundreds of them (a world drop such as cloth), and
+	-- one fought inside a dungeon drops
+	local world, inside, recipe
+	for id in LFL:IterateDropItems() do
+		local list = Views.Sources(id)
+		local first = list and list[1]
+		if not world and Views.OnlyDrops(list) and first.kind == "drop" and first.npc and not first.inst
+				and first.chance and list[#list].kind == "drops" and select(2, ns.Place("n" .. first.npc)) then
+			world = id
+		end
+		for _, s in ipairs(list or {}) do
+			if not inside and s.kind == "drop" and s.inst then
+				inside = { id, s }
+			end
+		end
+		if not recipe and list and LFL:GetItemDrops(id)[1] then
+			for _, s in ipairs(list) do
+				if s.kind == "recipe" then
+					recipe = id
+				end
+			end
+		end
+	end
+	Check(world and inside and recipe, "items only creatures drop, one a creature inside drops, a recipe that drops")
+	local list = Views.Sources(world)
+	local first, count = list[1], list[#list]
+	local drops, total = LFL:GetItemDrops(world)
+	Check(count.count == total and total > #drops, "a world drop: how many drop it in all, last")
+	Check(Views.SourceText(first) == L["Dropped by %s"]:format(ns.PlaceText("n" .. first.npc)) .. " ("
+		.. ns.ChanceText(first.chance) .. ")", "a creature out in the open world: its name, zone, place and chance: "
+		.. Views.SourceText(first))
+	Check(Views.SourceText(count) == L["Dropped by %d creatures in all"]:format(total), "and how many drop it in all")
+	Check(ns.NPCs[first.npc] and ns.NPCs[first.npc][1] == drops[1].name, "the creature's name and place from the library")
+	Check(Views.AllSources()[world] == true, "the search looks through the items only creatures drop too")
+	-- in the item's tooltip: three lines and "+N more", all with Shift
+	GameTooltip:SetOwner(UIParent)
+	GameTooltip:SetItemByID(world)
+	local short = GameTooltip:NumLines()
+	Mock.shift = true
+	GameTooltip:SetItemByID(world)
+	Mock.shift = false
+	Check(short == 1 + 3 + 1 and GameTooltip:NumLines() == 1 + #list, "a world drop's tooltip: three, then all with Shift")
+	GameTooltip:Hide()
+	-- clicked: a waypoint at the creature out in the open world; the dungeon of one fought inside
+	local waypoints = {}
+	TomTom = { AddWaypoint = function(_, uiMap, x, y, options)
+		waypoints[#waypoints + 1] = { uiMap, x, y, options.title }
+	end }
+	local opened
+	ns.GoToSource(first, function(...)
+		opened = { ... }
+	end)
+	local name, uiMap, x, y = ns.Place("n" .. first.npc)
+	local w = waypoints[1]
+	Check(not opened and w and w[1] == uiMap and w[2] == x and w[3] == y and w[4] == name, "a creature out in the open world: a waypoint")
+	ns.GoToSource(count, function(...)
+		opened = { ... }
+	end)
+	Check(not opened and #waypoints == 1, "a count of them: nowhere to go")
+	TomTom = nil
+	local id, s = inside[1], inside[2]
+	ns.GoToSource(s, function(...)
+		opened = { ... }
+	end)
+	Check(opened and opened[1] == (s.inst.raid and "raids" or "dungeons") and opened[2] == ns.InstanceKey(s.inst),
+		"a creature inside: its dungeon's tab")
+	Check(Views.SourceText(s):find(ns.InstanceName(s.inst), 1, true), "and the dungeon in its line: " .. Views.SourceText(s))
+	-- a creature inside a dungeon whose trash or shared loot has the item already says no more
+	for _, inst in ipairs(ns.Instances) do
+		for _, boss in ipairs(inst.bosses) do
+			if boss.trash or boss.shared then
+				for i = 1, #boss.loot, 2 do
+					for _, source in ipairs(Views.Sources(boss.loot[i]) or {}) do
+						Check(not (source.kind == "drop" and source.inst == inst),
+							"no creature of a dungeon whose trash or shared loot has the item: " .. boss.loot[i])
+					end
+				end
+			end
+		end
+	end
+	-- a copy of the library without the drops (an older one another addon brought): the rest as before
+	local GetItemDrops, IterateDropItems = LFL.GetItemDrops, LFL.IterateDropItems
+	LFL.GetItemDrops, LFL.IterateDropItems = nil, nil
+	ns.Fire("Drops")
+	Check(Views.Sources(world) == nil and not Views.AllSources()[world] and Views.Sources(item),
+		"an older library: no drops, the other sources as before")
+	LFL.GetItemDrops, LFL.IterateDropItems = GetItemDrops, IterateDropItems
+	ns.Fire("Drops")
+	Check(Views.Sources(world) ~= nil, "the drops again with the newer library")
+end
+
+------------------------------------------------------------------------
 -- OpenMap
 ------------------------------------------------------------------------
 

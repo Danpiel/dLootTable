@@ -234,6 +234,10 @@ function B:ShowOverlay(keep)
 			local target = source
 			local e = decorate(V.ItemEntry(id, source.chance, { sub2 = V.SourceText(source) }))
 			e.onPlainClick = function()
+				-- (a creature or chest out in the open world: a waypoint; a count of them: nowhere to go)
+				if ns.SourceWaypoint(target) or not ns.SourceTarget(target) then
+					return
+				end
 				self:Open(ns.SourceTarget(target))
 				if target.kind == "boss" then
 					local view = self.frame.instance

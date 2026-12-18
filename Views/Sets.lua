@@ -196,7 +196,12 @@ end
 -- all of them in its tooltip; a check at the right end when the player has it.
 local function PieceEntry(id)
 	local list = Views.Sources(id)
-	local own = not list and ns.SetSources and ns.SetSources[id] or nil
+	local own = ns.SetSources and ns.SetSources[id] or nil
+	-- (a piece the lists know only as creatures' drops: its own sources say more, vendors and quests too)
+	if list and own and Views.OnlyDrops(list) then
+		list = nil
+	end
+	own = not list and own or nil
 	local lines, first = {}, nil
 	for _, source in ipairs(list or own or {}) do
 		local text = list and Views.SourceText(source) or Views.OriginText(source)
@@ -220,7 +225,9 @@ local function PieceEntry(id)
 		lines = lines,
 		onPlainClick = function()
 			if list then
-				ns.Browser:Open(ns.SourceTarget(list[1]))
+				ns.GoToSource(list[1], function(...)
+					ns.Browser:Open(...)
+				end)
 			else
 				OwnWaypoint(own)
 			end

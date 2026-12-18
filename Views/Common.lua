@@ -1090,13 +1090,65 @@ local function BuildSources()
 	end
 end
 
+-- Where else LibForeverLoot says an item drops (GetItemDrops: creatures out in the open world and the
+-- trash inside, chests, veins), after its other sources: { kind = "drop", npc = creature | obj = object,
+-- chance, inst = the dungeon a creature is fought in }, then { kind = "drops", count = how many drop it in
+-- all } when more than those do. Read for one item when it's asked for (the library keeps them as text),
+-- kept once read. A creature inside a dungeon whose trash or shared loot has the item already says no more.
+local withDrops, byLib, all
+
+local function Drops(id, list)
+	local lib = ns.LootLibrary()
+	if not (lib and lib.GetItemDrops) then
+		return list
+	end
+	local drops, total = lib:GetItemDrops(id)
+	if #drops == 0 then
+		return list
+	end
+	if not byLib then
+		byLib = {}
+		for _, inst in ipairs(ns.Instances) do
+			if inst.lib then
+				byLib[inst.lib] = inst
+			end
+		end
+	end
+	local out, covered = {}, {}
+	for i, source in ipairs(list or {}) do
+		out[i] = source
+		if source.kind == "boss" and (source.boss.trash or source.boss.shared) then
+			covered[source.inst] = true
+		end
+	end
+	for _, drop in ipairs(drops) do
+		local inst = drop.instance and byLib[drop.instance]
+		if not (inst and covered[inst]) then
+			-- (the creature or object where the views look for names and places: the library's, where the
+			-- addon's data hasn't it)
+			if drop.creature and not ns.NPCs[drop.creature] then
+				local name, uiMap, x, y = lib:GetCreature(drop.creature)
+				ns.NPCs[drop.creature] = { name or drop.name, uiMap, x, y }
+			elseif drop.object and not ns.Objects[drop.object] then
+				local name, uiMap, x, y = lib:GetObject(drop.object)
+				ns.Objects[drop.object] = { name or drop.name, uiMap, x, y }
+			end
+			out[#out + 1] = { kind = "drop", npc = drop.creature, obj = drop.object, chance = drop.chance, inst = inst }
+		end
+	end
+	if total > #drops then
+		out[#out + 1] = { kind = "drops", count = total }
+	end
+	return #out > 0 and out or list
+end
+
 -- (the player's own loot windows add to the bosses' loot, and a newer LibForeverLoot at login makes
 -- the bosses again: built again)
 ns.On("Drops", function()
-	sources = nil
+	sources, withDrops, all = nil, nil, nil
 end)
 ns.On("Instances", function()
-	sources = nil
+	sources, withDrops, byLib, all = nil, nil, nil, nil
 end)
 
 -- Everything known about where an item comes from, or nil.
@@ -1104,14 +1156,44 @@ function Views.Sources(id)
 	if not sources then
 		BuildSources()
 	end
-	return sources[id]
+	withDrops = withDrops or {}
+	local list = withDrops[id]
+	if list == nil then
+		list = Drops(id, sources[id]) or false
+		withDrops[id] = list
+	end
+	return list or nil
 end
 
+-- Every item with a source: { [id] = true }.
 function Views.AllSources()
 	if not sources then
 		BuildSources()
 	end
-	return sources
+	if all then
+		return all
+	end
+	all = {}
+	for id in pairs(sources) do
+		all[id] = true
+	end
+	local lib = ns.LootLibrary()
+	if lib and lib.IterateDropItems then
+		for id in lib:IterateDropItems() do
+			all[id] = true
+		end
+	end
+	return all
+end
+
+-- Whether a list of sources is only creatures' and chests' drops (the library's).
+function Views.OnlyDrops(list)
+	for _, source in ipairs(list or {}) do
+		if source.kind ~= "drop" and source.kind ~= "drops" then
+			return false
+		end
+	end
+	return list ~= nil
 end
 
 -- What honor buys a thing for: "9000 honor, 15× Alterac Valley Mark of Honor"; "Bought with honor"
@@ -1146,6 +1228,17 @@ function Views.SourceText(source)
 		return Views.HonorText(source.honor, source.mark, source.marks)
 	elseif kind == "event" then
 		return ns.EventName(source.event)
+	elseif kind == "drop" then
+		local chance = ns.ChanceText(source.chance)
+		chance = chance and (" (" .. chance .. ")") or ""
+		if source.obj then
+			return L["In %s"]:format(ns.PlaceText("o" .. source.obj)) .. chance
+		elseif source.inst then
+			return L["Dropped by %s"]:format(("%s — %s"):format(ns.NPCName(source.npc), ns.InstanceName(source.inst))) .. chance
+		end
+		return L["Dropped by %s"]:format(ns.PlaceText("n" .. source.npc)) .. chance
+	elseif kind == "drops" then
+		return L["Dropped by %d creatures in all"]:format(source.count)
 	end
 	return "?"
 end
