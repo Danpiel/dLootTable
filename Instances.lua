@@ -231,13 +231,15 @@ local filledFrom
 
 local function Fill()
 	local lib = ns.LootLibrary()
-	if not lib or lib.instances == filledFrom then
+	-- (a newer copy loaded since gives a list of its own)
+	local instances = lib and lib:GetInstances()
+	if not instances or instances == filledFrom then
 		return false
 	end
-	filledFrom = lib.instances
+	filledFrom = instances
 	local extras = ns.InstanceExtras or NONE
 	local list = wipe(ns.Instances)
-	for _, rec in ipairs(lib.instances) do
+	for _, rec in ipairs(instances) do
 		local lfg = rec.lfg and rec.lfg[1] or 0
 		list[#list + 1] = Instance(rec, extras[rec.map .. ":" .. lfg] or NONE)
 	end
