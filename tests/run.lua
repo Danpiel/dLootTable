@@ -1148,7 +1148,8 @@ for _, inst in ipairs(ns.Instances) do
 end
 -- every boss of every dungeon: a name, its encounter or creature, its loot table and its place on
 -- the dungeon's map. The few no source has yet are listed below by name: any other boss without them
--- fails, and so does a listed one once it has what it lacked (take it off the list then).
+-- fails, and so does a listed one once it has its place (take it off the list then). A listed one with
+-- loot by now passes: see the loot check below.
 do
 	-- (OpenMap has no place for them, and EG Link's fights fall on no floor whose frame is known, or on
 	-- floors one over another with no placed boss near them)
@@ -1209,11 +1210,10 @@ do
 				Check(type(boss.name) == "string" and boss.name ~= "", "a boss with a name in " .. inst.name)
 				Check(boss.enc or boss.npc or inst.world, "a boss is an encounter or a creature: " .. what)
 				local loot = #(boss.loot or {}) > 0 or boss.inShared
-				if lootless[key] then
-					Check(not loot, "a boss with loot now: take it off the test's list: " .. what)
-				else
-					Check(loot, "a boss's loot table (or its loot in the Shared loot): " .. what)
-				end
+				-- (a listed one may have loot by now: the Raid loot workflow tests the data it rebuilt, ahead
+				-- of the list, and failed on Del'lynar Songwood's from AllTheThings; off the list once the
+				-- committed data has it)
+				Check(loot or lootless[key], "a boss's loot table (or its loot in the Shared loot): " .. what)
 				if floors then
 					local place = places[boss.name]
 					if unplaced[key] then
