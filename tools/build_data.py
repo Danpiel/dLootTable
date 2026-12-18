@@ -99,6 +99,14 @@ ENCOUNTER_CREATURES = {
     "Ras Frostwhisperer": ["Ras Frostwhisper"],
     "Geilhast": ["Gelihast"],
 }
+# Creatures fought in another boss's encounter with a corpse and loot of their own, listed apart (a
+# named entry, rares_and_trash). The encounter's group loot rolls are every corpse's, so what such a
+# creature drops (its corpse, AllTheThings' list for it) isn't taken from the rolls for the boss unless
+# the boss's own corpse drops it too: once Rend's encounter had been rolled on often enough, Gyth's
+# loot went to Rend and Gyth's entry with it (2026-12-17).
+OWN_CORPSES = {
+    "Warchief Rend Blackhand": ["Gyth"],
+}
 ENCOUNTER_OBJECTS = {
     "Majordomo Executus": ["Cache of the Firelord"],
     "The Four Horsemen": ["Four Horsemen Chest"],
@@ -119,7 +127,38 @@ CHESTS = {
 HOT_ENCOUNTER_CREATURES = {
     3484: [259907],
     3486: [259904],
+    3485: [259905, 259906],  # Ravus and Darlissa: Torment of the Sayaad
+    3490: [259912],
+    3488: [259913],
 }
+# Supplemental encounter-to-item evidence, 2026-12-18. IDs only, no estimated rates.
+# https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair
+# https://umbralmarket.com/forever/guides/barrow-deeps/ravus-and-darlissa
+# https://umbralmarket.com/forever/guides/barrow-deeps/umbrinoth
+# https://www.curseforge.com/wow/addons/forever-discoveries/files/10377457
+# Onyxia: raid guide above, Zockify and the Forever KB item-source index.
+# https://www.zockify.com/forever/raids/onyxias-lair/
+# https://gblaku.github.io/wow-forever-kb/api/item_sources.json
+RAID_DROPS = {
+    1084: [18705],
+    3340: [278499],
+    3341: [278540],
+    3342: [278223, 278323],
+    3343: [278393],
+    3347: [278392, 278408, 278446, 278458, 278459, 278460],
+    3348: [278444, 278448, 278476, 278507],
+    3349: [278478, 278486, 278487, 278488, 278495, 280205, 280208, 280209, 280210, 280211],
+    3485: [278916, 278964, 278965, 278966, 278967, 278968, 278969, 279034, 279035, 279036, 279498],
+    3487: [278937, 278941, 278975],
+    3488: [278913, 278946, 278988, 278985, 278951, 278924],
+    3490: [269027, 278943, 278977, 278981, 279037, 279038, 279039],
+}
+
+# Forever Drop Tables contributors and Everloot contributors, CC BY-SA 4.0.
+# https://github.com/valcheffnet/DropTables/blob/HEAD/data/shared.json (see NOTICE.md).
+# Two or more corpse reports per recipe on 2026-12-17. Raw rates intentionally omitted.
+OBSERVED_RECIPES = {3670: [252792], 10082: [254038]}
+
 # What AllTheThings lists under the wrong boss, by what players saw: (the encounter it's under, the one
 # it belongs to, creatures, items). Basaltus is fought with Vaelorian in Hyjal Summit's Time-Lost Battalion,
 # not in the Council of Thorns: EG Link has him dying next to Vaelorian, 860 yards from the Council, in
@@ -160,6 +199,9 @@ WING_OF = {
     "Crimson Hammersmith": "Stratholme (Main Gate)",
     "Jarien and Sothos": "Stratholme (Main Gate)",
     "Ezra Grimm": "Stratholme (Main Gate)",
+    # (fought a few yards from Pyroguard Emberseer, but by the map's yards nearer to a boss of Lower
+    # Blackrock Spire: the two wings overlap on the map)
+    "Jed Runewatcher": "Upper Blackrock Spire",
 }
 
 # Professions with recipes (SkillLine IDs; WoW Forever's own child lines fold into these).
@@ -661,10 +703,11 @@ class Builder:
         here = self.map_creatures.get(mid, set()) if mid not in (None, 0, 1) else set()
         return self.world_droppers.get(iid, 0) + sum(1 for n in ds if n in self.in_instances and n not in here)
 
-    def boss_loot(self, npcs, objects, encounters, mid=None):
+    def boss_loot(self, npcs, objects, encounters, mid=None, apart=()):
         """[(item, chance)] for a boss: chance > 0 observed in WoW Forever, 0 not known (Questie's players saw
         it drop, or AllTheThings lists it); the loot windows looked at; and item -> how often it was seen
-        dropping"""
+        dropping. apart: items of another corpse of the encounters (OWN_CORPSES), left out of their rolls
+        unless the boss's own corpses drop them."""
         seen = 0
         observed = {}
         drops = collections.Counter()
@@ -687,18 +730,21 @@ class Builder:
                 for i, d in acc["items"].items():
                     observed[i] = max(observed.get(i, 0), min(100.0, 100.0 * d / acc["windows"]))
                     drops[i] += d
+        apart = set(apart) - set(drops)
         for enc in encounters:
             ch, n = self.roll_chance(enc)
             if n >= OBSERVED_ENOUGH or n > seen:
                 for i, c in ch.items():
-                    observed[i] = c if n >= seen else max(observed.get(i, 0), c)
+                    if i not in apart:
+                        observed[i] = c if n >= seen else max(observed.get(i, 0), c)
                 seen = max(seen, n)
             # (the rolls: each threshold's kills its own; a rolled item may be on the corpse windows too)
             rolled = collections.Counter()
             for _, items in (self.eg_rolls.get(enc) or {}).values():
                 rolled.update(items)
             for i, d in rolled.items():
-                drops[i] = max(drops[i], d)
+                if i not in apart:
+                    drops[i] = max(drops[i], d)
         out = {}
         for i in set(observed) | traced:
             c = observed.get(i, 0)
@@ -965,6 +1011,36 @@ class Builder:
                             or any(b["wing"] is w and pl_floor(places, mid, b["name"]) == i for b in bosses) \
                             or words(label) & (words(w["name"]) - common):
                         w["floors"].append(i)
+                # Resolve only unassigned zero-rate rows. Never transfer observed
+                # chances or overwrite an individual source from a newer build.
+                if mid in (249, 2981, 3052):
+                    claimed = {i for boss in w["bosses"] for i, chance in boss["loot"]
+                               if not boss.get("shared") or chance}
+                    resolved = set()
+                    for boss in w["bosses"]:
+                        for iid in RAID_DROPS.get(boss.get("enc"), ()):
+                            if iid in claimed or iid not in self.items:
+                                continue
+                            boss["loot"].append((iid, 0))
+                            boss.pop("in_shared", None)
+                            claimed.add(iid)
+                            resolved.add(iid)
+                        boss["loot"] = self.loot_order(boss["loot"])
+                    for boss in w["bosses"]:
+                        if boss.get("shared"):
+                            boss["loot"] = [(i, c) for i, c in boss["loot"] if i not in resolved]
+                    w["bosses"] = [b for b in w["bosses"] if not b.get("shared") or b["loot"]]
+                # Repeated player reports, separate from EG Link's denominators.
+                # Never turn the shared corpus and its Everloot subset into two votes.
+                if mid in (43, 209):
+                    have = {i for boss in w["bosses"] for i, _ in boss["loot"]}
+                    for boss in w["bosses"]:
+                        for npc in boss["npcs"]:
+                            for iid in OBSERVED_RECIPES.get(npc, ()):
+                                if iid not in have and self.keep_item(iid, 0, mid=mid, listed=True):
+                                    boss["loot"] = self.loot_order(boss["loot"] + [(iid, 0)])
+                                    boss.pop("in_shared", None)
+                                    have.add(iid)
                 self.instances.append(w)
         for mid, al in sorted(self.al_by_map.items()):
             for x in [x for a in al for x in a["bosses"] if id(x) not in self.al_used]:
@@ -1076,7 +1152,13 @@ class Builder:
             att = self.att_name[norm(name)][0]
         if att and not npcs:
             npcs.update(att["npcs"])
-        loot, seen, why = self.boss_loot(sorted(npcs), sorted(objs), [enc] if enc else [], mid)
+        # (what the encounter's other corpses drop: theirs, not this boss's)
+        apart = set()
+        for n in OWN_CORPSES.get(name, []):
+            for i in self.npc_by_name.get(n.lower(), []):
+                apart.update((self.eg_npc.get(i) or {"items": {}})["items"])
+                apart.update(self.att_npc[i]["items"] if i in self.att_npc else ())
+        loot, seen, why = self.boss_loot(sorted(npcs), sorted(objs), [enc] if enc else [], mid, apart)
         if not npcs:
             self.note("no creature for encounter %s %s (%d)" % (enc, name, mid))
         pos = list(e["pos"]) if e else []
