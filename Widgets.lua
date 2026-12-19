@@ -320,7 +320,7 @@ local function CreateRow(list)
 	star:SetScript("OnEnter", function()
 		star:SetAlpha(1)
 		GameTooltip:SetOwner(star, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(ns.ForeverUI.Text("Toggle favorite", "В избранное / убрать"))
+		GameTooltip:AddLine(ns.DanpielUI.Text("Toggle favorite", "В избранное / убрать"))
 		GameTooltip:Show()
 	end)
 	star:SetScript("OnLeave", function()
@@ -638,7 +638,19 @@ local lists = setmetatable({}, { __mode = "k" })
 ns.On("Layout", function()
 	for list in pairs(lists) do
 		if list.given then
+			-- Keep the first visible item in view when the number of rows changes.
+			local top = list.scroll:GetVerticalScroll() or 0
+			local anchor, offset
+			if top > 0 then
+				for _, entry in ipairs(list.entries) do
+					if entry._y + entry._h > top then
+						anchor, offset = entry, top - entry._y
+						break
+					end
+				end
+			end
 			list:SetEntries(list.given, true)
+			if anchor then list:SetScroll(anchor._y + math.min(offset, anchor._h - 1)) end
 		end
 	end
 end)
@@ -814,13 +826,11 @@ function List:SetEntries(entries, keep)
 	end
 	local width = self.scroll:GetWidth() or 0
 	self.measuredWidth = math.floor(width)
-	-- (cells side by side, as many as the width holds, in the grid look; one under another in the
-	-- table look: the settings' choice for every list, ns.db.gridLoot; a list's tableMode wins)
-	local tableMode = self.tableMode
-	if tableMode == nil then
-		tableMode = not (ns.db and ns.db.gridLoot)
+	-- One preference for every item list. Narrow panels still fit one column.
+	local columns = 1
+	if ns.db and ns.db.gridLoot then
+		columns = math.max(1, math.min(MAX_COLUMNS, math.floor(width / CELL_W)))
 	end
-	local columns = tableMode and 1 or math.max(1, math.min(MAX_COLUMNS, math.floor(width / CELL_W)))
 	self.given = entries
 	self.entries = Arrange(entries, columns)
 	-- (the entries chosen now that weren't before: their rows' entrance plays when they're drawn)

@@ -3,7 +3,7 @@
 --     check boxes), with slim scroll bars in its colours;
 --   * flat: dark panels with thin borders, a line under the chosen tab, slim scroll bars. With
 --     EllesmereUI it's in EllesmereUI's colours, accent and font, and follows their changes;
---     without, the same dark greys with EllesmereUI's default accent (LibForeverUI's palette).
+--     without, the same dark greys with EllesmereUI's default accent (LibDanpielUI's palette).
 -- Flat is the default unless explicitly disabled.
 --
 -- Every frame of ours is painted by its kind (Skin:Apply) and painted again when the look changes.
@@ -78,7 +78,7 @@ function Skin:Accent()
 		if r then
 			return r, g, b
 		end
-		return unpack(ns.ForeverUI.accent)
+		return unpack(ns.DanpielUI.accent)
 	end
 	return GOLD[1], GOLD[2], GOLD[3]
 end
@@ -88,7 +88,7 @@ function Skin:AccentHex()
 	return ("|cff%02x%02x%02x"):format(r * 255, g * 255, b * 255)
 end
 
-local FLAT = ns.ForeverUI.style
+local FLAT = ns.DanpielUI.style
 
 function Skin:Color(key)
 	local c = FLAT[key]

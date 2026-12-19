@@ -1,6 +1,6 @@
 -- Navigation belongs to the standalone browser. OpenMap uses the original folded view.
 local _, ns = ...
-local B, W, V, T = ns.Browser, ns.Widgets, ns.Views, ns.ForeverUI.Text
+local B, W, V, T = ns.Browser, ns.Widgets, ns.Views, ns.DanpielUI.Text
 local past, future = {}, {}
 local function push(stack, value)
 	if not value then return end

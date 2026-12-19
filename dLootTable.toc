@@ -24,7 +24,7 @@
 ## AddonCompartmentFuncOnEnter: dLootTable_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: dLootTable_OnAddonCompartmentLeave
 
-LibForeverUI.lua
+LibDanpielUI.lua
 Libs\LibForeverProfessions\LibStub\LibStub.lua
 Libs\LibForeverProfessions\lib.xml
 Libs\LibForeverFactions\lib.xml

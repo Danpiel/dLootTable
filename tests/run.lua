@@ -425,7 +425,7 @@ Browser:ClearSearch()
 -- the look: flat by default with or without EllesmereUI, switched both ways (/dlt flat), live; every
 -- switch of the settings (the shared window's dLootTable page) clicked there and back
 local Skin = ns.Skin
-local UI = ns.ForeverUI
+local UI = ns.DanpielUI
 Check(Skin:Flat() == true, "flat by default with or without EllesmereUI")
 Browser:ToggleSettings()
 local settings = UI.frame and UI.frame.hosts.dLootTable and UI.frame.hosts.dLootTable.settings
@@ -482,6 +482,8 @@ Check(not Browser:SettingsShown(), "the settings put away")
 
 	-- the lists' look from the settings' two cards (each with a preview): every list follows at once,
 	-- the loot, a profession's recipes, the favorites
+	local quality = ns.db.minQuality
+	ns.db.minQuality = 0
 	local choice = parts[2].checks[1]
 	Check(choice.cards and #choice.cards == 2 and choice.cards[1].canvas and choice.cards[2].canvas, "a card for each look, with its preview")
 	local function MostInALine(list)
@@ -524,14 +526,64 @@ Check(not Browser:SettingsShown(), "the settings put away")
 			return frame.page.list
 		end,
 	}
-	for _, open in ipairs(pages) do
+	local function page(tab, key)
+		pages[#pages + 1] = function()
+			Browser:Open(tab, key)
+			return frame.page.list
+		end
+	end
+	page("sets", "class:1")
+	page("pvp", "honor")
+	for _, faction in ipairs(ns.Factions) do
+		local found
+		for _, section in ipairs(ns.Views.FactionSections(faction).list) do
+			-- A new standing starts a new row. Pick two items under one heading.
+			local pair = false
+			for i = 3, #section.things, 2 do
+				if section.things[i] == section.things[i - 2] then pair = true end
+			end
+			if pair then
+				page("factions", faction.id .. ":" .. section.key)
+				found = true
+				break
+			end
+		end
+		if found then break end
+	end
+	for _, event in ipairs(ns.Events) do
+		if #event.items >= 6 then
+			pages[#pages + 1] = function()
+				Browser:Open("events", event.id)
+				Browser:SetPageTab("items")
+				return frame.page.list
+			end
+			break
+		end
+	end
+	pages[#pages + 1] = function()
+		Browser:Open("raids", ns.Providers.raids.Nav("")[1].key)
+		frame.instance:SetTab("loot")
+		return frame.instance.list
+	end
+	Check(#pages == 7, "layout tested on all seven tabs")
+	local favorites = ns.db.favorites
+	pages[#pages + 1] = function()
+		ns.db.favorites = { [18801] = true, [18802] = true, [18803] = true }
+		Browser:Overlay("saved")
+		return frame.page.list
+	end
+	for index, open in ipairs(pages) do
 		local list = open()
 		list.scroll:SetWidth(800)
 		choice.cards[1]:Click()
 		Check(ns.db.gridLoot == nil and MostInALine(list) == 1, "the table: one to a line")
 		choice.cards[2]:Click()
-		Check(ns.db.gridLoot == true and MostInALine(list) > 1, "the grid: side by side")
+		Check(ns.db.gridLoot == true and MostInALine(list) > 1, "the grid: side by side on page " .. index .. " " .. tostring(Browser.key) .. " rows " .. #list.entries)
 	end
+	ns.db.minQuality = quality
+	ns.db.favorites = favorites
+	Browser:Open("events")
+	Browser:SetPageTab("quests")
 	frame.settingsButton:Click()
 	Check(not Browser:SettingsShown(), "the button again: the settings put away")
 end)()
@@ -1793,6 +1845,14 @@ Check(grid.columns == 2, "two columns in 620 pixels")
 Check(gridRows[2]._x == 0 and gridRows[3]._x > 0 and gridRows[2]._y == gridRows[3]._y, "two cells side by side")
 Check(gridRows[4]._x == 0 and gridRows[4]._y == gridRows[2]._y + gridRows[2]._h, "the third under the first")
 Check(gridRows[7]._y == gridRows[6]._y + gridRows[6]._h and gridRows[8]._x == 0, "a header ends a line of cells")
+grid.scroll:SetHeight(40)
+grid:SetScroll(gridRows[4]._y + 3)
+ns.db.gridLoot = nil
+ns.Fire("Layout")
+Check(grid.scroll:GetVerticalScroll() == gridRows[4]._y + 3, "table preserves the first visible item")
+ns.db.gridLoot = true
+ns.Fire("Layout")
+Check(grid.scroll:GetVerticalScroll() == gridRows[4]._y + 3, "grid preserves the first visible item")
 grid.scroll:SetWidth(300)
 Check(grid.columns == 1 and gridRows[3]._x == 0, "one column when narrow")
 grid.scroll:SetWidth(900)
@@ -3639,13 +3699,13 @@ end
 -- The settings host loads on demand and shares registrations across copies.
 InCombatLockdown = function() return false end
 SlashCmdList.LIBFOREVERUI()
-local ui = ns.ForeverUI
+local ui = ns.DanpielUI
 local hub = ui.frame
 Check(hub.hosts.dLootTable.settings:IsVisible(), "loot settings mounted")
 local other = {}
-assert(loadfile("LibForeverUI.lua"))("dExtra", other)
-Check(other.ForeverUI == ui, "one embedded library")
-other.ForeverUI:Register("dExtra", "test", function(host)
+assert(loadfile("LibDanpielUI.lua"))("dExtra", other)
+Check(other.DanpielUI == ui, "one embedded library")
+other.DanpielUI:Register("dExtra", "test", function(host)
 	ui:Rows(host, { { title = "test", run = function() ui:Menu("dLootTable") end } })
 end)
 local extra

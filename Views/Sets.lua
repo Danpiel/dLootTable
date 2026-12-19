@@ -120,7 +120,7 @@ end
 ------------------------------------------------------------------------
 -- Forever uses a single set ID for the base and all specialised T0.5
 -- pieces. Use confirmed item ranges, never a translated name or slot order.
-local T = ns.ForeverUI.Text
+local T = ns.DanpielUI.Text
 local roles = {
 	base = T("Base", "Базовый"), damage = T("Damage", "Урон"),
 	heal = T("Healing", "Исцеление"), tank = T("Protection", "Защита"),
@@ -282,7 +282,7 @@ local function SetEntries(entries, set, filter)
 			local role = roles[i == 1 and "base" or def[i]]
 			if groups[role] then
 				entries[#entries + 1] = { band = true, text = role, spec = role, height = 24,
-					textColor = ns.ForeverUI.accent, right = tostring(#groups[role]) }
+					textColor = ns.DanpielUI.accent, right = tostring(#groups[role]) }
 				for _, cell in ipairs(groups[role]) do entries[#entries + 1] = cell end
 			end
 		end

@@ -124,7 +124,7 @@ local function CreatePage(parent)
 		Browser:SetPageTab(key)
 	end)
 	page.tabs[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
-	page.tiers = Widgets.Tabs(page, { { "all", ns.ForeverUI.Text("All", "Все") }, { "T0", "T0" },
+	page.tiers = Widgets.Tabs(page, { { "all", ns.DanpielUI.Text("All", "Все") }, { "T0", "T0" },
 		{ "T0.5", "T0.5" }, { "T1", "T1" } }, function(key) Browser:SetPageTab(key) end)
 	page.tiers[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
 	page.tiers.SetShown(false)
@@ -150,7 +150,7 @@ end
 
 -- The previews of the lists' two looks: rows across the list, or cells side by side.
 local function DrawTable(canvas, w)
-	local UI = ns.ForeverUI
+	local UI = ns.DanpielUI
 	for i = 0, 3 do
 		local y = 2 + i * 12
 		UI:PreviewBar(canvas, 0, y, 8, 8, .75, true)
@@ -160,7 +160,7 @@ local function DrawTable(canvas, w)
 end
 
 local function DrawGrid(canvas, w)
-	local UI = ns.ForeverUI
+	local UI = ns.DanpielUI
 	local cell = math.floor((w - 8) / 3)
 	for row = 0, 2 do
 		for col = 0, 2 do
@@ -175,7 +175,7 @@ end
 -- Every setting, in sections, on dLootTable's page of the shared settings window (/daddons). A
 -- section that works with another addon (OpenMap's maps) only while that addon is there.
 local function CreateSettings(parent)
-	local UI, T = ns.ForeverUI, ns.ForeverUI.Text
+	local UI, T = ns.DanpielUI, ns.DanpielUI.Text
 	local page = CreateFrame("Frame", nil, parent)
 	local function Flag(key)
 		return function()
@@ -203,7 +203,7 @@ local function CreateSettings(parent)
 				end },
 		} },
 		{ T("Lists", "Списки"), nil, {
-			{ T("How loot, recipes and favorites are listed", "Как показывать добычу, рецепты и избранное"),
+			{ T("Item lists in all sections", "Вид списков предметов во всех разделах"),
 				choice = {
 					{ value = false, title = T("Table", "Таблица"), draw = DrawTable },
 					{ value = true, title = T("Grid", "Сетка"), draw = DrawGrid },
@@ -295,7 +295,7 @@ function Browser:Create()
 	frame:Hide()
 	table.insert(UISpecialFrames, "dLootTableFrame")
 	RestorePlace(frame)
-	Skin:Window(frame, ns.ForeverUI.Text("Loot tables", "Таблицы добычи"))
+	Skin:Window(frame, ns.DanpielUI.Text("Loot tables", "Таблицы добычи"))
 
 	local defs = {}
 	for _, key in ipairs(TABS) do
@@ -452,7 +452,7 @@ end
 -- The settings: dLootTable's page of the settings window all of Danpiel's addons share (/daddons),
 -- over this window (on), or put away (off: only when it's at dLootTable's page).
 function Browser:ShowSettings(on)
-	local UI = ns.ForeverUI
+	local UI = ns.DanpielUI
 	if on then
 		UI:Menu("dLootTable")
 	elseif self:SettingsShown() then
@@ -461,7 +461,7 @@ function Browser:ShowSettings(on)
 end
 
 function Browser:SettingsShown()
-	local UI = ns.ForeverUI
+	local UI = ns.DanpielUI
 	return UI.frame and UI.frame:IsShown() and UI.active == "dLootTable" or false
 end
 
@@ -797,7 +797,7 @@ function Browser:IsShown()
 	return self.frame and self.frame:IsShown() or false
 end
 
-ns.ForeverUI:Register("dLootTable", ns.ForeverUI.Text("Loot tables", "Таблицы добычи"), function(host)
+ns.DanpielUI:Register("dLootTable", ns.DanpielUI.Text("Loot tables", "Таблицы добычи"), function(host)
 	if not host.settings then
 		local page = CreateSettings(host)
 		page:ClearAllPoints()
