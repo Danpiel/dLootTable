@@ -6,8 +6,12 @@
 #                       newest one wago.tools has)
 #   EGLink(folder)      Efficient Games' EG Link output: observed loot, encounters, vendors,
 #                       trainers, the server's quest records and creatures' looks (CC BY 4.0)
-#   GameCaches(eg)      the creatures' and objects' names and ranks as players' game caches had them,
-#                       and where players saw them (EG Link)
+#   CRData(folder)      Chain Reaction's game data: what the guild's players' Chain Reaction Companion
+#                       recorded in WoW Forever, merged by cr.danpiel.net, laid out as EG Link's output:
+#                       loot, kills, encounters, creatures, vendors, trainers, quest givers and turn-ins,
+#                       recipes, items (MIT). Only WoW Forever's builds that wago.tools lists.
+#   GameCaches(eg, cr)  the creatures' and objects' names and ranks as players' game caches had them,
+#                       and where players saw them (EG Link; Chain Reaction's data where it has none)
 #   OpenMapData(folder) OpenMap's dungeon map tiles and boss places (MIT)
 #   ATT(folder)         AllTheThings' database for WoW Forever: what the bosses drop, the quests, the
 #                       vendors (MIT)
@@ -108,13 +112,74 @@ def version(build):
     return tuple(int(p) for p in build.split("."))
 
 
+BUILDS_URL = "https://wago.tools/api/builds"
+# (wago.tools' list of builds, kept in the cache folder; younger than this, it isn't asked for again)
+BUILDS_FILE = "wago-builds.json"
+BUILDS_FRESH = 3600
+
+
+def wago_builds(cache, fresh=BUILDS_FRESH, waits=(10, 30, 60)):
+    """wago.tools' builds of every product ({ product: [{version, ...}] }), as it answers now: its copy in
+    the cache folder when that's younger than fresh seconds, else asked again (and kept there). An error
+    when it doesn't answer."""
+    path = os.path.join(cache, BUILDS_FILE)
+    if fresh and os.path.exists(path) and time.time() - os.path.getmtime(path) < fresh:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except ValueError:
+            pass
+    data = json.loads(fetch(BUILDS_URL, waits=waits))
+    if not isinstance(data, dict):
+        raise ValueError("wago.tools' builds aren't a list by product")
+    os.makedirs(cache, exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f)
+    os.replace(path + ".new", path)
+    return data
+
+
+def listed_builds(cache, product=PRODUCT):
+    """(the builds wago.tools lists for the product, a set; where that came from). Offline: the list it
+    gave last time (in the cache folder, however old) and any build not older than BUILD of BUILD's major
+    and minor version (1.60.*), which a build WoW Forever puts out is."""
+    def of(data):
+        return {b["version"] for b in data.get(product) or [] if isinstance(b, dict) and b.get("version")}
+    try:
+        return of(wago_builds(cache, waits=(10,))), "wago.tools"
+    except (OSError, ValueError, http.client.HTTPException) as e:
+        print("warning: wago.tools doesn't list its builds (%s): taking those not older than %s" % (e, BUILD),
+              file=sys.stderr)
+    builds, how = set(), "offline: builds not older than %s" % BUILD
+    path = os.path.join(cache, BUILDS_FILE)
+    if os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                builds = of(json.load(f))
+            how += ", and wago.tools' list of %s" % time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(path)))
+        except (ValueError, AttributeError):
+            pass
+    return builds, how
+
+
+def same_line(build, base=BUILD):
+    """whether a build is base's major.minor version and not older than it"""
+    try:
+        v = version(build)
+    except ValueError:
+        return False
+    return len(v) == 4 and v[:2] == version(base)[:2] and v >= version(base)
+
+
 def newest_build(cache):
     """WoW Forever's newest client build whose tables wago.tools has: a new patch's items, bosses and
     names come in without a change here. Never older than BUILD. When wago.tools doesn't say, it stops
     rather than guess: data from an older build lacks what the newest one brought (four bosses of The
     Barrow Deeps once). build_data.py --build names a build to go on without it."""
     try:
-        builds = json.loads(fetch("https://wago.tools/api/builds")).get(PRODUCT)
+        builds = wago_builds(cache, fresh=0).get(PRODUCT)
         if not builds:
             raise ValueError("no builds of %s listed" % PRODUCT)
         newer = sorted({b["version"] for b in builds if b.get("version") and version(b["version"]) > version(BUILD)},
@@ -161,6 +226,96 @@ class EGLink:
         return out
 
 
+class CRData:
+    """Chain Reaction's game data (MIT): what the guild's players' Chain Reaction Companion recorded in WoW
+    Forever, collected through CR Sidekick and merged by cr.danpiel.net, whose export
+    (tools/fetch_sources.sh: <cache>/crdata) is laid out as EG Link's output, with EG Link's fields and
+    a few of its own (seen, sources, names, recipes, items). Read with EG Link's interface (files, load).
+
+    Only WoW Forever's data goes in: the product wowf only, and only the client builds wago.tools lists
+    for it (offline: sources.listed_builds); a file whose meta names another product or build, another
+    schema or licence is left out too. taken and skipped say which builds were read and which weren't,
+    and why. CRData(None): none."""
+
+    PRODUCT = PRODUCT
+    SCHEMA = 1
+    LICENSE = "MIT"
+
+    def __init__(self, folder, cache=None):
+        self.folder = folder
+        self.dir = os.path.join(folder, "data") if folder else None
+        self.taken, self.skipped = [], []       # [build], [(product/build, why)]
+        self.how = None                         # where the list of WoW Forever's builds came from
+        self._builds = []                       # [(version, folder)] read, oldest first
+        self._left = set()                      # files left out (warned once)
+        if not folder:
+            return
+        if not os.path.isdir(self.dir):
+            print("warning: Chain Reaction's data: no data folder in %s, building without it" % folder, file=sys.stderr)
+            self.dir = None
+            return
+        listed, self.how = listed_builds(cache or folder)
+        for product in sorted(os.listdir(self.dir)):
+            pdir = os.path.join(self.dir, product)
+            if not os.path.isdir(pdir):
+                continue
+            for build in sorted(os.listdir(pdir)):
+                if not os.path.isdir(os.path.join(pdir, build)):
+                    continue
+                if product != self.PRODUCT:
+                    self.skipped.append(("%s/%s" % (product, build), "not WoW Forever's"))
+                elif not re.match(r"^\d+\.\d+\.\d+\.\d+$", build):
+                    self.skipped.append(("%s/%s" % (product, build), "not a client build"))
+                elif build in listed or (self.how != "wago.tools" and same_line(build)):
+                    self._builds.append((version(build), os.path.join(pdir, build)))
+                else:
+                    self.skipped.append(("%s/%s" % (product, build), "wago.tools doesn't list it for %s" % self.PRODUCT))
+        self._builds.sort()
+        self.taken = [".".join(map(str, v)) for v, _ in self._builds]
+
+    def summary(self):
+        """lines for the build's output: the builds read and those left out"""
+        if not self.folder:
+            return ["Chain Reaction's data: not read"]
+        out = ["Chain Reaction's data (%s): builds read: %s" % (
+            self.folder, ", ".join(self.taken) or "none")]
+        if self.how and self.how != "wago.tools":
+            out.append("  (WoW Forever's builds: %s)" % self.how)
+        for b, why in self.skipped:
+            out.append("  left out: %s (%s)" % (b, why))
+        return out
+
+    def files(self, dataset):
+        """the dataset's files of the builds read, the oldest build's first"""
+        return [p for _, d in self._builds for p in [os.path.join(d, dataset + ".json")] if os.path.exists(p)]
+
+    def load(self, dataset):
+        for path in self.files(dataset):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            meta = (data.get("meta") or {}) if isinstance(data, dict) else None
+            build = os.path.basename(os.path.dirname(path))
+            why = None
+            if meta is None:
+                why = "not a dataset"
+            elif meta.get("product", self.PRODUCT) != self.PRODUCT or meta.get("clientBuild", build) != build:
+                why = "its meta says %s %s" % (meta.get("product"), meta.get("clientBuild"))
+            elif meta.get("schemaVersion", self.SCHEMA) != self.SCHEMA:
+                why = "schema %s, not %d" % (meta.get("schemaVersion"), self.SCHEMA)
+            elif meta.get("license", self.LICENSE) != self.LICENSE:
+                why = "licence %s" % meta.get("license")
+            if why:
+                if path not in self._left:
+                    self._left.add(path)
+                    print("warning: Chain Reaction's data: %s left out: %s" % (path, why), file=sys.stderr)
+                continue
+            yield data
+
+    def displays(self):
+        """(no creature looks: the addon reads no game cache)"""
+        return {}
+
+
 def map_frames(cache):
     """(instance map, its floor picture's first tile file ID) -> [(minX, minY, maxX, maxY, u0, v0, u1, v1)]:
     the world yards a floor's picture covers (x north, y west) and where on it (0..1) they go"""
@@ -203,10 +358,17 @@ class GameCaches:
     the creatures' ranks (0 normal, 1 elite, 2 rare elite, 3 boss, 4 rare) as the caches had them
     (creature_details, object_details; a later build's over an earlier one's), the sides of those they
     talked to, and where players saw them (npcs: those they talked to, creatures: those they fought or
-    saw)."""
+    saw). Chain Reaction's data (cr, a CRData) only fills in what EG Link has nothing of: the name and
+    rank of a creature or object, the side of a creature, the places of one EG Link never placed."""
 
-    def __init__(self, eg):
+    # (UnitClassification, as Chain Reaction's addon counts it -> the caches' rank)
+    RANKS = {"normal": 0, "elite": 1, "rareelite": 2, "worldboss": 3, "rare": 4}
+
+    def __init__(self, eg, cr=None):
         self.eg = eg
+        self.cr = cr or CRData(None)
+        # (how many of each Chain Reaction's data filled in: names, sides, places)
+        self.cr_named = self.cr_sides = self.cr_placed = 0
 
     def table(self, name):
         """[{id, name, rank}] of the creatures (name "npc") or [{id, name}] of the objects ("object")"""
@@ -220,29 +382,74 @@ class GameCaches:
                     rows[int(i)] = {"id": int(i), "name": c["name"]}
                     if name == "npc":
                         rows[int(i)]["rank"] = c.get("classification") or 0
+        # (Chain Reaction's players' English names, a later build's over an earlier one's, and the rank
+        # they saw most often: only for those the caches don't name)
+        cr = {}
+        sets = ((("creatures", "creatures"), ("npcs", "npcs"), ("vendors", "vendors"), ("trainers", "trainers"))
+                if name == "npc" else (("npcs", "objects"),))
+        for dataset, key in reversed(sets):
+            for data in self.cr.load(dataset):
+                for i, c in (data.get(key) or {}).items():
+                    if str(i).isdigit() and isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"].strip() \
+                            and int(i) not in rows:
+                        r = cr.setdefault(int(i), {"id": int(i)})
+                        r["name"] = c["name"].strip()
+                        ranks = collections.Counter()
+                        for k, n in (c.get("classifications") or {}).items():
+                            if k in self.RANKS and isinstance(n, int):
+                                ranks[self.RANKS[k]] += n
+                        if name == "npc" and (ranks or "rank" not in r):
+                            r["rank"] = max(sorted(ranks), key=lambda k: ranks[k]) if ranks else 0
+        self.cr_named += len(cr)
+        rows.update(cr)
         return [rows[i] for i in sorted(rows)]
+
+    SIDES = {"Alliance": 1, "Horde": 2}
 
     def sides(self):
         """creature -> its side (1 Alliance, 2 Horde; 0 neither: friendly to both) as players who talked to it
-        saw it (npcs), a later build's over an earlier one's"""
+        saw it (npcs), a later build's over an earlier one's; a record without a side doesn't take away one an
+        earlier build gave. Chain Reaction's data: the creatures EG Link's players never talked to."""
         out = {}
         for data in self.eg.load("npcs"):
             for i, c in data.get("npcs", {}).items():
-                out[int(i)] = {"Alliance": 1, "Horde": 2}.get(c.get("side"), 0)
+                if c.get("side") in self.SIDES:
+                    out[int(i)] = self.SIDES[c["side"]]
+                else:
+                    out.setdefault(int(i), 0)
+        cr = {}
+        for data in self.cr.load("npcs"):
+            for i, c in (data.get("npcs") or {}).items():
+                if not str(i).isdigit() or not isinstance(c, dict) or int(i) in out:
+                    continue
+                if c.get("side") in self.SIDES:
+                    cr[int(i)] = self.SIDES[c["side"]]
+                else:
+                    cr.setdefault(int(i), 0)
+        self.cr_sides = sum(1 for s in cr.values() if s)
+        out.update(cr)
         return out
 
     def places(self):
         """("npc" | "object", ID) -> [(instance map, uiMap, x, y)]: where players saw it (x, y 0..1 on that
-        uiMap; uiMap None where the game gave none, inside an instance), every build's"""
+        uiMap; uiMap None where the game gave none, inside an instance), every build's; Chain Reaction's
+        players' for those EG Link's never placed"""
         out = collections.defaultdict(list)
-        for dataset, keys in (("npcs", (("npc", "npcs"), ("object", "objects"))), ("creatures", (("npc", "creatures"),))):
-            for data in self.eg.load(dataset):
-                for kind, key in keys:
-                    for i, c in data.get(key, {}).items():
-                        for p in c.get("positions") or []:
-                            if p.get("instance") is None:
+        for source in (self.eg, self.cr):
+            cr = collections.defaultdict(list) if source is self.cr else out
+            for dataset, keys in (("npcs", (("npc", "npcs"), ("object", "objects"))), ("creatures", (("npc", "creatures"),))):
+                for data in source.load(dataset):
+                    for kind, key in keys:
+                        for i, c in (data.get(key) or {}).items():
+                            if source is self.cr and (not str(i).isdigit() or not isinstance(c, dict) or (kind, int(i)) in out):
                                 continue
-                            out[(kind, int(i))].append((p["instance"], p.get("uiMap"), p.get("mapX"), p.get("mapY")))
+                            for p in c.get("positions") or []:
+                                if not isinstance(p, dict) or p.get("instance") is None:
+                                    continue
+                                cr[(kind, int(i))].append((p["instance"], p.get("uiMap"), p.get("mapX"), p.get("mapY")))
+            if source is self.cr:
+                self.cr_placed = len(cr)
+                out.update(cr)
         return out
 
 
