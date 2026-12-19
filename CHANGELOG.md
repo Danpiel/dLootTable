@@ -1,5 +1,25 @@
 # dLootTable changelog
 
+## 1.5.0
+
+- **Where else an item drops.** An item's tooltip and its sources now name the creatures out in the
+  open world and inside instances, and the chests, veins and herbs players saw drop it, with the
+  chance and where, then how many drop it in all: where cloth, ore, recipes and world drops come from.
+  The search finds items only creatures drop; a click puts a waypoint at a creature in the open world.
+- **Dungeons and their loot from LibForeverLoot.** The dungeons, raids, bosses and what they drop come
+  from the embedded LibForeverLoot (updated three times a day from the game, EG Link, AllTheThings and
+  Chain Reaction's players' own observations), as the professions and factions come from theirs.
+- **Bosses in kill order**, each dungeon's wings grouped and long names wrapped. The window opens at
+  the dungeon or raid you are in and the boss in sight, else the first one not killed this visit.
+- **Settings in the shared settings window** (`/dlt`, `/daddons`), in EllesmereUI's colours.
+  "Item lists in all sections" picks the grid or the table for every item list, with a preview; the
+  first visible item stays in view when the list changes.
+- The standalone browser: arrows switch bosses, the search takes an item ID, the star adds an item to
+  the favourites, a click on an item opens its sources.
+- Upper Blackrock Spire: Gyth and Jed Runewatcher are back with their own loot.
+
+The `.toc` lists new files: restart the game after updating, `/reload` is not enough.
+
 ## 1.4.0
 
 - **Random world drops are off the bosses**: the classic game's greens, blues and recipes that any
