@@ -1,5 +1,12 @@
 # dLootTable changelog
 
+## 1.5.1
+
+New raid loot that players saw drop in WoW Forever (EG Link, 2026-12-20):
+
+- **Onyxia's Lair**, Onyxia: Elder Wizard's Mantle (13013), Codex: Prayer of Fortitude (17413)
+- **The Barrow Deeps**, trash: Pattern: Elderwild Waistcord (279301)
+
 ## 1.5.0
 
 - **Where else an item drops.** An item's tooltip and its sources now name the creatures out in the
