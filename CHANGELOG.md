@@ -1,5 +1,17 @@
 # dLootTable changelog
 
+## 1.7.0
+
+- **Your favorites speak up.** When an item you starred is in the loot window or the group rolls for it, a
+  notice appears on screen and in chat, with a sound; once per item. The setting "Alert when a favorite
+  drops or is rolled for" turns it off.
+- **A star in item tooltips.** Every tooltip of a starred item says it is among your favorites.
+- The newer texts (favorites, sorting, set types, settings) are in German and French too.
+- **The settings window remembers its place.** `/daddons` opens where you left it, after `/reload` and on
+  your other characters too, and has one size on every page.
+
+The `.toc` changed: restart the game after updating, `/reload` is not enough.
+
 ## 1.6.1
 
 - **Nothing twice in where an item comes from** (the "Where to find it" page, item tooltips, the search).

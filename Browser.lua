@@ -124,7 +124,7 @@ local function CreatePage(parent)
 		Browser:SetPageTab(key)
 	end)
 	page.tabs[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
-	page.tiers = Widgets.Tabs(page, { { "all", ns.DanpielUI.Text("All", "Все") }, { "T0", "T0" },
+	page.tiers = Widgets.Tabs(page, { { "all", ns.DanpielUI.Text("All", "Все", "Alle", "Tous") }, { "T0", "T0" },
 		{ "T0.5", "T0.5" }, { "T1", "T1" } }, function(key) Browser:SetPageTab(key) end)
 	page.tiers[1]:SetPoint("BOTTOMLEFT", page, "TOPLEFT", 4, -(PAGE_TABS_TOP - 2))
 	page.tiers.SetShown(false)
@@ -194,19 +194,22 @@ local function CreateSettings(parent)
 				ns.SetMinimapButton(on)
 			end },
 			{ L["Drop sources in item tooltips"], Flag("tooltip") },
+			{ L["Alert when a favorite drops or is rolled for"], Flag("favoriteAlert") },
 			{ L["The game's sell price line in item tooltips"], Flag("sellPrice") },
-			{ T("Open at the dungeon you're in, at its nearest boss", "Открывать подземелье, в котором вы находитесь, на ближайшем боссе"),
+			{ T("Open at the dungeon you're in, at its nearest boss", "Открывать подземелье, в котором вы находитесь, на ближайшем боссе",
+				"Den Dungeon öffnen, in dem du bist, beim nächsten Boss", "Ouvrir au donjon où vous êtes, au boss le plus proche"),
 				function()
 					return ns.db.openHere ~= false
 				end, function(on)
 					ns.db.openHere = on
 				end },
 		} },
-		{ T("Lists", "Списки"), nil, {
-			{ T("Item lists in all sections", "Вид списков предметов во всех разделах"),
+		{ T("Lists", "Списки", "Listen", "Listes"), nil, {
+			{ T("Item lists in all sections", "Вид списков предметов во всех разделах",
+				"Gegenstandslisten in allen Bereichen", "Listes d'objets dans toutes les sections"),
 				choice = {
-					{ value = false, title = T("Table", "Таблица"), draw = DrawTable },
-					{ value = true, title = T("Grid", "Сетка"), draw = DrawGrid },
+					{ value = false, title = T("Table", "Таблица", "Tabelle", "Tableau"), draw = DrawTable },
+					{ value = true, title = T("Grid", "Сетка", "Raster", "Grille"), draw = DrawGrid },
 				},
 				get = function()
 					return ns.db.gridLoot and true or false
@@ -295,7 +298,7 @@ function Browser:Create()
 	frame:Hide()
 	table.insert(UISpecialFrames, "dLootTableFrame")
 	RestorePlace(frame)
-	Skin:Window(frame, ns.DanpielUI.Text("Loot tables", "Таблицы добычи"))
+	Skin:Window(frame, ns.DanpielUI.Text("Loot tables", "Таблицы добычи", "Beutetabellen", "Tables de butin"))
 
 	local defs = {}
 	for _, key in ipairs(TABS) do
@@ -797,7 +800,7 @@ function Browser:IsShown()
 	return self.frame and self.frame:IsShown() or false
 end
 
-ns.DanpielUI:Register("dLootTable", ns.DanpielUI.Text("Loot tables", "Таблицы добычи"), function(host)
+ns.DanpielUI:Register("dLootTable", ns.DanpielUI.Text("Loot tables", "Таблицы добычи", "Beutetabellen", "Tables de butin"), function(host)
 	if not host.settings then
 		local page = CreateSettings(host)
 		page:ClearAllPoints()
@@ -806,4 +809,4 @@ ns.DanpielUI:Register("dLootTable", ns.DanpielUI.Text("Loot tables", "Табли
 	end
 	host.settings:Show()
 	host.settings.Layout()
-end, { subtitle = ns.version })
+end, { width = 704, height = 640, subtitle = ns.version }) -- (every section with OpenMap's; the window scales it to its room)

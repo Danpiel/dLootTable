@@ -122,11 +122,11 @@ end
 -- pieces. Use confirmed item ranges, never a translated name or slot order.
 local T = ns.DanpielUI.Text
 local roles = {
-	base = T("Base", "Базовый"), damage = T("Damage", "Урон"),
-	heal = T("Healing", "Исцеление"), tank = T("Protection", "Защита"),
-	ret = T("Retribution", "Воздаяние"), shadow = T("Shadow", "Тьма"),
-	balance = T("Balance", "Баланс"), bear = T("Bear", "Медведь"), cat = T("Cat", "Кошка"),
-	enhance = T("Enhancement", "Совершенствование"), elemental = T("Elemental", "Стихии"),
+	base = T("Base", "Базовый", "Basis", "Base"), damage = T("Damage", "Урон", "Schaden", "Dégâts"),
+	heal = T("Healing", "Исцеление", "Heilung", "Soins"), tank = T("Protection", "Защита", "Schutz", "Protection"),
+	ret = T("Retribution", "Воздаяние", "Vergeltung", "Vindicte"), shadow = T("Shadow", "Тьма", "Schatten", "Ombre"),
+	balance = T("Balance", "Баланс", "Gleichgewicht", "Équilibre"), bear = T("Bear", "Медведь", "Bär", "Ours"), cat = T("Cat", "Кошка", "Katze", "Félin"),
+	enhance = T("Enhancement", "Совершенствование", "Verstärkung", "Amélioration"), elemental = T("Elemental", "Стихии", "Elementar", "Élémentaire"),
 }
 local variants = {
 	[1667] = { 226772, "balance", "heal", "cat", "bear" },

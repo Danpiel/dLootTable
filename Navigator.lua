@@ -59,7 +59,7 @@ function B:BuildNavigation()
 	ns.db.favorites = ns.db.favorites or {}
 	f.previous = tool(f, "<", 28, nil, function() self:Travel(false) end)
 	f.nextPage = tool(f, ">", 28, f.previous, function() self:Travel(true) end)
-	f.saved = tool(f, T("Favorites", "Избранное"), 100, f.nextPage, function()
+	f.saved = tool(f, T("Favorites", "Избранное", "Favoriten", "Favoris"), 100, f.nextPage, function()
 		if self.overlay == "saved" then self:Travel(false) else self:Overlay("saved") end
 	end)
 	-- (the lists' look, table or grid, is in the settings: the shared window, at dLootTable's page)
@@ -120,7 +120,7 @@ function B:StepBoss(view, step)
 	end
 end
 
-local sorts = { T("By group", "По группам"), T("Chance", "Шанс"), T("Level", "Уровень"), T("Name", "Название") }
+local sorts = { T("By group", "По группам", "Nach Gruppen", "Par groupe"), T("Chance", "Шанс", "Chance", "Chance"), T("Level", "Уровень", "Stufe", "Niveau"), T("Name", "Название", "Name", "Nom") }
 function B:LootControls(view)
 	local bar = CreateFrame("Frame", nil, view)
 	view.controls = bar
@@ -143,7 +143,7 @@ function B:LootControls(view)
 	end)
 	sort:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	sort:SetPoint("RIGHT", prev, "LEFT", -5, 0)
-	local all = T("All types", "Все типы")
+	local all = T("All types", "Все типы", "Alle Arten", "Tous les types")
 	local kind = W.Button(bar, all, 110, function(button, mouse)
 		view.typeIndex = (view.typeIndex + (mouse == "RightButton" and -1 or 1)) % (#V.GROUPS + 1)
 		local group = V.GROUPS[view.typeIndex]
@@ -220,8 +220,8 @@ function B:ShowOverlay(keep)
 	page:Show()
 	local rows = {}
 	local saved = self.overlay == "saved"
-	page.title:SetText(saved and T("Favorites", "Избранное") or ns.ItemName(self.overlay))
-	page.info:SetText(saved and T("Select an item for its sources", "Выберите предмет, чтобы увидеть источники") or T("Where to find it", "Где добыть"))
+	page.title:SetText(saved and T("Favorites", "Избранное", "Favoriten", "Favoris") or ns.ItemName(self.overlay))
+	page.info:SetText(saved and T("Select an item for its sources", "Выберите предмет, чтобы увидеть источники", "Wähle einen Gegenstand für seine Quellen", "Choisissez un objet pour voir ses sources") or T("Where to find it", "Где добыть", "Wo es zu finden ist", "Où le trouver"))
 	if saved then
 		for id in pairs(ns.db.favorites) do
 			local list = V.Sources(id)
@@ -254,7 +254,7 @@ function B:ShowOverlay(keep)
 		end
 	end
 	if #rows == 0 then
-		rows[1] = { kind = "text", text = saved and T("Click a star beside an item.", "Нажмите звезду рядом с предметом.") or ns.L["Where it comes from isn't known"] }
+		rows[1] = { kind = "text", text = saved and T("Click a star beside an item.", "Нажмите звезду рядом с предметом.", "Klicke auf den Stern neben einem Gegenstand.", "Cliquez sur l'étoile à côté d'un objet.") or ns.L["Where it comes from isn't known"] }
 	end
 	page.list:SetEntries(rows, keep)
 end

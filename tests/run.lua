@@ -1696,6 +1696,36 @@ Mock.FireEvent("LOOT_OPENED")
 Mock.RunTimers()
 Check(rec.w == 2 and sonya.loot[sonyaBase + 1] == 280001 and sonya.loot[sonyaBase + 2] == 100 and sonya.loot[sonyaBase + 4] == 50, "chances over the player's windows")
 
+-- a starred item in the loot or in a roll: said once, and not with the setting off
+do
+	local kept, printed, print = ns.db.favorites, {}, ns.Print
+	ns.Print = function(text) printed[#printed + 1] = text end
+	ns.db.favorites = { [280001] = true }
+	Mock.loot = { { item = 280001, quality = 4, sources = {} }, { item = 280002, quality = 3, sources = {} } }
+	Mock.FireEvent("LOOT_OPENED")
+	Mock.FireEvent("LOOT_OPENED")
+	Check(#printed == 1 and printed[1]:find("item:280001", 1, true), "a favorite in the loot is said once")
+	Mock.now = Mock.now + 60
+	local rolled
+	GetLootRollItemLink = function() return rolled end
+	rolled = GetLootSlotLink(2)
+	Mock.FireEvent("START_LOOT_ROLL", 1, 60000)
+	Check(#printed == 1, "a roll for another item isn't")
+	rolled = GetLootSlotLink(1)
+	Mock.FireEvent("START_LOOT_ROLL", 2, 60000)
+	Check(#printed == 2 and printed[2] == ns.L["Roll for a favorite: %s"]:format(rolled), "a roll for a favorite")
+	Mock.now = Mock.now + 60
+	Mock.secrets[rolled] = true
+	Mock.FireEvent("START_LOOT_ROLL", 3, 60000)
+	Mock.secrets[rolled] = nil
+	ns.db.favoriteAlert = false
+	Mock.FireEvent("START_LOOT_ROLL", 4, 60000)
+	Check(#printed == 2, "not a secret one, nor with the setting off")
+	ns.db.favoriteAlert = true
+	ns.db.favorites, ns.Print = kept, print
+	Mock.loot = {}
+end
+
 -- a chest a moment after a boss with no creature counts for it; a herb or a late chest doesn't
 -- (simulate a new encounter before its creature has been identified: false, as a record reads the
 -- library's field where it has none of its own)

@@ -64,6 +64,23 @@ local function AddSources(tooltip, id)
 	tooltip:Show()
 end
 
+-- A line of its own for a starred item, whichever tooltip and with the sources off too.
+local starred = setmetatable({}, { __mode = "k" })
+local STAR = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:0|t "
+
+local function AddStar(tooltip, id)
+	if id and ns.db and ns.db.favorites and ns.db.favorites[id] and starred[tooltip] ~= id then
+		starred[tooltip] = id
+		tooltip:AddLine(STAR .. L["In your favorites"], COLOR[1], COLOR[2], COLOR[3])
+		tooltip:Show()
+	end
+end
+
+local function AddLines(tooltip, id)
+	AddStar(tooltip, id)
+	AddSources(tooltip, id)
+end
+
 local function ItemID(tooltip, data)
 	if type(data) == "table" and type(data.id) == "number" then
 		return data.id
@@ -81,6 +98,7 @@ end
 
 local function OnCleared(tooltip)
 	done[tooltip] = nil
+	starred[tooltip] = nil
 end
 
 -- (our own lists' item tooltips have their chances already: ns.ownTooltip, while it's up)
@@ -109,14 +127,14 @@ ns.On("Login", function()
 	if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
 			if Wanted(tooltip) then
-				AddSources(tooltip, ItemID(tooltip, data))
+				AddLines(tooltip, ItemID(tooltip, data))
 			end
 		end)
 	else
 		for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
 			if tooltip then
 				tooltip:HookScript("OnTooltipSetItem", function(self)
-					AddSources(self, ItemID(self))
+					AddLines(self, ItemID(self))
 				end)
 			end
 		end

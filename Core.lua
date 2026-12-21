@@ -20,6 +20,7 @@ local DEFAULTS = {
 	inOpenMap = true,       -- the loot table in OpenMap's dungeon panel, its Loot tab
 	minimap = { hide = false, minimapPos = 215 },   -- the button on the minimap's edge (LibDBIcon's keys)
 	tooltip = true,         -- drop sources in item tooltips
+	favoriteAlert = true,   -- a notice when a starred item is in the loot or rolled for
 	sellPrice = true,       -- the game's own "Sell Price:" line in item tooltips (off: hidden)
 	otherFaction = false,   -- the other faction's quests, PvP rewards and reputations
 	otherClasses = false,   -- quests of other classes
