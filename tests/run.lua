@@ -2148,8 +2148,11 @@ end
 for _, prof in ipairs(ns.Professions) do
 	Walk("professions", prof.id, Views.ProfessionSections(prof), #prof.recipes, Recipes, Views.RecipeSection)
 end
+-- (the player's side's factions and both sides': the other side's are left out of the list)
 for _, faction in ipairs(ns.Factions) do
-	Walk("factions", faction.id, Views.FactionSections(faction), #faction.items / 2, Items, Views.ItemSection)
+	if ns.FactionForMe(faction) then
+		Walk("factions", faction.id, Views.FactionSections(faction), #faction.items / 2, Items, Views.ItemSection)
+	end
 end
 
 -- on a slot's page, the armour a profession makes tagged with its kind (the mock's chests: Cloth)
@@ -3310,6 +3313,8 @@ end)()
 
 	-- the tab: the classes, the player's (the mock's warrior) open, then the other kinds (the tab
 	-- as it first opens: no page of it kept)
+	-- (the other side's sets too, as the settings can show them: last, marked)
+	ns.db.otherFaction = true
 	Browser:ClearSearch()
 	ns.db.selected.sets = nil
 	Browser:SelectTab("sets")
@@ -3416,6 +3421,15 @@ end)()
 		end
 	end
 	Check(allianceSeen, "the Alliance's sets marked for the Horde")
+	ns.db.otherFaction = false
+	Browser:Open("sets", "class:1")
+	Mock.RunTimers()
+	local alliancePieces = 0
+	for _, entry in ipairs(frame.page.list.entries) do
+		Check(not (entry.kind == "header" and entry.right:find(ns.SideName(1), 1, true)), "a Horde player: no Alliance set")
+		alliancePieces = alliancePieces + (entry.item and ns.ItemSide(entry.item) == 1 and 1 or 0)
+	end
+	Check(alliancePieces == 0, "a Horde player: no Alliance piece")
 	-- the battlegrounds: the player's side's faction first, both with their quartermasters
 	Browser:Open("pvp", "bg:489")
 	Mock.RunTimers()
@@ -3447,7 +3461,59 @@ end)()
 			vendors = vendors + 1
 		end
 	end
-	Check(#factions == 2 and factions[1] == ns.FactionName(890, "Silverwing Sentinels") and vendors >= 2, "Warsong Gulch: both sides' factions, their quartermasters")
+	Check(#factions == 1 and factions[1] == ns.FactionName(890, "Silverwing Sentinels") and vendors >= 1,
+		"Warsong Gulch: the player's side's faction, its quartermasters")
+	-- the other side's PvP rewards and reputations: left out unless the settings show them
+	local function Shown(key, id)
+		Browser:Open("pvp", key)
+		Mock.RunTimers()
+		for _, entry in ipairs(frame.page.list.entries) do
+			if entry.item == id then
+				return true
+			end
+		end
+		return false
+	end
+	local function InNav(id)
+		for _, entry in ipairs(ns.Providers.factions.Nav("")) do
+			if entry.key == id then
+				return true
+			end
+		end
+		return false
+	end
+	Check(ns.ItemSide(18854) == 1 and ns.ItemSide(18834) == 2 and ns.ItemSide(19578) == nil,
+		"the sides of the Insignias of the Alliance and the Horde, both sides' Berserker Bracers")
+	Check(Shown("ranks", 18854) and not Shown("ranks", 18834), "PvP ranks: the Alliance's Insignia for the Alliance, not the Horde's")
+	Check(not ns.ItemForMe(18834) and ns.ItemForMe(19578) and ns.ItemForMe(2589), "an item of the other side, of both, of none")
+	local horde
+	for _, entry in ipairs(frame.page.list.entries) do
+		horde = horde or entry.kind == "header" and entry.text == ns.SideName(2)
+	end
+	Browser:Open("pvp", "honor")
+	Mock.RunTimers()
+	for _, entry in ipairs(frame.page.list.entries) do
+		Check(not (entry.kind == "header" and entry.text == ns.SideName(2)), "honor: no Horde section for the Alliance")
+	end
+	local ours, theirs
+	for _, f in ipairs(ns.Factions) do
+		ours = ours or f.side == 1 and f
+		theirs = theirs or f.side == 2 and f
+	end
+	Check(ours and theirs and InNav(ours.id) and not InNav(theirs.id),
+		"factions: the Alliance's for the Alliance, not the Horde's: " .. tostring(theirs and theirs.name))
+	ns.db.otherFaction = true
+	Check(Shown("ranks", 18834) and InNav(theirs.id) and ns.ItemForMe(18834), "the settings show the other side's too")
+	Browser:Open("pvp", "bg:489")
+	Mock.RunTimers()
+	factions = {}
+	for _, entry in ipairs(frame.page.list.entries) do
+		if entry.kind == "header" and (entry.text == ns.FactionName(890, "Silverwing Sentinels") or entry.text == ns.FactionName(889, "Warsong Outriders")) then
+			factions[#factions + 1] = entry.text
+		end
+	end
+	Check(#factions == 2 and factions[1] == ns.FactionName(890, "Silverwing Sentinels"), "Warsong Gulch with the other side: both sides' factions")
+	ns.db.otherFaction = false
 	-- the Alterac Valley and Darkspear Islands factions: things to buy
 	for _, id in ipairs({ 729, 730, 889, 890, 2798, 2799 }) do
 		local faction

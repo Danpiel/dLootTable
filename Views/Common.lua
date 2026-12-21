@@ -760,7 +760,7 @@ end
 -- Whether an item passes the quality filter and the search.
 function Views.ItemShown(id, filter)
 	local name, quality = ns.Item(id)
-	if quality < (ns.db.minQuality or 0) then
+	if quality < (ns.db.minQuality or 0) or not ns.ItemForMe(id) then
 		return false
 	end
 	return Widgets.Matches(filter, name, ns.ItemNames[id])

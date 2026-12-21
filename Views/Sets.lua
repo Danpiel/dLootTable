@@ -345,12 +345,13 @@ Providers.sets = {
 			return "", "", {}
 		end
 		-- (the player's side's sets and both sides' first, in the data's order: by level; the
-		-- other side's after them)
+		-- other side's after them, when the settings show the other side's)
 		local mine = ns.PlayerSide() or 1
 		local first, later = {}, {}
 		local tier = class and state and state.part or "all"
 		for _, set in ipairs(ns.Sets) do
-			if OnPage(set, key) and (tier == "all" or Views.SetTier(set.id) == tier) then
+			if OnPage(set, key) and (tier == "all" or Views.SetTier(set.id) == tier)
+				and (not set.side or set.side == mine or ns.db.otherFaction) then
 				local list = (set.side and set.side ~= mine) and later or first
 				list[#list + 1] = set
 			end

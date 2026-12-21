@@ -217,7 +217,7 @@ local function CreateSettings(parent)
 				end },
 		} },
 		{ L["Quests"], nil, {
-			{ L["Quests of the other faction"], Flag("otherFaction") },
+			{ L["The other faction's quests and loot"], Flag("otherFaction") },
 			{ L["Quests of other classes"], Flag("otherClasses") },
 		} },
 		{ "OpenMap", function()

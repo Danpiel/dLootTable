@@ -21,7 +21,7 @@ local DEFAULTS = {
 	minimap = { hide = false, minimapPos = 215 },   -- the button on the minimap's edge (LibDBIcon's keys)
 	tooltip = true,         -- drop sources in item tooltips
 	sellPrice = true,       -- the game's own "Sell Price:" line in item tooltips (off: hidden)
-	otherFaction = false,   -- quests of the other faction
+	otherFaction = false,   -- the other faction's quests, PvP rewards and reputations
 	otherClasses = false,   -- quests of other classes
 	collapsed = {},         -- loot sections folded: [map:boss] = true / false
 	window = nil,           -- the browser's place: { point, x, y }
@@ -540,6 +540,48 @@ end
 function ns.SideName(side)
 	local name = side == 1 and _G.FACTION_ALLIANCE or _G.FACTION_HORDE
 	return type(name) == "string" and name ~= "" and name or (side == 1 and "Alliance" or "Horde")
+end
+
+-- The side an item is for, 1 the Alliance, 2 the Horde; nil for both sides' and for the items that have
+-- no side: what PvP gives as LibForeverLoot marks it (GetItemSide), else as the addon's own data does
+-- (what honor buys).
+local honorSides
+function ns.ItemSide(id)
+	local lib = ns.LootLibrary and ns.LootLibrary()
+	if lib and lib.GetPvPItem then
+		local pvp = lib:GetPvPItem(id)
+		if pvp then
+			return SIDE[pvp.side or ""]
+		end
+	end
+	if not honorSides then
+		honorSides = {}
+		for _, row in ipairs(ns.PvP and ns.PvP.honor or {}) do
+			if row[4] and row[4] ~= 0 then
+				honorSides[row[1]] = row[4]
+			end
+		end
+	end
+	return honorSides[id]
+end
+
+-- Whether the player's side can get an item (the settings can show the other side's too).
+function ns.ItemForMe(id)
+	if ns.db.otherFaction then
+		return true
+	end
+	local side, mine = ns.ItemSide(id), ns.PlayerSide()
+	return not (side and mine and side ~= mine)
+end
+
+-- Whether the player's side can earn a faction's reputation (LibForeverFactions' side: the Alliance's
+-- cities are the Horde's enemies), or the settings show the other side's too.
+function ns.FactionForMe(faction)
+	if ns.db.otherFaction or not faction or not faction.side then
+		return true
+	end
+	local mine = ns.PlayerSide()
+	return not mine or faction.side == mine
 end
 
 -- Whether the player's character can do it: their side and class (the settings can show the rest).

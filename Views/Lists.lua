@@ -914,7 +914,7 @@ Providers.factions = {
 		local groups, order = {}, {}
 		for _, faction in ipairs(ns.Factions) do
 			local name = ns.FactionName(faction.id, faction.name)
-			if Widgets.Matches(filter, name, faction.name) then
+			if ns.FactionForMe(faction) and Widgets.Matches(filter, name, faction.name) then
 				local group = ns.FactionGroups[faction.parent] and faction.parent or 0
 				if not groups[group] then
 					groups[group] = {}
@@ -1037,12 +1037,13 @@ Providers.pvp = {
 			end
 			return L["PvP ranks"], L["Items for an honor rank"], Views.Regroup(entries)
 		elseif key == "honor" then
-			-- (the player's side's first, what both sides buy with it; then the other side's)
+			-- (the player's side's first, what both sides buy with it; then the other side's, which
+			-- Views.ItemShown leaves out unless the settings show it)
 			local mine = ns.PlayerSide() or 1
 			for n, side in ipairs({ mine, 3 - mine }) do
 				local header = false
 				for _, row in ipairs(ns.PvP.honor) do
-					local own = row[4] or 0
+					local own = ns.ItemSide(row[1]) or 0
 					if (own == side or (own == 0 and n == 1)) and Views.ItemShown(row[1], filter) then
 						if not header then
 							entries[#entries + 1] = Header(ns.SideName(side))
@@ -1080,7 +1081,7 @@ Providers.pvp = {
 				end
 				for _, fid in ipairs(factions) do
 					local faction = FactionByID(fid)
-					if faction then
+					if faction and ns.FactionForMe(faction) then
 						entries[#entries + 1] = Header(ns.FactionName(faction.id, faction.name))
 						if #faction.vendors > 0 and filter == "" then
 							for _, npc in ipairs(faction.vendors) do

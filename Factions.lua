@@ -46,7 +46,7 @@ local function Fill()
 			local group = faction.parent and byID[faction.parent]
 			-- (the library's lists as they are: the views only read them)
 			factions[#factions + 1] = {
-				id = faction.id, name = faction.name, parent = group and group.id or 0,
+				id = faction.id, name = faction.name, parent = group and group.id or 0, side = faction.side,
 				vendors = faction.vendors or NONE, items = faction.rewards,
 			}
 			if group then

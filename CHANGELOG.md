@@ -1,5 +1,16 @@
 # dLootTable changelog
 
+## 1.6.0
+
+- **Only what your side can get.** The PvP tab, item lists and sets leave out the other side's rewards:
+  the rank rewards (Insignia of the Alliance or of the Horde, Knight-Captain's or Legionnaire's gear),
+  what honor buys and the other side's battleground faction. The Factions tab leaves out the other
+  side's reputations. The rewards both sides' quartermasters sell (Warsong Gulch's bracers) stay. Which
+  side an item is for comes from LibForeverLoot, which now marks every PvP reward the Alliance's, the
+  Horde's or both sides'.
+- The setting "The other faction's quests and loot" (formerly "Quests of the other faction") shows the
+  other side's quests, rewards, sets and factions again, after yours.
+
 ## 1.5.1
 
 New raid loot that players saw drop in WoW Forever (EG Link, 2026-12-20):
