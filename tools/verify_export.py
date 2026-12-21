@@ -205,30 +205,36 @@ def check_names(bz, p, key, what, names, table, field, row_id, also=()):
 
 
 # ---------------------------------------------------------------------- LibForeverLoot
-def check_loot(bz, p, d):
+def check_instance(bz, p, inst):
+    """a dungeon's, raid's or wing's map, group-finder activities and names"""
     maps, lfg = bz.by_id("Map"), bz.by_id("GroupFinderActivity")
+    m = inst["map"]
+    what = "%s (map %d)" % (inst["name"], m)
+    p.checked("instances")
+    row = maps.get(m)
+    # (a wing or part of a dungeon is named as its group-finder activity is: Scarlet Monastery -
+    # Graveyard, Lower Blackrock Spire)
+    also = [("GroupFinderActivity", f, a) for a in inst.get("lfg", []) for f in ("FullName_lang", "ShortName_lang")]
+    if not row:
+        p.missing("map %d" % m, "%s: the game has no such map" % what)
+    else:
+        names = {row["MapName_lang"]} | {lfg[a][f] for a in inst.get("lfg", []) if a in lfg
+                                         for f in ("FullName_lang", "ShortName_lang")}
+        if inst["name"] not in names:
+            p.differs("map %d name" % m, "%s: the game calls it %r" % (what, row["MapName_lang"]))
+        check_names(bz, p, "map %d name" % m, what, inst.get("names"), "Map", "MapName_lang", m, also)
+    for a in inst.get("lfg", []):
+        g = lfg.get(a)
+        if not g:
+            p.missing("lfg %d" % a, "%s: the game has no group-finder activity %d" % (what, a))
+        elif int(g["MapID"]) != m:
+            p.differs("lfg %d map" % a, "%s: group-finder activity %d is for map %s" % (what, a, g["MapID"]))
+
+
+def check_loot(bz, p, d):
     for inst in d["instances"]:
         m = inst["map"]
-        what = "%s (map %d)" % (inst["name"], m)
-        p.checked("instances")
-        row = maps.get(m)
-        # (a wing or part of a dungeon is named as its group-finder activity is: Scarlet Monastery -
-        # Graveyard, Lower Blackrock Spire)
-        also = [("GroupFinderActivity", f, a) for a in inst.get("lfg", []) for f in ("FullName_lang", "ShortName_lang")]
-        if not row:
-            p.missing("map %d" % m, "%s: the game has no such map" % what)
-        else:
-            names = {row["MapName_lang"]} | {lfg[a][f] for a in inst.get("lfg", []) if a in lfg
-                                             for f in ("FullName_lang", "ShortName_lang")}
-            if inst["name"] not in names:
-                p.differs("map %d name" % m, "%s: the game calls it %r" % (what, row["MapName_lang"]))
-            check_names(bz, p, "map %d name" % m, what, inst.get("names"), "Map", "MapName_lang", m, also)
-        for a in inst.get("lfg", []):
-            g = lfg.get(a)
-            if not g:
-                p.missing("lfg %d" % a, "%s: the game has no group-finder activity %d" % (what, a))
-            elif int(g["MapID"]) != m:
-                p.differs("lfg %d map" % a, "%s: group-finder activity %d is for map %s" % (what, a, g["MapID"]))
+        check_instance(bz, p, inst)
         for b in inst["bosses"]:
             bwhat = "%s, %s" % (inst["name"], b["name"])
             p.checked("bosses")
@@ -363,6 +369,10 @@ def check_professions(bz, p, d):
             p.differs("item set %d name" % sid, "item set %d is called %r here, %r in the game" % (sid, name, sets[sid]["Name_lang"]))
     for k in d.get("recipe_items", {}):
         check_item_ref(bz, p, int(k), "a recipe item's sources")
+    for k in d.get("recipe_instances", {}):
+        check_item_ref(bz, p, int(k), "a recipe item's instances")
+    for inst in d.get("instances", {}).values():
+        check_instance(bz, p, dict(inst, lfg=[inst["lfg"]] if "lfg" in inst else []))
     for k in d.get("vendor_prices", {}):
         check_item_ref(bz, p, int(k), "a vendor price")
     check_items(bz, p, d.get("items", {}))

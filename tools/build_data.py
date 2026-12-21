@@ -599,6 +599,15 @@ def race_side(mask):
     return 0
 
 
+def sure(d, n, z=1.96):
+    """how sure a chance of d drops in n loot windows is: the lower end of its 95% Wilson interval, 0..1 (one
+    drop in one kill isn't 100%)"""
+    if not n:
+        return 0.0
+    p = min(d, n) / n
+    return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+
+
 def count(v):
     """a count in Chain Reaction's data: a whole number not below 0, else 0"""
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
@@ -2379,7 +2388,9 @@ class Builder:
             for e in eff.get(int(ie["SpellID"]), []):
                 if e["Effect"] == "36" and int(e["EffectTriggerSpell"]):
                     teaches[int(e["EffectTriggerSpell"])].add(iid)
-        teaches = {sid: min(items, key=lambda i: (not self.sources_of(i), i)) for sid, items in teaches.items()}
+        inside = {i for w in self.lib_records for b in w["bosses"] for i, _ in b["loot"]}
+        teaches = {sid: min(items, key=lambda i: (not (self.sources_of(i) or i in inside), i))
+                   for sid, items in teaches.items()}
         stats = Stats(self.wago, eff)
         sparse = self.wago.by_id("ItemSparse")
         self.item_sets = set()
@@ -2699,39 +2710,74 @@ class Builder:
         """the vendors of an item, those only Chain Reaction's players saw sell it after the others"""
         return sorted(self.vendor_items.get(iid, {}), key=lambda npc: ((iid, npc) in self.cr_vendors, npc))
 
-    def sources_of(self, iid, limit=3):
+    def sources_of(self, iid, limit=3, inside=()):
         """where an item comes from: vendors ("v", npc), quests that reward it ("q", quest), creatures
-        and chests that drop it, likeliest first ("d", npc, chance | "o", object, chance; chance in
-        percent, 0 not known), and when more drop it than are listed, ("w", how many in all)"""
+        and chests that drop it ("d", npc, chance | "o", object, chance; chance in percent of their loot
+        windows, 0 not known: fewer than DROPS_SEEN looked at), those with a chance first, the surest of a
+        high chance first (sure()), and when more drop it than are listed, ("w", how many in all).
+        inside: the instances' bosses that drop it (recipe_bosses), listed too, beyond the limit, each in
+        place of its own creatures"""
         if not hasattr(self, "reward_of"):
             self.reward_of = collections.defaultdict(set)
             for qid, rows in self.q_rew.items():
                 for r in rows:
                     if r["kind"] in ("item", "choice"):
                         self.reward_of[r["id"]].add(qid)
-            # item -> { (kind, creature or object): chance }: EG Link's observed chance; the creatures and
-            # objects Questie's players saw drop it, chance not known
+            # item -> { (kind, creature or object): (drops, loot windows) }: what EG Link's and Chain Reaction's
+            # players saw; the creatures and objects Questie's players saw drop it, none counted (0, 0)
             self.dropped_by = collections.defaultdict(dict)
             for kind, eg in (("d", self.eg_npc), ("o", self.eg_obj)):
                 for oid, acc in eg.items():
                     if acc["windows"]:
                         for i, d in acc["items"].items():
-                            self.dropped_by[i][(kind, oid)] = 100.0 * d / acc["windows"]
+                            if d > 0:
+                                self.dropped_by[i][(kind, oid)] = (min(d, acc["windows"]), acc["windows"])
             for kind, traced in (("d", self.qt.npc), ("o", self.qt.obj)):
                 for oid, items in traced.items():
                     for i in items:
-                        self.dropped_by[i].setdefault((kind, oid), 0)
+                        self.dropped_by[i].setdefault((kind, oid), (0, 0))
         out = []
         for npc in self.vendors_of(iid)[:limit]:
             out.append(["v", npc])
         for qid in sorted(q for q in self.reward_of.get(iid, ()) if q in self.q)[:2]:
             out.append(["q", qid])
-        ranked = sorted(self.dropped_by.get(iid, {}).items(), key=lambda t: (-t[1], t[0]))
-        for (kind, oid), c in ranked[:limit]:
-            out.append([kind, oid, round(c, 2 if c < 1 else 1)])
+        def row(kind, oid, d, n):
+            chance = 100.0 * d / n if n >= DROPS_SEEN else 0
+            return (chance == 0, -sure(d, n), kind, oid), [kind, oid, round(chance, 2 if chance < 1 else 1) or 0]
+
+        own = {key for b in inside for key in b["keys"]}
+        ranked = sorted(row(*key, *seen) for key, seen in self.dropped_by.get(iid, {}).items() if key not in own)
+        bosses = [row(*b["key"], b["drops"], b["seen"]) for b in inside]
+        out += [r for _, r in sorted(ranked[:limit] + bosses)]
         if len(ranked) > limit:
-            out.append(["w", len(ranked)])
+            out.append(["w", len(ranked) + len(bosses)])
         return out
+
+    def recipe_bosses(self):
+        """What the dungeons and raids drop of the recipe items, by LibForeverLoot's records (lib_records):
+        item -> the bosses, rares and chests that drop it, [{ key (its row's kind and ID: the creature of its
+        name, else its first; a chest's object), keys (all its creatures and objects), name, drops, seen (its
+        loot windows; drops the chance's share of them) }], and item -> [[instance, "shared" | "trash"]]:
+        the instances whose bosses share it, or whose other creatures drop it. An instance is its map's ID, a
+        wing's with its first GroupFinderActivity ID ("429:36")"""
+        bosses, common = collections.defaultdict(list), collections.defaultdict(list)
+        for w in self.lib_records:
+            for b in w["bosses"]:
+                keys = [("d", n) for n in b.get("creatures", ())] + [("o", o) for o in b.get("objects", ())]
+                for iid, chance in b["loot"]:
+                    if b["kind"] in ("shared", "trash"):
+                        common[iid].append([self.instance_key(w), b["kind"]])
+                    elif keys:
+                        named = [k for k in keys if ((self.npcs if k[0] == "d" else self.objects).get(k[1]) or {}).get("name") == b["name"]]
+                        seen = b.get("seen") or 0
+                        bosses[iid].append({"key": (named or keys)[0], "keys": keys, "name": b["name"],
+                                            "drops": chance / 100.0 * seen, "seen": seen, "instance": self.instance_key(w)})
+        return bosses, common
+
+    @staticmethod
+    def instance_key(w):
+        """an instance record's key: its map's ID, with a wing's first GroupFinderActivity ID where it has one"""
+        return "%d:%d" % (w["map"], w["lfg"][0]) if w["lfg"] else str(w["map"])
 
     def drop_item(self, iid):
         """whether LibForeverLoot's drops list an item: any in the game but grey junk and the common goods
@@ -2749,10 +2795,6 @@ class Builder:
         windows, not known yet); the first limit of those with a name, then ["w", how many drop it in all]
         when that is more. Not the creatures and objects in skip (LibForeverLoot's bosses, rares and chests:
         their loot is theirs), not pick pocketing or skinning, not QuestieDB's traces (no chance)."""
-        def sure(d, n, z=1.96):
-            p = d / n
-            return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
-
         by_item = collections.defaultdict(list)
         for kind, eg, skip, names in (("d", self.eg_npc, set(skip_npcs), self.npcs),
                                       ("o", self.eg_obj, set(skip_objects), self.objects)):
@@ -3305,7 +3347,8 @@ class Builder:
         extra = {}
         for iid, s in recipe_src.items():
             # (and how many drop it in all, those traces' creatures counted)
-            rows = [x for x in s if x[0] in ("d", "o") and not x[2] or x[0] == "w"]
+            seen = {"d": self.eg_npc, "o": self.eg_obj}
+            rows = [x for x in s if x[0] == "w" or x[0] in seen and iid not in (seen[x[0]].get(x[1]) or {"items": {}})["items"]]
             if rows:
                 extra[iid] = rows
         lines = luaout.records("ns.RecipeSourcesExtra", extra)
@@ -3670,9 +3713,12 @@ class Builder:
         as Professions.lua's st, sm), set (ItemSet), bag_slots, enchant (an enchantment's
         SpellItemEnchantment ID, as item links carry it), effects ([[kind, arg, points]], that row's), amounts
         ({ key: amount }: what it gives, Stats.amounts) } ] } ], recipe_items: { item: [[kind, id, chance]]
-        (as RecipeSources) }, enchant_items: { item: { spell (its use spell), enchant, slots ([INVTYPE_*]),
+        (as RecipeSources, the instances' bosses, rares and chests among the drops), recipe_instances: { item:
+        [[instance, "shared" (its bosses share it) | "trash" (its other creatures drop it)]] }, instances: {
+        instance: { map, lfg, name, names } } (those recipe_instances and npcs name), enchant_items: { item: { spell (its use spell), enchant, slots ([INVTYPE_*]),
         level (to use it), effects, amounts } } (the items that put an enchantment on: read_enchant_items),
-        vendor_prices: { reagent: copper }, npcs, objects: { id: { name, place: [uiMap, x, y] } }, quests:
+        vendor_prices: { reagent: copper }, npcs, objects: { id: { name, place: [uiMap, x, y] (out in the
+        open world), instance (its key, of one found only inside) } }, quests:
         { id: { title, level, side, giver } }, items: { id: { name, quality } }, sets: { id: name } }"""
         skill_names = {loc: {i: r["DisplayName_lang"] for i, r in self.wago.by_id("SkillLine", loc).items()} for loc in LOCALES}
         spell_en = {i: r["Name_lang"] for i, r in self.wago.by_id("SpellName").items()}
@@ -3682,7 +3728,9 @@ class Builder:
             return {loc: table[loc][key] for loc in LOCALES if table[loc].get(key) and table[loc][key] != english}
 
         npcs, objs, quests, items, sets, reagents = set(), set(), set(), set(), set(), set()
-        recipe_items, profs = {}, []
+        recipe_items, recipe_instances, profs = {}, {}, []
+        bosses, common = self.recipe_bosses()
+        boss_names, inside = {}, {}      # (kind, ID) -> its boss's name, the instance it's in
         for p in self.profs:
             trainers, recs = set(), []
             for r in p["recipes"]:
@@ -3709,9 +3757,13 @@ class Builder:
                     sets.add(r["set"])
                 if r.get("r"):
                     items.add(r["r"])
-                    src = self.sources_of(r["r"])
+                    src = self.sources_of(r["r"], inside=bosses.get(r["r"], ()))
                     if src:
                         recipe_items[r["r"]] = src
+                    for b in bosses.get(r["r"], ()):
+                        boss_names[b["key"]], inside[b["key"]] = b["name"], b["instance"]
+                    if common.get(r["r"]):
+                        recipe_instances[r["r"]] = common[r["r"]]
                 recs.append(rec)
             trainers = sorted(t for t in trainers if (self.npcs.get(t) or {}).get("name"))
             npcs.update(trainers)
@@ -3747,12 +3799,42 @@ class Builder:
                 (npcs if giver[0] == "n" else objs).add(int(giver[1:]))
             out_quests[str(qid)] = rec
 
+        # (the creatures and chests, a boss by its own name where no player's game cache has it; the instance
+        # of one fought only inside)
+        who = {}
+        for field, kind, ids in (("npcs", "d", npcs), ("objects", "o", objs)):
+            who[field] = self.who("npc" if kind == "d" else "object", ids)
+            for i in sorted(ids):
+                if (kind, i) in boss_names:
+                    who[field].setdefault(str(i), {"name": boss_names[kind, i]})
+                rec = who[field].get(str(i))
+                if not rec or rec.get("place"):
+                    continue
+                w = self.npc_wing.get(i) if kind == "d" and i not in self.open_world else None
+                key = inside.get((kind, i)) or w and self.instance_key({"map": w["map"], "lfg": w["gfa"]})
+                if key:
+                    rec["instance"] = key
+        instances = {}
+        used = {k for rows in recipe_instances.values() for k, _ in rows} \
+            | {r["instance"] for t in who.values() for r in t.values() if "instance" in r}
+        for w in self.lib_builder.loot_records(names=True):
+            key = self.instance_key(w)
+            if key in used:
+                instances[key] = {"map": w["map"], "name": w["name"], "names": w.get("names", {})}
+                if w["lfg"]:
+                    instances[key]["lfg"] = w["lfg"][0]
+        for r in who["npcs"].values():
+            if r.get("instance") not in instances:
+                r.pop("instance", None)
+
         set_names = self.wago.by_id("ItemSet")
         data = {
             "build": self.build, "emulators": False, "questie": self.questie, "professions": profs,
-            "recipe_items": {str(i): s for i, s in sorted(recipe_items.items())}, "enchant_items": enchant_items,
+            "recipe_items": {str(i): s for i, s in sorted(recipe_items.items())},
+            "recipe_instances": {str(i): s for i, s in sorted(recipe_instances.items())}, "instances": instances,
+            "enchant_items": enchant_items,
             "vendor_prices": {str(i): c for i, c in ((i, self.vendor_price(i)) for i in sorted(reagents)) if c},
-            "npcs": self.who("npc", npcs), "objects": self.who("object", objs), "quests": out_quests,
+            "npcs": who["npcs"], "objects": who["objects"], "quests": out_quests,
             "items": {str(i): {"name": (self.items.get(i) or {}).get("name"), "quality": (self.items.get(i) or {}).get("q")}
                       for i in sorted(items)},
             "sets": {str(i): set_names[i]["Name_lang"] for i in sorted(sets) if i in set_names},
@@ -3761,8 +3843,9 @@ class Builder:
             json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
             f.write("\n")
         n_rec = sum(len(p["recipes"]) for p in profs)
-        print("exported %d professions, %d recipes, %d recipe items with a source to %s" % (
-            len(profs), n_rec, len(recipe_items), path))
+        print("exported %d professions, %d recipes, %d recipe items with a source (%d of them the instances') to %s" % (
+            len(profs), n_rec, len(recipe_items.keys() | recipe_instances.keys()),
+            len((bosses.keys() | common.keys()) & (recipe_items.keys() | recipe_instances.keys())), path))
 
     def export_factions(self, path):
         """The factions as JSON (LibForeverFactions' tools/make_data.py reads it): { build, emulators
@@ -4011,7 +4094,7 @@ class Builder:
         lib.read_items()
         lib.read_loot()
         lib.read_instances()
-        self.lib_records = lib.loot_records()
+        self.lib_builder, self.lib_records = lib, lib.loot_records()
         self.read_quests()
         self.instance_quests()
         self.read_att_things()
