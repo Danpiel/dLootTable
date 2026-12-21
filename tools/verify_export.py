@@ -250,6 +250,14 @@ def check_loot(bz, p, d):
     # (where else items drop: the items; the creatures and objects are in no client table)
     for iid in d.get("drops", {}):
         check_item_ref(bz, p, int(iid), "drops")
+    # (what PvP gives: the item, and the rank it needs, the game's RequiredPVPRank less 4)
+    for k, rec in d.get("pvp", {}).items():
+        iid = int(k)
+        check_item_ref(bz, p, iid, "PvP")
+        game = bz.item(iid)
+        if game and game["pvp"] is not None and (rec.get("rank") or 0) != max(game["pvp"] - 4, 0):
+            p.differs("item %d PvP rank" % iid, "item %d needs PvP rank %s here, %s in the game"
+                      % (iid, rec.get("rank"), max(game["pvp"] - 4, 0) or None))
     check_items(bz, p, d.get("items", {}))
 
 

@@ -228,6 +228,23 @@ NEUTRAL = 4
 # The battlegrounds' factions, by the battleground's map: (the Alliance's, the Horde's).
 PVP_FACTIONS = {489: (890, 889), 529: (509, 510), 30: (730, 729), 2997: (2799, 2798)}
 HONOR = 1792
+# The PvP ranks' titles each side's rank rewards are named by (Knight-Captain's Silk Tunic, Legionnaire's
+# Silk Tunic), and the sides' own names (Insignia of the Alliance): the client's tables give those items no
+# side (ItemSparse.AllowableRace is -1, the server keeps it). Sergeant is both sides' rank 3.
+PVP_TITLES = {
+    1: ["Private", "Corporal", "Master Sergeant", "Sergeant Major", "Knight", "Knight-Lieutenant", "Knight-Captain",
+        "Knight-Champion", "Lieutenant Commander", "Commander", "Marshal", "Field Marshal", "Grand Marshal"],
+    2: ["Scout", "Grunt", "Senior Sergeant", "First Sergeant", "Stone Guard", "Blood Guard", "Legionnaire", "Centurion",
+        "Champion", "Lieutenant General", "General", "Warlord", "High Warlord"],
+}
+PVP_SIDE_WORDS = {1: "Alliance", 2: "Horde"}
+# (the rank 3 cloaks, whose title both sides have: the Alliance's quartermasters sell the cape, the Horde's
+# the cloak)
+PVP_NAMES = {"Sergeant's Cape": 1, "Sergeant's Cloak": 2}
+# (a title at the start of a word, not inside another: Champion's in Knight-Champion's isn't the Horde's)
+PVP_TITLE_RE = re.compile(r"(?<![\w'-])(%s)'s\b|\b(Alliance|Horde)\b" % "|".join(
+    re.escape(t) for t in sorted((t for ts in PVP_TITLES.values() for t in ts), key=len, reverse=True)))
+PVP_TITLE_SIDE = dict({t: s for s, ts in PVP_TITLES.items() for t in ts}, **{w: s for s, w in PVP_SIDE_WORDS.items()})
 # The class bits WoW Forever has, all of them (1 Warrior .. 1024 Druid; 32, the Death Knight's, not).
 ALL_CLASSES = 1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 1024
 # (a boss fought where floors lie one over another: on the floor of a boss placed this many yards
@@ -2878,6 +2895,9 @@ class Builder:
                 row["side"] = row["side"] or r["side"] or 0
                 if not row["mark"][0]:
                     row["mark"] = next(((c, a) for (k, c), a in cost.items() if k == "i"), (0, 0))
+        self.read_pvp_sides(honor)
+        for iid, r in honor.items():
+            r["side"] = r["side"] or self.pvp_side.get(iid, 0)
         # (row: item, honor (0: not known), vendor (0: not known), side (0 both, 1 Alliance, 2 Horde),
         # and the marks of honor it costs too)
         self.honor = []
@@ -2898,6 +2918,70 @@ class Builder:
             if m in bgs and any(fid in have for fid in sides):
                 bgs[m]["factions"] = [fid for fid in sides if fid in have]
         self.bgs = list(bgs.values())
+
+    def read_pvp_sides(self, honor):
+        """What PvP gives (the ranks' rewards, what honor buys, the battlegrounds' factions' rewards) and the
+        side each is for: self.pvp_items = { item: { "rank": the game's rank, "honor", "factions": the
+        battlegrounds' factions whose quartermasters sell it, the Alliance's first } } and
+        self.pvp_side = { item: 1 Alliance | 2 Horde } (not there: both sides', or not known). The client's
+        tables give these items no side, so it comes, the first that says, from: the battlegrounds'
+        factions that sell it (both sides' quartermasters: both sides'); AllTheThings (the Premier PvP
+        gear's side); the sides of the vendors players saw sell it, when they all agree (a vendor friendly
+        to both: both sides'); the rank title or the side its English name has (Knight-Captain's,
+        Legionnaire's, of the Horde)."""
+        items = collections.defaultdict(dict)
+        for rank, ids in self.pvp_ranks.items():
+            for iid in ids:
+                items[iid]["rank"] = rank
+        for iid, r in honor.items():
+            items[iid]["honor"] = r["honor"]
+        faction_side = {}
+        for sides in PVP_FACTIONS.values():
+            for side, fid in enumerate(sides, 1):
+                faction_side[fid] = side
+        for f in self.factions:
+            if f["id"] in faction_side:
+                for _, iid in f["items"]:
+                    items[iid].setdefault("factions", []).append(f["id"])
+        npc_side = self.caches.sides()
+        self.pvp_items, self.pvp_side = dict(items), {}
+        got, clash = collections.Counter(), []
+        for iid, rec in sorted(items.items()):
+            name = (self.items.get(iid) or {}).get("name") or ""
+            said = []    # (where from, side: 0 both)
+            if rec.get("factions"):
+                rec["factions"].sort(key=lambda fid: faction_side[fid])
+                fs = {faction_side[fid] for fid in rec["factions"]}
+                said.append(("faction", fs.pop() if len(fs) == 1 else 0))
+            att = {r["side"] for r in self.att_things.get(iid, []) if r.get("side")}
+            if len(att) == 1:
+                said.append(("AllTheThings", att.pop()))
+            vend = {npc_side[n] for n in self.vendor_items.get(iid, {}) if n in npc_side}
+            if vend:
+                said.append(("vendors", vend.pop() if len(vend) == 1 else 0))
+            titles = {PVP_TITLE_SIDE[a or b] for a, b in PVP_TITLE_RE.findall(name)}
+            if name in PVP_NAMES:
+                titles = {PVP_NAMES[name]}
+            if len(titles) == 1:
+                said.append(("name", titles.pop()))
+            if not said:
+                got["not known"] += 1
+                continue
+            where, side = said[0]
+            got[where] += 1
+            if side:
+                self.pvp_side[iid] = side
+            # (a later source that says another side: looked at in the report)
+            for w, s in said[1:]:
+                if s and side and s != side:
+                    clash.append("%s (%d): %s %s, %s %s" % (name, iid, where, PVP_SIDE_WORDS[side], w, PVP_SIDE_WORDS[s]))
+        self.note("PvP items' sides: %d Alliance, %d Horde, %d both or not known (%s)" % (
+            sum(1 for s in self.pvp_side.values() if s == 1), sum(1 for s in self.pvp_side.values() if s == 2),
+            len(items) - len(self.pvp_side), ", ".join("%s %d" % kv for kv in sorted(got.items()))))
+        for line in clash[:20]:
+            self.note("  PvP item side: " + line)
+        if len(clash) > 20:
+            self.note("  and %d more PvP items whose sources say other sides" % (len(clash) - 20))
 
     def read_events(self):
         names = self.wago.by_id("HolidayNames")
@@ -3519,6 +3603,10 @@ class Builder:
         ["w", how many drop it in all]] } (where else it drops: item_drops, without the bosses' creatures and
         chests' objects above), creatures, objects: { id: { name, place ([uiMap, x, y] out in the open world),
         map, lfg (the instance map, and its wing's first GroupFinderActivity ID, of one fought only inside) } },
+        pvp: { item: { side (1 Alliance, 2 Horde; none: both sides', or not known), rank (the PvP rank it
+        needs, 1 Private or Scout .. 14 Grand Marshal or High Warlord), honor (what it costs), factions (the
+        battlegrounds' factions whose quartermasters sell it, the Alliance's first) } } (what PvP gives:
+        read_pvp_sides),
         items: { item: { name (English), quality } } }, chance in percent: > 0 as players saw it drop in WoW
         Forever (EG Link), 0 not known"""
         out = self.loot_records(names=True)
@@ -3550,7 +3638,13 @@ class Builder:
                 rec["map"] = w["map"]
                 if w["gfa"]:
                     rec["lfg"] = w["gfa"][0]
-        data = {"build": self.build, "emulators": False, "instances": out, "items": items,
+        pvp = {}
+        for i, rec in sorted(self.pvp_items.items()):
+            row = {"side": self.pvp_side.get(i), "rank": rec["rank"] - 4 if rec.get("rank") else None,
+                   "honor": rec.get("honor") or None, "factions": rec.get("factions")}
+            pvp[str(i)] = {k: v for k, v in row.items() if v}
+            item(i)
+        data = {"build": self.build, "emulators": False, "instances": out, "items": items, "pvp": pvp,
                 "drops": {str(i): rows for i, rows in sorted(drops.items())},
                 "creatures": creatures, "objects": self.who("object", objs)}
         if any(c < 0 for w in out for b in w["bosses"] for _, c in b["loot"]):
@@ -3560,8 +3654,9 @@ class Builder:
             f.write("\n")
         n_boss = sum(1 for w in out for b in w["bosses"] if b["kind"] in ("boss", "rare", "chest"))
         n_loot = sum(len(b["loot"]) for w in out for b in w["bosses"])
-        print("exported %d instances, %d bosses, %d loot rows, drops of %d items from %d creatures and %d objects to %s"
-              % (len(out), n_boss, n_loot, len(drops), len(creatures), len(data["objects"]), path))
+        print("exported %d instances, %d bosses, %d loot rows, drops of %d items from %d creatures and %d objects, "
+              "%d PvP items to %s" % (len(out), n_boss, n_loot, len(drops), len(creatures), len(data["objects"]),
+                                      len(pvp), path))
 
     def export_professions(self, path):
         """The professions and their recipes as JSON (LibForeverProfessions' tools/make_data.py reads it):
@@ -3900,6 +3995,12 @@ class Builder:
         self.read_instances()
         if export:
             self.read_places()
+            # (what PvP gives and the side each item is for: the vendors', AllTheThings' and the
+            # battlegrounds' factions' word on it)
+            self.read_att_things()
+            self.read_vendors()
+            self.read_factions()
+            self.read_pvp()
             self.export(export)
             for line in self.report:
                 print("  " + line)
