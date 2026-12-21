@@ -984,12 +984,8 @@ do
 				inside = { id, s }
 			end
 		end
-		if not recipe and list and LFL:GetItemDrops(id)[1] then
-			for _, s in ipairs(list) do
-				if s.kind == "recipe" then
-					recipe = id
-				end
-			end
+		if not recipe and list and Views.Teaches(id) and LFL:GetItemDrops(id)[1] then
+			recipe = id
 		end
 	end
 	Check(world and inside and recipe, "items only creatures drop, one a creature inside drops, a recipe that drops")
@@ -1049,6 +1045,76 @@ do
 			end
 		end
 	end
+	-- nothing twice in where an item comes from: no two lines alike; "Teaches Engineering (300)" (what the
+	-- line under a recipe's name says) only where nothing else is known; a recipe's vendors, quests,
+	-- creatures and chests among the rest, but not the faction's vendor under its faction, nor a creature
+	-- of a boss or a dungeon's trash listed already
+	for _, s in ipairs(Views.Sources(recipe)) do
+		Check(s.kind ~= "recipe", "a recipe that drops: no \"Teaches\" line: " .. Views.SourceText(s))
+	end
+	local vendor, quests, factionVendor, named, merged
+	for id in pairs(Views.AllSources()) do
+		local list = Views.Sources(id)
+		local seen = {}
+		for _, s in ipairs(list) do
+			local text = Views.SourceText(s)
+			Check(not seen[text], "no line twice: " .. id .. " " .. text)
+			seen[text] = true
+			Check(s.kind ~= "recipe" or #list == 1, "\"Teaches\" only alone: " .. id)
+			if s.kind == "vendor" and not vendor and select(2, ns.Place("n" .. s.npc)) then
+				vendor = { id, s }
+			elseif s.kind == "quest" and #s.quests > 1 then
+				quests = quests or { id, s }
+			elseif s.kind == "craft" and s.named then
+				named = named or s
+			elseif s.kind == "faction" and #s.faction.vendors > 0 then
+				for _, origin in ipairs(ns.RecipeSources[id] or {}) do
+					if origin[1] == "v" then
+						factionVendor = factionVendor or { id, s.faction, origin[2] }
+					end
+				end
+			end
+		end
+		-- (the creatures both the library and the recipes' data name: one line each)
+		if not merged and ns.RecipeSources[id] then
+			local libDrops = {}
+			for _, drop in ipairs(LFL:GetItemDrops(id)) do
+				libDrops[drop.creature or -1] = true
+			end
+			for _, origin in ipairs(ns.RecipeSources[id]) do
+				if origin[1] == "d" and libDrops[origin[2]] then
+					merged = { id, origin[2] }
+				end
+			end
+		end
+	end
+	Check(vendor and quests and named and factionVendor and merged,
+		"recipes sold, given by each side's quest, two recipes at one skill, a faction's recipe, a creature in both")
+	Check(Views.SourceText(vendor[2]) == L["Sold by %s"]:format(ns.PlaceText("n" .. vendor[2].npc)), "a vendor's line")
+	local waypoints = {}
+	TomTom = { AddWaypoint = function(_, uiMap, x, y, options)
+		waypoints[#waypoints + 1] = { uiMap, x, y, options.title }
+	end }
+	local name, uiMap, x, y = ns.Place("n" .. vendor[2].npc)
+	Check(ns.SourceWaypoint(vendor[2]) and waypoints[1] and waypoints[1][1] == uiMap and waypoints[1][2] == x
+		and waypoints[1][4] == name, "a vendor clicked: a waypoint")
+	local q = quests[2]
+	Check(Views.SourceText(q) == L["Quest: %s"]:format(ns.QuestTitle(q.quest)), "a quest's line, once for both sides")
+	for _, other in ipairs(q.quests) do
+		Check(ns.QuestTitle(other) == ns.QuestTitle(q.quest), "the quests of one line have one title")
+	end
+	Check(Views.SourceText(named):find(Views.SpellName(named.recipe.s), 1, true), "two recipes at one skill: their names")
+	for _, s in ipairs(Views.Sources(factionVendor[1])) do
+		Check(not (s.kind == "vendor" and s.npc == factionVendor[3]), "a faction's vendor: under its faction only")
+	end
+	local lines = 0
+	for _, s in ipairs(Views.Sources(merged[1])) do
+		if s.kind == "drop" and s.npc == merged[2] then
+			lines = lines + 1
+		end
+	end
+	Check(lines <= 1, "a creature both datasets name: one line at most")
+	TomTom = nil
 	-- a copy of the library without the drops (an older one another addon brought): the rest as before
 	local GetItemDrops, IterateDropItems = LFL.GetItemDrops, LFL.IterateDropItems
 	LFL.GetItemDrops, LFL.IterateDropItems = nil, nil

@@ -1287,13 +1287,35 @@ function ns.SourceTarget(source)
 	end
 end
 
--- A waypoint to a creature or chest out in the open world that drops an item, where the data knows its
--- place: true when one was set.
+-- The place a source is at, as ns.Place takes it: a creature or chest out in the open world, a vendor, a
+-- quest's giver; nil for the rest (a creature inside a dungeon: the dungeon's tab).
+local function SourceRef(source)
+	local kind = source.kind
+	if kind == "drop" and not source.inst then
+		return source.npc and ("n" .. source.npc) or ("o" .. source.obj)
+	elseif kind == "vendor" then
+		return "n" .. source.npc
+	elseif kind == "quest" then
+		-- (the giver of the player's side, of the quests of one title)
+		local quest = source.quest
+		for _, q in ipairs(source.quests or {}) do
+			if ns.QuestForMe(q) then
+				quest = q
+				break
+			end
+		end
+		return Views.OriginRef({ "q", quest })
+	end
+end
+
+-- A waypoint to a creature or chest out in the open world that drops an item, or the vendor or quest
+-- giver of a recipe, where the data knows its place: true when one was set.
 function ns.SourceWaypoint(source)
-	if source.kind ~= "drop" or source.inst then
+	local ref = SourceRef(source)
+	if not ref then
 		return false
 	end
-	local name, uiMap, x, y = ns.Place(source.npc and ("n" .. source.npc) or ("o" .. source.obj))
+	local name, uiMap, x, y = ns.Place(ref)
 	if uiMap and x then
 		ns.Waypoint(uiMap, x, y, name)
 		return true

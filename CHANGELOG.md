@@ -1,5 +1,17 @@
 # dLootTable changelog
 
+## 1.6.1
+
+- **Nothing twice in where an item comes from** (the "Where to find it" page, item tooltips, the search).
+  A recipe item no longer has a "Teaches Engineering (300)" line beside where it drops: the line under
+  its name says that already. In its place come where the professions' data has the recipe from, the
+  vendors, quests, creatures and chests the recipe's own page lists, so a recipe that is both sold and
+  dropped shows both. A creature or chest the loot lists name already is one line, with the likelier
+  chance; so are two herbs or chests of one name; a faction's vendor stays under the faction's line; the
+  Alliance's and the Horde's quest of one title are one line (a click: a waypoint to your side's quest
+  giver); two recipes that make an item at one skill (two transmutes) have their names. "Teaches" stays
+  only where nothing else about a recipe is known.
+
 ## 1.6.0
 
 - **Only what your side can get.** The PvP tab, item lists and sets leave out the other side's rewards:

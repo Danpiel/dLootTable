@@ -1,6 +1,7 @@
 -- Where an item comes from, in its tooltip: the bosses that drop it (with the chance), the
--- profession that makes it, the faction that sells it, the PvP rank, the holiday, the creatures and
--- chests that drop it (LibForeverLoot's drops). Three lines at most; Shift shows them all. Off with
+-- profession that makes it, the faction that sells it, the PvP rank, the holiday, a recipe's vendors and
+-- quests, the creatures and chests that drop it (LibForeverLoot's drops and the recipes'). Three lines at
+-- most; Shift shows them all. Off with
 -- /dlt tooltip, or in the window's settings. And the game's own sell price line, hidden with
 -- /dlt sellprice.
 

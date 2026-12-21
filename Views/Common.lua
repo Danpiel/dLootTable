@@ -1090,22 +1090,22 @@ local function BuildSources()
 	end
 end
 
--- Where else LibForeverLoot says an item drops (GetItemDrops: creatures out in the open world and the
--- trash inside, chests, veins), after its other sources: { kind = "drop", npc = creature | obj = object,
--- chance, inst = the dungeon a creature is fought in }, then { kind = "drops", count = how many drop it in
--- all } when more than those do. Read for one item when it's asked for (the library keeps them as text),
--- kept once read. A creature inside a dungeon whose trash or shared loot has the item already says no more.
+-- Where else an item comes from, after the lists' sources (bosses, professions, factions...): what
+-- LibForeverLoot says drops it (GetItemDrops: creatures out in the open world and the trash inside,
+-- chests, veins, herbs) and, for a recipe item, where the professions' data has it from
+-- (ns.RecipeSources): { kind = "vendor", npc }, { kind = "quest", quest }, then { kind = "drop", npc =
+-- creature | obj = object, chance, inst = the dungeon a creature is fought in }, the likelier first, then
+-- { kind = "drops", count = how many drop it in all } when more than those do. Read for one item when it's
+-- asked for (the library keeps them as text), kept once read.
+-- Nothing twice: a creature that is one of the item's bosses, or is inside a dungeon whose trash or shared
+-- loot has the item, says no more, nor a faction's vendor under the faction's line; a creature or chest
+-- both datasets name, or several of one name where no place tells them apart (two kinds of one herb), is
+-- one line with the likelier chance; so are the quests of one title (each side's), and the recipes that
+-- make the item at one skill have their names. "Teaches Engineering (300)" stands for a recipe item only when
+-- nothing else is known: the line under its name says so already.
 local withDrops, byLib, all
 
-local function Drops(id, list)
-	local lib = ns.LootLibrary()
-	if not (lib and lib.GetItemDrops) then
-		return list
-	end
-	local drops, total = lib:GetItemDrops(id)
-	if #drops == 0 then
-		return list
-	end
+local function ByLib(instance)
 	if not byLib then
 		byLib = {}
 		for _, inst in ipairs(ns.Instances) do
@@ -1114,32 +1114,169 @@ local function Drops(id, list)
 			end
 		end
 	end
-	local out, covered = {}, {}
-	for i, source in ipairs(list or {}) do
-		out[i] = source
-		if source.kind == "boss" and (source.boss.trash or source.boss.shared) then
-			covered[source.inst] = true
+	return instance and byLib[instance]
+end
+
+-- (the creature or object where the views look for names and places: the library's, where the addon's
+-- data hasn't it)
+local function Learn(lib, npc, obj, fallback)
+	if npc and not ns.NPCs[npc] and lib.GetCreature then
+		local name, uiMap, x, y = lib:GetCreature(npc)
+		name = name or fallback
+		if name then
+			ns.NPCs[npc] = { name, uiMap, x, y }
+		end
+	elseif obj and not ns.Objects[obj] and lib.GetObject then
+		local name, uiMap, x, y = lib:GetObject(obj)
+		name = name or fallback
+		if name then
+			ns.Objects[obj] = { name, uiMap, x, y }
 		end
 	end
-	for _, drop in ipairs(drops) do
-		local inst = drop.instance and byLib[drop.instance]
-		if not (inst and covered[inst]) then
-			-- (the creature or object where the views look for names and places: the library's, where the
-			-- addon's data hasn't it)
-			if drop.creature and not ns.NPCs[drop.creature] then
-				local name, uiMap, x, y = lib:GetCreature(drop.creature)
-				ns.NPCs[drop.creature] = { name or drop.name, uiMap, x, y }
-			elseif drop.object and not ns.Objects[drop.object] then
-				local name, uiMap, x, y = lib:GetObject(drop.object)
-				ns.Objects[drop.object] = { name or drop.name, uiMap, x, y }
+end
+
+-- The dungeon a creature of the professions' data is fought in, where the library knows it.
+local function CreatureInstance(lib, npc)
+	local instance
+	if lib.GetBossByCreature then
+		instance = select(2, lib:GetBossByCreature(npc))
+	end
+	if not instance and lib.GetCreature then
+		instance = select(5, lib:GetCreature(npc))
+	end
+	return ByLib(instance)
+end
+
+local function Likelier(a, b)
+	return (a and math.abs(a) or -1) > (b and math.abs(b) or -1)
+end
+
+local function Extend(id, list)
+	local lib = ns.LootLibrary()
+	local out, covered, bosses, vendors, recipe = {}, {}, {}, {}, nil
+	for _, source in ipairs(list or {}) do
+		local kind = source.kind
+		if kind == "recipe" then
+			recipe = recipe or source
+		else
+			out[#out + 1] = source
+			if kind == "boss" then
+				if source.boss.trash or source.boss.shared then
+					covered[source.inst] = true
+				end
+				for _, npc in ipairs(source.boss.npc or {}) do
+					bosses[npc] = true
+				end
+			elseif kind == "faction" then
+				for _, npc in ipairs(source.faction.vendors or {}) do
+					vendors[npc] = true
+				end
 			end
-			out[#out + 1] = { kind = "drop", npc = drop.creature, obj = drop.object, chance = drop.chance, inst = inst }
 		end
 	end
-	if total > #drops then
-		out[#out + 1] = { kind = "drops", count = total }
+	-- (two recipes of one profession and skill that make it, two transmutes say: their names tell them
+	-- apart, and one of a name stays)
+	local texts, crafts = {}, {}
+	for _, source in ipairs(out) do
+		if source.kind == "craft" then
+			local text = Views.SourceText(source)
+			texts[text] = (texts[text] or 0) + 1
+		end
 	end
-	return #out > 0 and out or list
+	local i = 1
+	while out[i] do
+		local source = out[i]
+		if source.kind == "craft" and texts[Views.SourceText(source)] > 1 then
+			source = { kind = "craft", prof = source.prof, recipe = source.recipe, named = true }
+			local text = Views.SourceText(source)
+			if crafts[text] then
+				table.remove(out, i)
+				i = i - 1
+			else
+				crafts[text], out[i] = true, source
+			end
+		end
+		i = i + 1
+	end
+	local drops, at, count, quests = {}, {}, nil, {}
+	local function Drop(npc, obj, chance, inst)
+		if (npc and bosses[npc]) or (inst and covered[inst]) then
+			return
+		end
+		local key = npc and ("n" .. npc) or ("o" .. obj)
+		local place = inst and (ns.NPCName(npc) .. " — " .. ns.InstanceName(inst)) or ns.PlaceText(key)
+		local row = at[key] or at[place]
+		if row then
+			if Likelier(chance, row.chance) then
+				row.chance = chance
+			end
+			return
+		end
+		row = { kind = "drop", npc = npc, obj = obj, chance = chance, inst = inst }
+		drops[#drops + 1] = row
+		at[key], at[place] = row, row
+	end
+	if lib and lib.GetItemDrops then
+		local found, total = lib:GetItemDrops(id)
+		for _, drop in ipairs(found) do
+			Learn(lib, drop.creature, drop.object, drop.name)
+			Drop(drop.creature, drop.object, drop.chance, ByLib(drop.instance))
+		end
+		if total > #found then
+			count = total
+		end
+	end
+	for _, source in ipairs(ns.RecipeSources[id] or {}) do
+		local kind, ref = source[1], source[2]
+		if kind == "v" then
+			if not vendors[ref] then
+				vendors[ref] = true
+				out[#out + 1] = { kind = "vendor", npc = ref }
+			end
+		elseif kind == "q" then
+			-- (one quest of a title: the Alliance's and the Horde's give the same recipe; the data's title,
+			-- which doesn't wait for the game's cache as the player's language does)
+			local title = ns.Quests[ref] and ns.Quests[ref].t or ns.QuestTitle(ref)
+			local row = quests[title]
+			if row then
+				row.quests[#row.quests + 1] = ref
+			else
+				row = { kind = "quest", quest = ref, quests = { ref } }
+				quests[title] = row
+				out[#out + 1] = row
+			end
+		elseif kind == "d" or kind == "o" then
+			local npc = kind == "d" and ref or nil
+			local obj = kind == "o" and ref or nil
+			local chance = source[3] ~= 0 and source[3] or nil
+			if lib then
+				Learn(lib, npc, obj)
+			end
+			Drop(npc, obj, chance, npc and lib and CreatureInstance(lib, npc) or nil)
+		elseif kind == "w" then
+			count = math.max(count or 0, ref)
+		end
+	end
+	local order = {}
+	for i, row in ipairs(drops) do
+		order[row] = i
+	end
+	table.sort(drops, function(a, b)
+		if Likelier(a.chance, b.chance) or Likelier(b.chance, a.chance) then
+			return Likelier(a.chance, b.chance)
+		end
+		return order[a] < order[b]
+	end)
+	for _, row in ipairs(drops) do
+		out[#out + 1] = row
+	end
+	if count and count > #drops then
+		out[#out + 1] = { kind = "drops", count = count }
+	end
+	if #out == 0 then
+		out[1] = recipe
+	end
+	return out[1] and out or nil
 end
 
 -- (the player's own loot windows add to the bosses' loot, and a newer LibForeverLoot at login makes
@@ -1159,7 +1296,7 @@ function Views.Sources(id)
 	withDrops = withDrops or {}
 	local list = withDrops[id]
 	if list == nil then
-		list = Drops(id, sources[id]) or false
+		list = Extend(id, sources[id]) or false
 		withDrops[id] = list
 	end
 	return list or nil
@@ -1217,7 +1354,8 @@ function Views.SourceText(source)
 		local chance = ns.ChanceText(source.chance)
 		return chance and (text .. " (" .. chance .. ")") or text
 	elseif kind == "craft" then
-		return L["Made by %s (%d)"]:format(ns.SkillName(source.prof), source.recipe.k or 0)
+		local text = L["Made by %s (%d)"]:format(ns.SkillName(source.prof), source.recipe.k or 0)
+		return source.named and (text .. " — " .. Views.SpellName(source.recipe.s)) or text
 	elseif kind == "recipe" then
 		return L["Teaches %s (%d)"]:format(ns.SkillName(source.prof), source.recipe.k or 0)
 	elseif kind == "faction" then
@@ -1228,6 +1366,10 @@ function Views.SourceText(source)
 		return Views.HonorText(source.honor, source.mark, source.marks)
 	elseif kind == "event" then
 		return ns.EventName(source.event)
+	elseif kind == "vendor" then
+		return L["Sold by %s"]:format(ns.PlaceText("n" .. source.npc))
+	elseif kind == "quest" then
+		return L["Quest: %s"]:format(ns.QuestTitle(source.quest))
 	elseif kind == "drop" then
 		local chance = ns.ChanceText(source.chance)
 		chance = chance and (" (" .. chance .. ")") or ""
