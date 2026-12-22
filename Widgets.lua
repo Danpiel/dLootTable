@@ -19,6 +19,9 @@
 --             mail in the second), when the width holds cols; the cells of a run between headers
 --             without one flow under them
 --   status    a small texture before the icon (a quest's state); indent: steps to the right
+--   buttons   small buttons at the right end, the first the rightmost: { { icon, atlas (instead of the
+--             icon, where the game has it), lit, onEnter(entry, button), onClick(entry, button) }, ... }
+--   rail      the line of a chain's steps through a row that is no step
 --   step      a step's number in a box on a line down the left, through the rows of a chain; railTop,
 --             railEnd: the line starts or ends at this row; stepState: "done" (green), "next" (the
 --             accent), "gap" (no box: steps left out), else grey
@@ -345,6 +348,88 @@ local function CreateSecond(row)
 	return second
 end
 
+-- (the small buttons at a row's right end: its entry's buttons)
+local BUTTON_W = 24
+
+local function RowButtonEnter(button)
+	button.edge:SetVertexColor(Skin:Accent())
+	local entry = button:GetParent().entry
+	if entry and button.def and button.def.onEnter then
+		button.def.onEnter(entry, button)
+	end
+end
+
+local function RowButtonLeave(button)
+	button.Paint()
+	GameTooltip:Hide()
+end
+
+local function RowButtonClick(button)
+	local entry = button:GetParent().entry
+	if entry and button.def and button.def.onClick then
+		GameTooltip:Hide()
+		button.def.onClick(entry, button)
+	end
+end
+
+local function CreateRowButton(row)
+	local button = CreateFrame("Button", nil, row)
+	button:SetSize(20, 20)
+	button:RegisterForClicks("LeftButtonUp")
+	button.edge = button:CreateTexture(nil, "ARTWORK", nil, 1)
+	button.edge:SetTexture(WHITE)
+	button.edge:SetAllPoints()
+	button.fill = button:CreateTexture(nil, "ARTWORK", nil, 2)
+	button.fill:SetTexture(WHITE)
+	button.fill:SetPoint("TOPLEFT", 1, -1)
+	button.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+	button.fill:SetVertexColor(0.05, 0.06, 0.08, 1)
+	button.icon = button:CreateTexture(nil, "ARTWORK", nil, 3)
+	button.icon:SetPoint("TOPLEFT", 3, -3)
+	button.icon:SetPoint("BOTTOMRIGHT", -3, 3)
+	-- (lit: what it opens is open)
+	function button.Paint()
+		if button.def and button.def.lit then
+			button.edge:SetVertexColor(Skin:Accent())
+		else
+			button.edge:SetVertexColor(1, 1, 1, 0.25)
+		end
+	end
+	button:SetScript("OnEnter", RowButtonEnter)
+	button:SetScript("OnLeave", RowButtonLeave)
+	button:SetScript("OnClick", RowButtonClick)
+	return button
+end
+
+-- Draws an entry's buttons, the first pad from the row's right end; returns the room they take.
+local function SetRowButtons(row, entry, pad)
+	local defs = entry.buttons or {}
+	for i, def in ipairs(defs) do
+		local button = row.buttons[i]
+		if not button then
+			button = CreateRowButton(row)
+			row.buttons[i] = button
+		end
+		button.def = def
+		button:ClearAllPoints()
+		button:SetPoint("RIGHT", -4 - pad - (i - 1) * BUTTON_W, 0)
+		local info = def.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(def.atlas)
+		if info then
+			button.icon:SetAtlas(def.atlas)
+		else
+			button.icon:SetTexture(def.icon)
+			button.icon:SetTexCoord(0, 1, 0, 1)
+		end
+		button.Paint()
+		button:Show()
+	end
+	for i = #defs + 1, #row.buttons do
+		row.buttons[i].def = nil
+		row.buttons[i]:Hide()
+	end
+	return #defs * BUTTON_W
+end
+
 local function CreateRow(list)
 	local row = CreateFrame("Button", nil, list.child)
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -395,6 +480,7 @@ local function CreateRow(list)
 	row.tag:SetJustifyH("RIGHT")
 	row.tag:SetWordWrap(false)
 	row.second = CreateSecond(row)
+	row.buttons = {}
 	local star = CreateFrame("Button", nil, row)
 	row.star = star
 	star:SetSize(22, 22)
@@ -430,11 +516,11 @@ end
 local function SetStep(row, entry, x, r, g, b)
 	local shown = entry.step ~= nil
 	local gap = entry.stepState == "gap"
-	row.rail:SetShown(shown)
+	row.rail:SetShown(shown or entry.rail or false)
 	row.step:SetShown(shown)
 	row.stepEdge:SetShown(shown and not gap)
 	row.stepFill:SetShown(shown)
-	if not shown then
+	if not (shown or entry.rail) then
 		return x
 	end
 	row.stepEdge:ClearAllPoints()
@@ -443,6 +529,9 @@ local function SetStep(row, entry, x, r, g, b)
 	row.rail:ClearAllPoints()
 	row.rail:SetPoint("TOP", row, entry.railTop and "LEFT" or "TOPLEFT", middle, 0)
 	row.rail:SetPoint("BOTTOM", row, entry.railEnd and "LEFT" or "BOTTOMLEFT", middle, 0)
+	if not shown then
+		return x + STEP_W + 6
+	end
 	row.step:SetText(entry.step)
 	if entry.stepState == "done" then
 		r, g, b = 0.35, 0.75, 0.35
@@ -536,6 +625,7 @@ local function SetRow(row, entry, width)
 	-- the small icon at the right end: in a tall row under the right text, else beside it
 	local second = entry.second
 	local pad = entry.favorite and 24 or 0
+	pad = pad + SetRowButtons(row, entry, pad)
 	local secondW = pad
 	if second then
 		local size = tall and 22 or math.max(12, math.min(22, height - 8))

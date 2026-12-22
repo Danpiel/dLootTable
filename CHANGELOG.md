@@ -1,5 +1,16 @@
 # dLootTable changelog
 
+## 1.10.0
+
+- **Two buttons on every quest.** One shows under the quest who gives it and who takes it, with zone and
+  coordinates (a click on a line leads there), and where the item that starts it comes from. The other shows
+  the way; a chain's header has it for the next step.
+- **Polestar leads you, if you have it.** The way button opens Polestar's guide to the quest in a tab of its
+  own, from the first quest you still need, and its arrow takes you there. Your leveling guide stays as it
+  was. Without Polestar the button sets a waypoint (TomTom's or the game's): to who gives the quest, or, once
+  it's in your log, to who takes it.
+- Right-clicking a quest uses Polestar's arrow too, when it's there.
+
 ## 1.9.1
 
 New raid loot that players saw drop in WoW Forever (EG Link, 2026-12-23):

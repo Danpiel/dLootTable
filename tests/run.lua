@@ -3067,6 +3067,137 @@ Check(Browser.recipes == nil, "another tab: closed")
 	QuestLog.IsQuestFlaggedCompleted, QuestLog.GetLogIndexForQuestID = Done, Index
 end)()
 
+-- a quest's buttons: where it starts and ends under its row, and the way to it: Polestar's guide and arrow
+-- where the player has it, else a waypoint
+;(function()
+	local QuestLog = C_QuestLog
+	local Done, Index = QuestLog.IsQuestFlaggedCompleted, QuestLog.GetLogIndexForQuestID
+	local TomTomBefore, PolestarBefore = TomTom, Polestar
+	local active = {}
+	QuestLog.IsQuestFlaggedCompleted = function()
+		return false
+	end
+	QuestLog.GetLogIndexForQuestID = function(id)
+		return active[id] and 1 or nil
+	end
+	-- (a quest given and taken by two creatures with a place, and one an item starts)
+	local id, byItem
+	for q, quest in pairs(ns.Quests) do
+		if quest.s and quest.e and ns.QuestForMe(q) and #Views.Chains({ q })[1].rows == 1 then
+			local _, map, x = ns.Place(quest.s[1])
+			local _, map2, x2 = ns.Place(quest.e[1])
+			if map and x and map2 and x2 and quest.s[1] ~= quest.e[1] and (not id or q < id) then
+				id = q
+			elseif quest.s[1]:sub(1, 1) == "i" and (not byItem or q < byItem) then
+				byItem = q
+			end
+		end
+	end
+	Check(id and byItem, "quests to try the buttons on")
+	local open, redrawn = {}, 0
+	local function Entries(q)
+		return (Views.QuestEntries({ q }, open, "", function()
+			redrawn = redrawn + 1
+		end))
+	end
+	local way, led = nil, nil
+	TomTom = { AddWaypoint = function(_, uiMap, x, y, options)
+		way = { uiMap, x, y, options.title }
+	end }
+	Polestar = nil
+	local function At(ref)
+		local _, map, x, y = ns.Place(ref)
+		return way and way[1] == map and way[2] == x and way[3] == y
+	end
+	local quest = ns.Quests[id]
+	local entry = Entries(id)[1]
+	Check(#entry.buttons == 2 and entry.buttons[1].way == id and entry.buttons[2].where == id and not entry.buttons[2].lit, "a quest's two buttons")
+	entry.buttons[2].onClick(entry)
+	local entries = Entries(id)
+	Check(redrawn == 1 and entries[1].buttons[2].lit and #entries == 1 + #quest.s + #quest.e, "where it starts and ends, under it")
+	Check(entries[2].text == L["Starts: %s"]:format(ns.PlaceText(quest.s[1])) and entries[2].text:find("%(%d+, %d+%)"), "who gives it, with the coordinates")
+	entries[2 + #quest.s].onClick()
+	Check(At(quest.e[1]), "a click on a place: a waypoint to it")
+	entries[1].buttons[2].onClick(entries[1])
+	Check(#Entries(id) == 1 and next(open) == nil, "again: folded")
+	open["where" .. byItem] = true
+	local text = Entries(byItem)[2].text
+	Check(text == L["Starts: %s"]:format(ns.PlaceText(ns.Quests[byItem].s[1])), "an item that starts it")
+	open = {}
+
+	-- no Polestar: a waypoint, to who takes it once it's in the log
+	entry.buttons[1].onClick(entry)
+	Check(At(quest.s[1]), "the way without Polestar: a waypoint to who gives it")
+	active[id] = true
+	entry.buttons[1].onClick(entry)
+	Check(At(quest.e[1]), "in the log: to who takes it")
+	active[id] = nil
+
+	-- Polestar: its guide; no room for it, or none to be made: its arrow; hidden: a waypoint
+	local asked, answer, hidden, lookup, shown = nil, { "lookup/quest/" .. id }, false, true, nil
+	Polestar = {
+		Hidden = function() return hidden end,
+		LiteMode = function() return false end,
+		Get = function(path) return path == "lookup.enabled" and lookup end,
+		Set = function(path, value) shown = path == "ui.shown" and value end,
+		Lookup = { Guide = function(kind, q)
+			asked = kind .. q
+			if answer == "error" then
+				error("Polestar changed")
+			end
+			return answer[1], answer[2]
+		end },
+		Nav = { API = { version = 1, Navigate = function(owner, map, x, y, title)
+			led = { owner, map, x, y, title }
+			return true
+		end } },
+	}
+	way = nil
+	entry = Entries(id)[1]
+	Check(entry.buttons[1].icon:find("Polestar", 1, true) and not entry.buttons[1].atlas, "Polestar's own icon")
+	entry.buttons[1].onClick(entry)
+	Check(asked == "quest" .. id and shown == true and not led and not way, "the way: Polestar's guide, and nothing over it")
+	for _, no in ipairs({ { nil, "tabs" }, { nil, "unknown" }, "error" }) do
+		answer, led = no, nil
+		entry.buttons[1].onClick(entry)
+		local _, map, x, y = ns.Place(quest.s[1])
+		Check(led and led[1] == "dLootTable" and led[2] == map and led[3] == x and led[4] == y and not way, "no guide: Polestar's arrow")
+	end
+	lookup, led, asked = false, nil, nil
+	entry.buttons[1].onClick(entry)
+	Check(led and not asked, "its Lookup off: its arrow alone")
+	hidden, led = true, nil
+	entry.buttons[1].onClick(entry)
+	Check(not led and At(quest.s[1]), "Polestar hidden: a waypoint")
+	Check(not Entries(id)[1].buttons[1].icon:find("Polestar", 1, true), "and the pin's icon")
+
+	-- a chain: the header's button leads to its next step; the places inside the line of steps
+	Polestar = nil
+	local rows = Views.QuestEntries({ 4734, 4735 }, { [4734] = true, where4734 = true }, "", function() end)
+	local chain = Views.Chains({ 4734, 4735 })[1]
+	Check(rows[1].buttons[1].way == chain.next.id, "the header's way: the next step")
+	local list = ns.Widgets.List(UIParent)
+	list.scroll:SetSize(400, 900)
+	list:SetEntries(rows)
+	local places = 0
+	for _, row in ipairs(list.rows) do
+		if row.entry.whereOf then
+			places = places + 1
+			Check(row.rail:IsShown() and not row.step:IsShown() and not (row.buttons[1] and row.buttons[1]:IsShown()), "a place's row: the line, no number, no buttons")
+		elseif row.entry.quest then
+			Check(row.buttons[1]:IsShown() and row.buttons[2]:IsShown(), "a step's buttons")
+			for _, button in ipairs(row.buttons) do
+				Mock.Call(button:GetScript("OnEnter"), button)
+				Mock.Call(button:GetScript("OnLeave"), button)
+			end
+		end
+	end
+	Check(places >= 2, "the places of a step shown")
+	list.scroll:Hide()
+	TomTom, Polestar = TomTomBefore, PolestarBefore
+	QuestLog.IsQuestFlaggedCompleted, QuestLog.GetLogIndexForQuestID = Done, Index
+end)()
+
 -- holidays: the one on now (the game's calendar) first and green; a holiday's quests and items
 -- each a tab of its own
 ;(function()

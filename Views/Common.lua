@@ -882,17 +882,162 @@ function Views.QuestTooltip(id, owner, single)
 	GameTooltip:Show()
 end
 
--- The waypoint to whoever gives the quest (the first of them with a place in the open world).
-function Views.QuestWaypoint(id)
+-- The first of a quest's givers (kind "s") or takers ("e") with a place in the open world: its name and
+-- the place; nil for none.
+local function QuestPlace(id, kind)
 	local quest = ns.Quests[id]
-	for _, ref in ipairs(quest and quest.s or {}) do
+	for _, ref in ipairs(quest and quest[kind] or {}) do
 		local name, uiMap, x, y = ns.Place(ref)
 		if uiMap and x then
-			return ns.Waypoint(uiMap, x, y, name)
+			return ref, name, uiMap, x, y
 		end
+	end
+end
+
+-- Where to go for a quest now: who takes it, once it's in the log; else who gives it.
+local function QuestGoal(id)
+	if ns.QuestActive(id) and QuestPlace(id, "e") then
+		return "e", QuestPlace(id, "e")
+	end
+	return "s", QuestPlace(id, "s")
+end
+
+-- Leads to whoever gives the quest.
+function Views.QuestWaypoint(id)
+	local ref, name, uiMap, x, y = QuestPlace(id, "s")
+	if ref then
+		return ns.LeadTo(uiMap, x, y, name)
 	end
 	ns.Print(L["Where this quest starts isn't known (inside a dungeon, or from an item)."])
 	return false
+end
+
+-- Leads through a quest: Polestar's guide to it, from the first quest still needed before it; without
+-- one, to whoever gives the quest, or takes it once it's in the log.
+function Views.QuestDirections(id)
+	local open, why = ns.PolestarGuide(id)
+	if open then
+		ns.Print(L["Polestar's guide is open: %s"]:format(ns.QuestTitle(id)))
+		return true
+	elseif why == "tabs" then
+		ns.Print(L["Polestar has six guides open, close one to open another."])
+	end
+	local _, ref, name, uiMap, x, y = QuestGoal(id)
+	if ref then
+		return ns.LeadTo(uiMap, x, y, name)
+	end
+	return Views.QuestWaypoint(id)
+end
+
+local INFO_ICON = "Interface\\FriendsFrame\\InformationIcon"
+local POLESTAR_ICON = "Interface\\AddOns\\Polestar\\Media\\UI\\logo"
+local WAY_ICON, WAY_ATLAS = "Interface\\Minimap\\MinimapArrow", "Waypoint-MapPin-Untracked"
+
+-- The button that leads through a quest (nil for one that's done).
+local function WayButton(id)
+	if ns.QuestDone(id) then
+		return nil
+	end
+	local guides = ns.PolestarGuides()
+	return {
+		icon = guides and POLESTAR_ICON or WAY_ICON,
+		atlas = not guides and WAY_ATLAS or nil,
+		way = id,
+		onEnter = function(_, button)
+			GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(L["Show the way"], 1, 0.82, 0)
+			GameTooltip:AddLine(ns.QuestTitle(id), 1, 1, 1, true)
+			if guides then
+				GameTooltip:AddLine(L["Opens Polestar's guide to it in a tab of its own, from the first quest you still need, and its arrow leads you."], 0.8, 0.8, 0.8, true)
+			else
+				local kind, ref = QuestGoal(id)
+				if ref then
+					GameTooltip:AddLine((kind == "e" and L["Ends: %s"] or L["Starts: %s"]):format(ns.PlaceText(ref)), 0.8, 0.8, 0.8, true)
+				else
+					GameTooltip:AddLine(L["Where this quest starts isn't known (inside a dungeon, or from an item)."], 0.8, 0.8, 0.8, true)
+				end
+			end
+			GameTooltip:Show()
+		end,
+		onClick = function()
+			Views.QuestDirections(id)
+		end,
+	}
+end
+
+-- A quest's buttons: the way to it, and where it starts and ends, under its row (open, refresh:
+-- QuestEntries').
+local function QuestButtons(id, open, refresh)
+	local key = "where" .. id
+	local buttons = { WayButton(id) }
+	buttons[#buttons + 1] = {
+		icon = INFO_ICON,
+		lit = open[key],
+		where = id,
+		onEnter = function(_, button)
+			GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(L["Where to get it"], 1, 0.82, 0)
+			GameTooltip:AddLine(L["Who gives it and who takes it, and where they are."], 0.8, 0.8, 0.8, true)
+			GameTooltip:Show()
+		end,
+		onClick = function()
+			open[key] = not open[key] or nil
+			refresh()
+		end,
+	}
+	return buttons
+end
+
+-- Where a quest starts and ends, a row each under its own (a click leads there); an item that starts it
+-- with where the item is from. rail: in a chain.
+local function WhereEntries(id, rail, entries)
+	local quest = ns.Quests[id]
+	local function Row(text, uiMap, x, y, name)
+		entries[#entries + 1] = {
+			rail = rail,
+			indent = rail and 0 or 1,
+			whereOf = id,
+			band = true,
+			wrap = true,
+			wrapRoom = rail and 26 or 0,
+			text = text,
+			font = "GameFontHighlightSmall",
+			textColor = uiMap and { 0.9, 0.9, 0.9 } or { 0.65, 0.65, 0.65 },
+			onEnter = uiMap and function(_, row)
+				GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(text, 1, 1, 1, true)
+				GameTooltip:AddLine(L["Click: waypoint"], 0.5, 0.5, 0.5)
+				GameTooltip:Show()
+			end or nil,
+			onClick = uiMap and function()
+				ns.LeadTo(uiMap, x, y, name)
+			end or nil,
+		}
+	end
+	local function Rows(refs, format)
+		for _, ref in ipairs(refs or {}) do
+			local name, uiMap, x, y, kind, target = ns.Place(ref)
+			local placed = uiMap and x
+			local text = format:format(ns.PlaceText(ref))
+			if not placed and kind ~= "item" then
+				text = text .. " — " .. L["the place isn't known (inside a dungeon, perhaps)"]
+			end
+			Row(text, placed and uiMap or nil, x, y, name)
+			if kind == "item" then
+				for i, source in ipairs(Views.Sources(target) or {}) do
+					if i > 3 then
+						break
+					end
+					Row("    " .. Views.SourceText(source))
+				end
+			end
+		end
+	end
+	if not (quest and quest.s and #quest.s > 0) then
+		Row(L["Where this quest starts isn't known (inside a dungeon, or from an item)."])
+	end
+	Rows(quest and quest.s, L["Starts: %s"])
+	Rows(quest and quest.e, L["Ends: %s"])
 end
 
 -- The quests a quest needs or is led to by, those the player's character can do; each once.
@@ -1193,7 +1338,7 @@ end
 -- A chain's rows: its header (first and last quest, the next step, how many are done), then its steps,
 -- each with its number on a line down the left; folded, the list's own quests alone, and the steps
 -- between them as one row (a chain of the list's quests alone doesn't fold).
-local function ChainEntries(chain, unfolded, toggle, entries)
+local function ChainEntries(chain, unfolded, toggle, entries, open, refresh, compact)
 	local whole = true
 	for _, row in ipairs(chain.rows) do
 		whole = whole and row.own
@@ -1212,6 +1357,7 @@ local function ChainEntries(chain, unfolded, toggle, entries)
 		right = ("%d/%d"):format(chain.done, #chain.rows),
 		rightColor = chain.done == #chain.rows and GREEN or nil,
 		folded = folded,
+		buttons = chain.next and { WayButton(chain.next.id) } or nil,
 		onEnter = function(_, row)
 			ChainTooltip(chain, row, whole)
 		end,
@@ -1253,6 +1399,7 @@ local function ChainEntries(chain, unfolded, toggle, entries)
 				selected = isNext or nil,
 				selectKey = row.id,
 				sub2 = unfolded and row.after and AfterText(row) or nil,
+				buttons = QuestButtons(row.id, open, refresh),
 				onClick = function(e, button)
 					if button == "RightButton" then
 						Views.QuestWaypoint(e.quest)
@@ -1264,12 +1411,16 @@ local function ChainEntries(chain, unfolded, toggle, entries)
 			if row.passed then
 				entry.textColor = QuestColor(row.id, "done")
 			end
+			-- (the narrow panels have no room for it: the row is lit, the header names it)
 			if isNext then
-				entry.right = L["Next step"]
+				entry.right = not compact and L["Next step"] or nil
 			elseif row.note then
 				entry.right = row.note == "any" and L["one of"] or L["lead-in"]
 			end
 			entries[#entries + 1] = entry
+			if open["where" .. row.id] then
+				WhereEntries(row.id, true, entries)
+			end
 		else
 			from, to = from or row.step, row.step
 		end
@@ -1282,8 +1433,9 @@ end
 
 -- Rows for a list of quests: those on their own by level, then the chains, each once, by the level of
 -- the first of the list's quests in it. A chain shows the list's quests; a click opens all its steps.
--- open: { [questID] = true } for the open chains (the view keeps it); refresh() redraws the view.
-function Views.QuestEntries(ids, open, filter, refresh, entries)
+-- open: { [questID] = true } for the open chains, "where" .. questID for the quests whose places show (the
+-- view keeps it); refresh() redraws the view; compact: a narrow panel.
+function Views.QuestEntries(ids, open, filter, refresh, entries, compact)
 	entries = entries or {}
 	local mine, matches, count = {}, {}, 0
 	for _, id in ipairs(ids) do
@@ -1321,8 +1473,10 @@ function Views.QuestEntries(ids, open, filter, refresh, entries)
 	table.sort(singles, ByLevel)
 	table.sort(chains, ByLevel)
 	for _, chain in ipairs(singles) do
-		entries[#entries + 1] = Views.QuestEntry(chain.rows[1].id, {
+		local id = chain.rows[1].id
+		entries[#entries + 1] = Views.QuestEntry(id, {
 			single = true,
+			buttons = QuestButtons(id, open, refresh),
 			versions = chain.rows[1].ids,
 			onClick = function(e, button)
 				if button == "RightButton" then
@@ -1330,6 +1484,9 @@ function Views.QuestEntries(ids, open, filter, refresh, entries)
 				end
 			end,
 		})
+		if open["where" .. id] then
+			WhereEntries(id, false, entries)
+		end
 	end
 	if #singles > 0 and #chains > 0 then
 		entries[#entries + 1] = { kind = "space" }
@@ -1350,7 +1507,7 @@ function Views.QuestEntries(ids, open, filter, refresh, entries)
 			end
 			open[chain.first] = not unfolded or nil
 			refresh()
-		end, entries)
+		end, entries, open, refresh, compact)
 	end
 	return entries, count
 end

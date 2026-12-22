@@ -656,6 +656,66 @@ function ns.Waypoint(uiMap, x, y, title)
 	return false
 end
 
+-- Polestar (the leveling guides' addon), where the player has it and hasn't hidden it or cut it down to
+-- its lite mode; read when it's asked for: it may load after us.
+function ns.Polestar()
+	local polestar = _G.Polestar
+	if type(polestar) ~= "table" then
+		return nil
+	end
+	for _, off in ipairs({ "Hidden", "LiteMode" }) do
+		if type(polestar[off]) == "function" then
+			local ok, is = pcall(polestar[off])
+			if not ok or is then
+				return nil
+			end
+		end
+	end
+	return polestar
+end
+
+-- Whether Polestar can make a guide to a quest (its Lookup, which the player can turn off).
+function ns.PolestarGuides()
+	local polestar = ns.Polestar()
+	if not (polestar and type(polestar.Lookup) == "table" and type(polestar.Lookup.Guide) == "function") then
+		return false
+	end
+	local ok, on = pcall(polestar.Get, "lookup.enabled")
+	return ok and on and true or false
+end
+
+-- Opens Polestar's guide to a quest in a tab of its own (the player's leveling guide keeps its): one
+-- of its own guides that has the quest, else one it makes, from the first quest still needed before
+-- it; its arrow leads there. As its "Start quest guide" in the quest log's menu does. True when it's
+-- open, else false and why ("tabs": it has no room for another).
+function ns.PolestarGuide(quest)
+	if not ns.PolestarGuides() then
+		return false
+	end
+	local polestar = ns.Polestar()
+	local ok, guide, why = pcall(polestar.Lookup.Guide, "quest", quest)
+	if not (ok and guide) then
+		return false, ok and why or nil
+	end
+	-- (its guide window, where the player closed it)
+	pcall(polestar.Set, "ui.shown", true)
+	return true
+end
+
+-- Leads to a place: Polestar's arrow and route, else a waypoint (TomTom's or the game's).
+function ns.LeadTo(uiMap, x, y, title)
+	local polestar = ns.Polestar()
+	local nav = polestar and type(polestar.Nav) == "table" and polestar.Nav.API
+	if uiMap and x and y and type(nav) == "table" and nav.version == 1 and type(nav.Navigate) == "function" then
+		local ok, set = pcall(nav.Navigate, "dLootTable", uiMap, x, y, title)
+		if ok and set then
+			ns.Print(L["Waypoint: %s, %s (%.1f, %.1f)"]:format(title or "?", ns.MapName(uiMap) or "?", x * 100, y * 100))
+			return true
+		end
+	end
+	return ns.Waypoint(uiMap, x, y, title)
+end
+
 -- A place as a line of text: "Name — Zone (45.2, 61.0)".
 function ns.PlaceText(ref)
 	local name, uiMap, x, y, kind = ns.Place(ref)

@@ -533,7 +533,7 @@ end
 function Methods:QuestEntries()
 	local entries, count = Views.QuestEntries(self.inst.quests or {}, self.openQuests, self.filter, function()
 		self:Refresh(true)
-	end)
+	end, nil, self.compact)
 	if count == 0 then
 		entries[#entries + 1] = {
 			kind = "text",
