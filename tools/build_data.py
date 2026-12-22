@@ -1641,7 +1641,9 @@ class Builder:
     def att_extra(self, mid, bosses):
         """A raid the game's data knows only partly (encounters the server adds by hotfix, those the
         client has seen): the bosses AllTheThings lists in it that none of ours is, each after the one
-        before it in AllTheThings' list"""
+        before it in AllTheThings' list. An entry whose creatures all are one encounter's is a part of that
+        fight, not one more boss (it lists some encounters creature by creature, Torment of the Sayaad's
+        Ravus and Darlissa, and make_boss takes only the first): its items go to the encounter."""
         out = list(bosses)
         for file in sorted({a["file"] for a in self.att_bosses if a.get("map") == mid}):
             prev = None
@@ -1649,13 +1651,32 @@ class Builder:
                 if a.get("map") == mid:
                     prev = a["boss"]
                     continue
-                if a.get("map") is not None or not a["items"] or not a["name"]:
+                if a.get("map") is not None or not a["items"]:
+                    continue
+                fights = [b for b in bosses if b["enc"] and a["npcs"] and set(a["npcs"]) <= set(b["npcs"])]
+                if len(fights) == 1:
+                    self.att_part(fights[0], a, mid)
+                    prev = fights[0]
+                    continue
+                if not a["name"]:
                     continue
                 b = self.make_boss(None, a["name"], mid, a["npcs"])
                 out.insert(out.index(prev) + 1 if prev in out else 0, b)
                 prev = b
                 self.note("boss from AllTheThings: %s (%d)" % (a["name"], mid))
         return out
+
+    def att_part(self, b, a, mid):
+        """AllTheThings' entry a, some of the creatures of encounter b, onto b: the items b's loot lacks,
+        chances not known"""
+        a["map"], a["boss"] = mid, b
+        listed = [i for i in a["items"] if self.keep_item(i, 0, 0, mid, listed=True)]
+        have = {i for i, _ in b["loot"]}
+        new = [i for i in listed if i not in have]
+        b["listed"] = b["listed"] | set(listed)
+        b["loot"] = self.loot_order(b["loot"] + [(i, 0) for i in new])
+        self.note("loot from AllTheThings: %s (%d), %d more of its %d items (its part %s)" % (
+            b["name"], mid, len(new), len(a["items"]), a["name"] or a["npcs"]))
 
     def trash_off_bosses(self, mid, bosses, boss_npcs):
         """An item two or more of the instance's other creatures drop off its bosses (the trash's list
