@@ -2957,6 +2957,116 @@ Browser:SelectTab("factions")
 Browser:SelectTab("professions")
 Check(Browser.recipes == nil, "another tab: closed")
 
+-- the quests' chains: each once, its steps in order with their numbers; the next step, what's behind the
+-- player; folded, the list's own quests and the steps between them
+;(function()
+	local QuestLog = C_QuestLog
+	local Done, Index = QuestLog.IsQuestFlaggedCompleted, QuestLog.GetLogIndexForQuestID
+	local done, active = {}, {}
+	QuestLog.IsQuestFlaggedCompleted = function(id)
+		return done[id] or false
+	end
+	QuestLog.GetLogIndexForQuestID = function(id)
+		return active[id] and 1 or nil
+	end
+	local inOrder, once, numbered, all = true, true, true, true
+	local many = 0
+	for _, inst in ipairs(ns.Instances) do
+		local mine, shown = {}, {}
+		for _, id in ipairs(inst.quests or {}) do
+			if ns.QuestForMe(id) then
+				mine[#mine + 1] = id
+			end
+		end
+		for _, chain in ipairs(Views.Chains(mine)) do
+			local step = {}
+			many = many + (#chain.rows > 1 and 1 or 0)
+			for i, row in ipairs(chain.rows) do
+				inOrder = inOrder and (i == 1 or row.step - chain.rows[i - 1].step <= 1 and row.step >= chain.rows[i - 1].step)
+				for _, id in ipairs(row.ids) do
+					once = once and not shown[id]
+					shown[id], step[id] = true, row.step
+				end
+			end
+			for id, at in pairs(step) do
+				for _, pre in ipairs(ns.Quests[id].p or {}) do
+					numbered = numbered and (not step[pre] or step[pre] < at)
+				end
+			end
+		end
+		for _, id in ipairs(mine) do
+			all = all and shown[id]
+		end
+	end
+	Check(many > 20 and inOrder and once and numbered and all, "every dungeon's chains: each quest once, after those it needs")
+
+	-- Egg Freezing: led to by Tinkee Steamboil (its own chain before it), Egg Collection after it
+	local function Chain()
+		local chain = Views.Chains({ 4734, 4735 })
+		Check(#chain == 1, "two quests of one chain: one chain")
+		local rows = {}
+		for _, row in ipairs(chain[1].rows) do
+			for _, id in ipairs(row.ids) do
+				rows[id] = row
+			end
+		end
+		return chain[1], rows
+	end
+	local chain, rows = Chain()
+	Check(rows[4734].own and rows[4735].own and not rows[4907].own and rows[4907].note == "lead" and rows[4734].note == nil, "its own quests, the lead-in")
+	Check(rows[4734].step == rows[4907].step + 1 and rows[4735].step == rows[4734].step + 1, "its steps")
+	Check(chain.done == 0 and chain.next and chain.next.step == 1, "nothing done: the first step next")
+	done[4734] = true
+	chain, rows = Chain()
+	Check(rows[4907].passed and rows[4907].state ~= "done" and chain.next == rows[4735] and chain.done == rows[4734].step, "the lead-in left out: behind the player")
+	active[4735] = true
+	chain, rows = Chain()
+	Check(chain.next == rows[4735] and rows[4735].state == "active", "the quest in the log: the step to do")
+
+	-- the rows: folded its own quests and the steps left out, unfolded all of them
+	local open, redrawn = {}, 0
+	local function Entries(filter)
+		return Views.QuestEntries({ 4734, 4735 }, open, filter or "", function()
+			redrawn = redrawn + 1
+		end)
+	end
+	local entries, count = Entries()
+	Check(count == 2 and entries[1].kind == "header" and entries[1].folded and entries[1].right == chain.done .. "/" .. #chain.rows, "the header: how many are done")
+	Check(entries[1].sub == L["Next step: %s"]:format(ns.QuestTitle(4735)), "the header: the next step")
+	Check(entries[2].gap and entries[2].railTop and entries[2].text == L["Steps %d–%d"]:format(1, rows[4907].step), "the steps before, as one row")
+	Check(entries[3].quest == 4734 and entries[3].stepState == "done" and entries[4].quest == 4735 and entries[4].selected and entries[4].right == L["Next step"], "its own quests, the next one lit")
+	Check(entries[5].gap and entries[5].railEnd, "the steps after")
+	entries[2].onClick(entries[2], "LeftButton")
+	entries = Entries()
+	Check(redrawn == 1 and not entries[1].folded and #entries == #chain.rows + 2, "a click: every step")
+	for i, row in ipairs(chain.rows) do
+		Check(entries[i + 1].quest == row.id and entries[i + 1].step == tostring(row.step) and Views.IsQuestRow(entries[i + 1], row.ids[1]), "a step's number")
+	end
+	entries[1].onClick(entries[1], "LeftButton")
+	Check(next(open) == nil and Entries()[1].folded, "another click: folded")
+	open[4907] = true
+	Check(not Entries()[1].folded, "opened at one of its quests: unfolded")
+	Check(#Entries("zzzz") == 0, "none matches the search: nothing")
+
+	-- Pip Quickwit's rewards: three quests of one step
+	chain = Views.Chains({ 5047, 5063, 5067, 5068 })[1]
+	Check(chain.steps == 2 and #chain.rows == 4 and chain.rows[2].step == 2 and chain.rows[4].step == 2 and not chain.rows[4].after, "quests side by side: one step")
+	entries = Views.QuestEntries({ 5047, 5063, 5067, 5068 }, {}, "", function()
+		redrawn = redrawn + 1
+	end)
+	entries[1].onClick(entries[1], "LeftButton")
+	Check(entries[1].folded == nil and #entries == 6 and redrawn == 2, "a chain of the list's quests alone: all of it, nothing to fold")
+	-- (a row's number and line drawn, and gone from a row that's no step)
+	open = {}
+	local list = ns.Widgets.List(UIParent)
+	list.scroll:SetSize(400, 400)
+	list:SetEntries((Entries()))
+	Check(list.rows[3].step:GetText() == tostring(rows[4734].step), "the number on the row")
+	Check(list.rows[3].rail:IsShown() and not list.rows[1].rail:IsShown() and not list.rows[2].stepEdge:IsShown(), "the line through the steps, no box where steps are left out")
+	list.scroll:Hide()
+	QuestLog.IsQuestFlaggedCompleted, QuestLog.GetLogIndexForQuestID = Done, Index
+end)()
+
 -- holidays: the one on now (the game's calendar) first and green; a holiday's quests and items
 -- each a tab of its own
 ;(function()

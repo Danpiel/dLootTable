@@ -1,5 +1,17 @@
 # dLootTable changelog
 
+## 1.9.0
+
+- **Quest chains you can follow.** A dungeon's or holiday's chain is listed once, no longer again under each of
+  its quests. Its header names its first and last quest, your next step and how many are done; under it the
+  steps are numbered along a line, the next one lit, those behind you green. Quests with one number don't wait
+  for each other.
+- Folded, a chain shows this dungeon's quests and says which steps are left out ("Steps 1–9"); a click shows
+  them all. A quest that needs more than the step before it says what.
+- Right-click a chain's header for a waypoint to its next step.
+- The versions of a quest for each class or race are one row, and the quests a tooltip says are needed are
+  those your character can do.
+
 ## 1.8.0
 
 - **Every dungeon has a map.** Alcaz Prison, Hyjal Summit and The Barrow Deeps, which neither the game nor

@@ -12,7 +12,7 @@
 ## Notes-zhCN: 地下城地图，附带每个首领的掉落表；地下城任务及其所需的任务链；以及一个包含专业技能、阵营、PvP、套装和节日的窗口。可嵌入OpenMap和EllesmereUI。
 ## Notes-zhTW: 地城地圖，附帶每個首領的掉落表；地城任務及其所需的任務鏈；以及一個包含專業技能、陣營、PvP、套裝和節慶的視窗。可嵌入OpenMap和EllesmereUI。
 ## Author: Danpiel
-## Version: 1.8.0
+## Version: 1.9.0
 ## Category: Dungeons & Raids
 ## IconTexture: Interface\Icons\INV_Box_01
 ## SavedVariables: dLootTableDB, LibDanpielUIDB

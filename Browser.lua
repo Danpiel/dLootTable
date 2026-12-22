@@ -760,7 +760,7 @@ function Browser:Open(tab, key, boss, quest, recipe, item)
 		view.openQuests[quest] = true
 		view:SetTab("quests")
 		view.list:ScrollTo(function(entry)
-			return entry.quest == quest
+			return ns.Views.IsQuestRow(entry, quest)
 		end)
 	elseif quest and tab then
 		local state = self.state[tab]
@@ -768,6 +768,9 @@ function Browser:Open(tab, key, boss, quest, recipe, item)
 			state.open = state.open or {}
 			state.open[quest] = true
 			self:ShowSelection(true)
+			self.frame.page.list:ScrollTo(function(entry)
+				return ns.Views.IsQuestRow(entry, quest)
+			end)
 		end
 	elseif recipe and self.frame.page:IsShown() then
 		self.frame.page.list:ScrollTo(function(entry)

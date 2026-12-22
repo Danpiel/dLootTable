@@ -19,6 +19,9 @@
 --             mail in the second), when the width holds cols; the cells of a run between headers
 --             without one flow under them
 --   status    a small texture before the icon (a quest's state); indent: steps to the right
+--   step      a step's number in a box on a line down the left, through the rows of a chain; railTop,
+--             railEnd: the line starts or ends at this row; stepState: "done" (green), "next" (the
+--             accent), "gap" (no box: steps left out), else grey
 --   folded    a header's fold state (nil: it doesn't fold); selected: drawn as chosen (lit from
 --             its left edge; a light sweeps across it when it's newly chosen: selectKey, else its
 --             boss, key or text, tells it from the one chosen before)
@@ -36,6 +39,7 @@ ns.Widgets = Widgets
 local ROW_H, SUB_H, HEADER_H, SPACE_H, CELL_H = 22, 32, 24, 8, 46
 local CELL_W, MAX_COLUMNS, CELL_GAP = 250, 3, 3
 local INDENT = 14
+local STEP_W, STEP_H = 20, 16 -- (a step's box)
 local TAG_W = 90 -- (a tag longer than this ends in "...")
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local GLOW_W, SHINE_W = 28, 56 -- (the chosen row's glow off its left edge; the light that sweeps it)
@@ -353,6 +357,22 @@ local function CreateRow(list)
 	hl:SetColorTexture(1, 1, 1, 0.08)
 	row.fold = row:CreateTexture(nil, "ARTWORK")
 	row.fold:SetSize(14, 14)
+	-- (a chain's step: the line, the box's edge and fill over it, the number)
+	row.rail = row:CreateTexture(nil, "ARTWORK", nil, 0)
+	row.rail:SetTexture(WHITE)
+	row.rail:SetVertexColor(1, 1, 1, 0.25)
+	row.rail:SetWidth(1)
+	row.stepEdge = row:CreateTexture(nil, "ARTWORK", nil, 1)
+	row.stepEdge:SetTexture(WHITE)
+	row.stepEdge:SetSize(STEP_W, STEP_H)
+	row.stepFill = row:CreateTexture(nil, "ARTWORK", nil, 2)
+	row.stepFill:SetTexture(WHITE)
+	row.stepFill:SetPoint("TOPLEFT", row.stepEdge, 1, -1)
+	row.stepFill:SetPoint("BOTTOMRIGHT", row.stepEdge, -1, 1)
+	row.stepFill:SetVertexColor(0.05, 0.06, 0.08, 1)
+	row.step = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	row.step:SetPoint("CENTER", row.stepEdge)
+	Skin:Font(row.step)
 	row.status = row:CreateTexture(nil, "ARTWORK")
 	row.status:SetSize(14, 14)
 	row.edge = row:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -405,6 +425,35 @@ local function CreateRow(list)
 	return row
 end
 
+-- A chain's step on a row whose content starts at x: its number and the line through it; returns
+-- where the rest of the row starts.
+local function SetStep(row, entry, x, r, g, b)
+	local shown = entry.step ~= nil
+	local gap = entry.stepState == "gap"
+	row.rail:SetShown(shown)
+	row.step:SetShown(shown)
+	row.stepEdge:SetShown(shown and not gap)
+	row.stepFill:SetShown(shown)
+	if not shown then
+		return x
+	end
+	row.stepEdge:ClearAllPoints()
+	row.stepEdge:SetPoint("LEFT", x, 0)
+	local middle = x + STEP_W / 2
+	row.rail:ClearAllPoints()
+	row.rail:SetPoint("TOP", row, entry.railTop and "LEFT" or "TOPLEFT", middle, 0)
+	row.rail:SetPoint("BOTTOM", row, entry.railEnd and "LEFT" or "BOTTOMLEFT", middle, 0)
+	row.step:SetText(entry.step)
+	if entry.stepState == "done" then
+		r, g, b = 0.35, 0.75, 0.35
+	elseif entry.stepState ~= "next" then
+		r, g, b = 0.55, 0.55, 0.55
+	end
+	row.stepEdge:SetVertexColor(r, g, b, 1)
+	row.step:SetTextColor(r, g, b)
+	return x + STEP_W + 6
+end
+
 local function SetRow(row, entry, width)
 	row.entry = entry
 	row.star:SetShown(entry.favorite and true or false)
@@ -437,6 +486,8 @@ local function SetRow(row, entry, width)
 	else
 		row.fold:Hide()
 	end
+
+	x = SetStep(row, entry, x, r, g, b)
 
 	if entry.status then
 		row.status:SetTexture(entry.status)

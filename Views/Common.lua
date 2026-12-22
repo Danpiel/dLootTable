@@ -786,19 +786,32 @@ local STATE_TEXT = {
 }
 local OBJECTIVE = { k = "Kill: %s", i = "Get: %s", o = "Use: %s" }
 
+-- Up to four quests' names, each once (a quest's versions share theirs): those the player's character
+-- can do, or all of them where it can do none.
 local function Titles(list)
-	local names = {}
-	for i, id in ipairs(list) do
-		if i > 4 then
-			names[#names + 1] = "…"
-			break
+	local mine = {}
+	for _, id in ipairs(list) do
+		if ns.QuestForMe(id) then
+			mine[#mine + 1] = id
 		end
-		names[#names + 1] = ns.QuestTitle(id)
+	end
+	local names, seen = {}, {}
+	for _, id in ipairs(#mine > 0 and mine or list) do
+		local title = ns.QuestTitle(id)
+		if not seen[title] then
+			seen[title] = true
+			if #names == 4 then
+				names[5] = "…"
+				break
+			end
+			names[#names + 1] = title
+		end
 	end
 	return table.concat(names, ", ")
 end
 
-function Views.QuestTooltip(id, owner)
+-- (single: a click opens no chain: it's in none, or all of its chain shows)
+function Views.QuestTooltip(id, owner, single)
 	local quest = ns.Quests[id]
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
 	GameTooltip:AddLine(ns.QuestTitle(id), 1, 0.82, 0, true)
@@ -865,7 +878,7 @@ function Views.QuestTooltip(id, owner)
 		end
 	end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine(L["Click: its chain / Right-click: waypoint to who gives it"], 0.5, 0.5, 0.5, true)
+	GameTooltip:AddLine(single and L["Right-click: waypoint to who gives it"] or L["Click: its chain / Right-click: waypoint to who gives it"], 0.5, 0.5, 0.5, true)
 	GameTooltip:Show()
 end
 
@@ -882,52 +895,201 @@ function Views.QuestWaypoint(id)
 	return false
 end
 
--- The chain a quest is in: every quest it needs first (theirs too), itself, then those that follow
--- it; only quests for the player's side and class. Returns the IDs in order and how each is
--- needed ("any": one of several, "lead": a lead-in).
-function Views.Chain(id)
-	local order, seen, how = {}, {}, {}
-	local function Before(q, depth)
-		if seen[q] or depth > 30 then
-			return
-		end
-		local quest = ns.Quests[q]
-		if not quest or (q ~= id and not ns.QuestForMe(q)) then
-			return
-		end
-		seen[q] = true
-		for _, pre in ipairs(quest.p or {}) do
-			Before(pre, depth + 1)
-		end
-		for _, pre in ipairs(quest.a or {}) do
-			if not seen[pre] then
-				how[pre] = how[pre] or "any"
-			end
-			Before(pre, depth + 1)
-		end
-		for _, pre in ipairs(quest.b or {}) do
-			if not seen[pre] then
-				how[pre] = how[pre] or "lead"
-			end
-			Before(pre, depth + 1)
-		end
-		order[#order + 1] = q
-	end
-	Before(id, 0)
-	local function After(q, depth)
-		if depth > 12 then
-			return
-		end
-		for _, nextID in ipairs(ns.QuestsAfter(q)) do
-			if not seen[nextID] and ns.QuestForMe(nextID) then
-				seen[nextID] = true
-				order[#order + 1] = nextID
-				After(nextID, depth + 1)
+-- The quests a quest needs or is led to by, those the player's character can do; each once.
+local function Before(id)
+	local quest = ns.Quests[id]
+	local out, seen = {}, {}
+	for _, kind in ipairs({ "p", "a", "b" }) do
+		for _, pre in ipairs(quest and quest[kind] or {}) do
+			if not seen[pre] and ns.Quests[pre] and ns.QuestForMe(pre) then
+				seen[pre] = true
+				out[#out + 1] = pre
 			end
 		end
 	end
-	After(id, 0)
-	return order, how
+	return out
+end
+
+-- Every quest before a quest and every one after it, itself too, into set.
+local function Related(id, set)
+	local function Walk(q, Next, seen)
+		for _, other in ipairs(Next(q)) do
+			if not seen[other] and ns.QuestForMe(other) then
+				seen[other], set[other] = true, true
+				Walk(other, Next, seen)
+			end
+		end
+	end
+	set[id] = true
+	Walk(id, Before, { [id] = true })
+	Walk(id, ns.QuestsAfter, { [id] = true })
+	return set
+end
+
+local RANK = { done = 1, active = 2, ready = 3, low = 4, locked = 5 }
+
+-- What tells the versions of one quest (each class's or race's own) from different quests: their title
+-- and the quests they need.
+local function VersionKey(id)
+	local quest = ns.Quests[id]
+	local parts = { quest.t or "" }
+	for _, kind in ipairs({ "p", "a", "b" }) do
+		parts[#parts + 1] = table.concat(quest[kind] or {}, ",")
+	end
+	return table.concat(parts, "|")
+end
+
+-- A chain of the quests in set, in steps: a quest's step is one past the last of those it needs, so
+-- quests of one step don't wait for each other. own: the list's quests (the dungeon's).
+-- Returns { rows = { { id, ids = its versions' IDs, step, own, state, note = "any" (one of several) or
+-- "lead" (a lead-in), passed = done, or what it leads to is, after = it needs other quests than all of
+-- the step before }, ... }, by step, steps = how many, done = rows passed, next = the row to do now }.
+local function MakeChain(set, own)
+	local step, walking = {}, {}
+	local function Step(id)
+		if step[id] then
+			return step[id]
+		end
+		walking[id] = true
+		local most = 0
+		for _, pre in ipairs(Before(id)) do
+			-- (two quests that name each other: the first one met goes last)
+			if set[pre] and not walking[pre] then
+				most = math.max(most, Step(pre))
+			end
+		end
+		walking[id] = nil
+		step[id] = most + 1
+		return step[id]
+	end
+	local ids = {}
+	for id in pairs(set) do
+		ids[#ids + 1] = id
+	end
+	table.sort(ids)
+	for _, id in ipairs(ids) do
+		Step(id)
+	end
+
+	-- (a quest's versions are one row: the one the player did or has, else the first)
+	local chain = { rows = {}, steps = 0, done = 0 }
+	local byKey, rowOf = {}, {}
+	for _, id in ipairs(ids) do
+		local key = step[id] .. "|" .. VersionKey(id)
+		local state = ns.QuestState(id)
+		local row = byKey[key]
+		if not row then
+			row = { id = id, ids = {}, step = step[id], state = state }
+			byKey[key] = row
+			chain.rows[#chain.rows + 1] = row
+		elseif RANK[state] < RANK[row.state] then
+			row.id, row.state = id, state
+		end
+		row.ids[#row.ids + 1] = id
+		row.own = row.own or own[id] or false
+		rowOf[id] = row
+		chain.steps = math.max(chain.steps, step[id])
+	end
+	table.sort(chain.rows, function(a, b)
+		if a.step ~= b.step then
+			return a.step < b.step
+		end
+		local la, lb = ns.Quests[a.id].l or 0, ns.Quests[b.id].l or 0
+		if la ~= lb then
+			return la < lb
+		end
+		return a.ids[1] < b.ids[1]
+	end)
+
+	-- how each row is needed by those after it, and what's behind the player: a quest done, and what
+	-- leads to one done or taken (the others of "one of", a lead-in left out)
+	local perStep, needs = {}, {}
+	for _, row in ipairs(chain.rows) do
+		perStep[row.step] = (perStep[row.step] or 0) + 1
+	end
+	for i = #chain.rows, 1, -1 do
+		local row = chain.rows[i]
+		row.passed = row.passed or row.state == "done"
+		for _, id in ipairs(row.ids) do
+			local quest = ns.Quests[id]
+			for _, kind in ipairs({ "p", "a", "b" }) do
+				local rows, count = {}, 0
+				for _, pre in ipairs(quest[kind] or {}) do
+					local other = rowOf[pre]
+					if other and other ~= row and not rows[other] then
+						rows[other] = true
+						count = count + 1
+					end
+				end
+				for other in pairs(rows) do
+					needs[other] = needs[other] or {}
+					needs[other][kind == "p" and "all" or kind == "b" and "lead" or count > 1 and "any" or "all"] = true
+					if row.passed or row.state == "active" then
+						other.passed = true
+					end
+				end
+			end
+		end
+	end
+	for _, row in ipairs(chain.rows) do
+		local need = needs[row] or {}
+		row.note = not need.all and (need.any and "any" or need.lead and "lead") or nil
+		local count, other = 0, false
+		local before = {}
+		for _, id in ipairs(row.ids) do
+			for _, pre in ipairs(Before(id)) do
+				local r = rowOf[pre]
+				if not r or r.step ~= row.step - 1 then
+					other = true
+				elseif not before[r] then
+					before[r] = true
+					count = count + 1
+				end
+			end
+		end
+		row.after = other or count ~= (perStep[row.step - 1] or 0)
+		if row.passed then
+			chain.done = chain.done + 1
+		end
+	end
+	-- (the quest in the log first, then one to take, then one the player is too low for)
+	for _, state in ipairs({ "active", "ready", "low" }) do
+		for _, row in ipairs(chain.rows) do
+			if not chain.next and not row.passed and row.state == state then
+				chain.next = row
+			end
+		end
+	end
+	return chain
+end
+
+-- The chains a list's quests are in, each once: those of its quests that need, lead to or share a quest
+-- are in one, with every quest before and after them. A quest on its own is a chain of one row.
+function Views.Chains(ids)
+	local own, groups = {}, {}
+	for _, id in ipairs(ids) do
+		own[id] = true
+	end
+	for _, id in ipairs(ids) do
+		local set = Related(id, {})
+		for i = #groups, 1, -1 do
+			for q in pairs(groups[i]) do
+				if set[q] then
+					for other in pairs(groups[i]) do
+						set[other] = true
+					end
+					table.remove(groups, i)
+					break
+				end
+			end
+		end
+		groups[#groups + 1] = set
+	end
+	local chains = {}
+	for i, set in ipairs(groups) do
+		chains[i] = MakeChain(set, own)
+	end
+	return chains
 end
 
 local function QuestColor(id, state)
@@ -963,7 +1125,7 @@ function Views.QuestEntry(id, extra)
 		textColor = QuestColor(id, state),
 		sub = GiverText(quest),
 		onEnter = function(e, row)
-			Views.QuestTooltip(e.quest, row)
+			Views.QuestTooltip(e.quest, row, e.single)
 		end,
 	}
 	if quest and quest.k == "r" then
@@ -979,61 +1141,228 @@ function Views.QuestEntry(id, extra)
 	return entry
 end
 
--- Rows for a list of quests, sorted by level; a quest's chain opens under it on a click.
+local GREEN = { 0.4, 0.9, 0.4 }
+
+-- A chain's name: its first quest and its last.
+local function ChainTitle(chain)
+	local first, last = ns.QuestTitle(chain.rows[1].id), ns.QuestTitle(chain.rows[#chain.rows].id)
+	return first == last and first or (first .. " > " .. last)
+end
+
+local function ChainStatus(chain)
+	if chain.done == #chain.rows then
+		return L["Done"]
+	elseif not chain.next then
+		return L["Needs other quests first"]
+	end
+	local id = chain.next.id
+	local text = L["Next step: %s"]:format(ns.QuestTitle(id))
+	if chain.next.state == "low" then
+		text = text .. " (" .. L["Level %d"]:format(ns.Quests[id].m) .. ")"
+	end
+	return text
+end
+
+-- (whole: all its steps show already)
+local function ChainTooltip(chain, owner, whole)
+	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+	GameTooltip:AddLine(ChainTitle(chain), 1, 0.82, 0, true)
+	GameTooltip:AddLine(L["Quests done: %d of %d"]:format(chain.done, #chain.rows), 1, 1, 1)
+	GameTooltip:AddLine(ChainStatus(chain), 0.8, 0.8, 0.8, true)
+	local giver = chain.next and GiverText(ns.Quests[chain.next.id])
+	if giver then
+		GameTooltip:AddLine(L["Starts: %s"]:format(giver), 1, 1, 1, true)
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(whole and L["Right-click: waypoint to who gives it"] or L["Click: all its steps / Right-click: waypoint to the next one"], 0.5, 0.5, 0.5, true)
+	GameTooltip:Show()
+end
+
+-- What a row needs, where that isn't simply the step before.
+local function AfterText(row)
+	local quest = ns.Quests[row.id]
+	if quest.p then
+		return L["Needs first: %s"]:format(Titles(quest.p))
+	elseif quest.a then
+		return L["Needs one of: %s"]:format(Titles(quest.a))
+	elseif quest.b then
+		return L["Led to by: %s"]:format(Titles(quest.b))
+	end
+end
+
+-- A chain's rows: its header (first and last quest, the next step, how many are done), then its steps,
+-- each with its number on a line down the left; folded, the list's own quests alone, and the steps
+-- between them as one row (a chain of the list's quests alone doesn't fold).
+local function ChainEntries(chain, unfolded, toggle, entries)
+	local whole = true
+	for _, row in ipairs(chain.rows) do
+		whole = whole and row.own
+	end
+	unfolded = unfolded or whole
+	local folded
+	if not whole then
+		folded = not unfolded
+	end
+	entries[#entries + 1] = {
+		kind = "header",
+		height = 36,
+		chain = chain,
+		text = ChainTitle(chain),
+		sub = ChainStatus(chain),
+		right = ("%d/%d"):format(chain.done, #chain.rows),
+		rightColor = chain.done == #chain.rows and GREEN or nil,
+		folded = folded,
+		onEnter = function(_, row)
+			ChainTooltip(chain, row, whole)
+		end,
+		onClick = function(_, button)
+			if button == "RightButton" then
+				if chain.next then
+					Views.QuestWaypoint(chain.next.id)
+				end
+			elseif not whole then
+				toggle()
+			end
+		end,
+	}
+	local first = #entries + 1
+	local from, to
+	local function Gap()
+		if from then
+			entries[#entries + 1] = {
+				step = "…",
+				stepState = "gap",
+				gap = true,
+				text = from == to and L["Step %d"]:format(from) or L["Steps %d–%d"]:format(from, to),
+				font = "GameFontDisable",
+				onClick = toggle,
+			}
+			from, to = nil, nil
+		end
+	end
+	for _, row in ipairs(chain.rows) do
+		if unfolded or row.own then
+			Gap()
+			local isNext = row == chain.next
+			local entry = Views.QuestEntry(row.id, {
+				step = tostring(row.step),
+				stepState = row.passed and "done" or isNext and "next" or nil,
+				band = unfolded and not whole and row.own or nil,
+				single = whole or nil,
+				versions = row.ids,
+				selected = isNext or nil,
+				selectKey = row.id,
+				sub2 = unfolded and row.after and AfterText(row) or nil,
+				onClick = function(e, button)
+					if button == "RightButton" then
+						Views.QuestWaypoint(e.quest)
+					elseif not whole then
+						toggle()
+					end
+				end,
+			})
+			if row.passed then
+				entry.textColor = QuestColor(row.id, "done")
+			end
+			if isNext then
+				entry.right = L["Next step"]
+			elseif row.note then
+				entry.right = row.note == "any" and L["one of"] or L["lead-in"]
+			end
+			entries[#entries + 1] = entry
+		else
+			from, to = from or row.step, row.step
+		end
+	end
+	Gap()
+	entries[first].railTop = true
+	entries[#entries].railEnd = true
+	entries[#entries + 1] = { kind = "space" }
+end
+
+-- Rows for a list of quests: those on their own by level, then the chains, each once, by the level of
+-- the first of the list's quests in it. A chain shows the list's quests; a click opens all its steps.
 -- open: { [questID] = true } for the open chains (the view keeps it); refresh() redraws the view.
 function Views.QuestEntries(ids, open, filter, refresh, entries)
 	entries = entries or {}
-	local shown = {}
+	local mine, matches, count = {}, {}, 0
 	for _, id in ipairs(ids) do
-		if ns.Quests[id] and ns.QuestForMe(id) and Widgets.Matches(filter, ns.QuestTitle(id), ns.Quests[id].t) then
-			shown[#shown + 1] = id
-		end
-	end
-	table.sort(shown, function(a, b)
-		local qa, qb = ns.Quests[a], ns.Quests[b]
-		if (qa.l or 0) ~= (qb.l or 0) then
-			return (qa.l or 0) < (qb.l or 0)
-		end
-		return a < b
-	end)
-	for _, id in ipairs(shown) do
-		local chain, how = Views.Chain(id)
-		local hasChain = #chain > 1
-		local folded
-		if hasChain then
-			folded = not open[id]
-		end
-		entries[#entries + 1] = Views.QuestEntry(id, {
-			folded = folded,
-			onClick = function(e, button)
-				if button == "RightButton" then
-					Views.QuestWaypoint(e.quest)
-				elseif hasChain then
-					open[e.quest] = not open[e.quest] or nil
-					refresh()
-				end
-			end,
-		})
-		if hasChain and open[id] then
-			for _, q in ipairs(chain) do
-				local note = how[q] == "any" and L["one of"] or how[q] == "lead" and L["lead-in"] or nil
-				local entry = Views.QuestEntry(q, {
-					indent = 1,
-					selected = q == id,
-					onClick = function(e, button)
-						if button == "RightButton" then
-							Views.QuestWaypoint(e.quest)
-						end
-					end,
-				})
-				if note then
-					entry.right = note
-				end
-				entries[#entries + 1] = entry
+		if ns.Quests[id] and ns.QuestForMe(id) then
+			mine[#mine + 1] = id
+			if Widgets.Matches(filter, ns.QuestTitle(id), ns.Quests[id].t) then
+				matches[id] = true
+				count = count + 1
 			end
 		end
 	end
-	return entries, #shown
+	local singles, chains = {}, {}
+	for _, chain in ipairs(Views.Chains(mine)) do
+		local shown = false
+		for _, row in ipairs(chain.rows) do
+			for _, id in ipairs(row.ids) do
+				shown = shown or matches[id]
+			end
+			if row.own then
+				chain.level = math.min(chain.level or math.huge, ns.Quests[row.id].l or 0)
+				chain.first = math.min(chain.first or math.huge, row.ids[1])
+			end
+		end
+		if shown then
+			local list = #chain.rows > 1 and chains or singles
+			list[#list + 1] = chain
+		end
+	end
+	local function ByLevel(a, b)
+		if a.level ~= b.level then
+			return a.level < b.level
+		end
+		return a.first < b.first
+	end
+	table.sort(singles, ByLevel)
+	table.sort(chains, ByLevel)
+	for _, chain in ipairs(singles) do
+		entries[#entries + 1] = Views.QuestEntry(chain.rows[1].id, {
+			single = true,
+			versions = chain.rows[1].ids,
+			onClick = function(e, button)
+				if button == "RightButton" then
+					Views.QuestWaypoint(e.quest)
+				end
+			end,
+		})
+	end
+	if #singles > 0 and #chains > 0 then
+		entries[#entries + 1] = { kind = "space" }
+	end
+	for _, chain in ipairs(chains) do
+		-- (open by any of its quests: the one a link or the search opened it at)
+		local unfolded = false
+		for _, row in ipairs(chain.rows) do
+			for _, id in ipairs(row.ids) do
+				unfolded = unfolded or open[id] or false
+			end
+		end
+		ChainEntries(chain, unfolded, function()
+			for _, row in ipairs(chain.rows) do
+				for _, id in ipairs(row.ids) do
+					open[id] = nil
+				end
+			end
+			open[chain.first] = not unfolded or nil
+			refresh()
+		end, entries)
+	end
+	return entries, count
+end
+
+-- Whether a row is a quest's (one of its versions' too).
+function Views.IsQuestRow(entry, id)
+	for _, version in ipairs(entry.versions or {}) do
+		if version == id then
+			return true
+		end
+	end
+	return entry.quest == id
 end
 
 ------------------------------------------------------------------------
