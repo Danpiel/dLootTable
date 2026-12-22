@@ -692,6 +692,28 @@ end)()
 	SetPortraitTextureFromCreatureDisplayID = nil
 	Check(not Portrait(texture, 2044), "a client without the call: none")
 	SetPortraitTextureFromCreatureDisplayID = draw
+	-- (a model the client has yet to fetch: nothing at first, the portrait when it's asked for again)
+	Mock.RunTimers()
+	local ready = false
+	SetPortraitTextureFromCreatureDisplayID = function(t, look)
+		if ready then
+			draw(t, look)
+		end
+	end
+	local late, other = frame:CreateTexture(), frame:CreateTexture()
+	local pin = CreateFrame("Button", nil, frame)
+	ns.Widgets.PinPortrait(pin, 2044)
+	Check(not Portrait(late, 2044) and not Portrait(other, 2041), "a model not there yet: no portrait")
+	late:SetTexture("icon")
+	other:SetTexture("icon")
+	Check(pin.skull:GetTexture() == ns.Widgets.SKULL and pin.portrait:GetTexture() == nil, "a pin meanwhile: the skull under it")
+	Portrait(other, nil)
+	ready = true
+	Mock.RunTimers()
+	Check(late:GetTexture() == "portrait:2044" and pin.portrait:GetTexture() == "portrait:2044",
+		"the model there: the portrait in the stand-in's place")
+	Check(other:GetTexture() == "icon", "a texture that's something else by then: left alone")
+	SetPortraitTextureFromCreatureDisplayID = draw
 	-- the folded lists beside OpenMap's map: each boss's header with its portrait
 	local compact = ns.InstanceView:Create(frame, true)
 	for _, inst in ipairs(ns.Instances) do
@@ -1296,7 +1318,7 @@ Wing(brs, brsFloors, "minimap", 2, "Lower Blackrock Spire")
 	local point, relative, relPoint, x, y = ours[thalnos]:GetPoint(1)
 	Check(point == "CENTER" and relative == view.page and relPoint == "TOPLEFT"
 		and math.abs(x - place[2] * 1002) < 0.01 and math.abs(y + place[3] * 668) < 0.01, "where Data/Maps.lua has it on the picture")
-	Check(ours[thalnos].icon:GetTexture() == "portrait:" .. thalnos.look, "with its portrait")
+	Check(ours[thalnos].portrait:GetTexture() == "portrait:" .. thalnos.look, "with its portrait")
 	view.page:SetSize(501, 334)
 	Mock.Run(view.page, "OnSizeChanged")
 	point, relative, relPoint, x = ours[thalnos]:GetPoint(1)
@@ -1541,21 +1563,13 @@ do
 		-- (and the creatures AtlasLoot lists loot for: summoned ones, those no one has seen fought
 		-- here yet, and those fought on more than one floor)
 		[90] = { "Techbot" },
-		[229] = { "Lord Valthalak", "Mor Grayhoof", "Solakar Flamewreath", "Gyth" },
-		[230] = { "Theldren" },
-		[289] = { "Kormok", "Death Knight Darkreaver" },
-		[329] = { "Crimson Hammersmith", "Jarien and Sothos" },
+		[229] = { "Lord Valthalak", "Mor Grayhoof" },
+		[289] = { "Kormok" },
+		[329] = { "Jarien and Sothos" },
 		[349] = { "Veng", "Maraudos" },
 		[429] = { "Lord Hel'nurath", "Knot Thimblejack" },
-		[2959] = { "Mana Elemental", "Mana Wraith" },
-		[2970] = { "Zul'Alai", "Var'Taka", "Captain Dreadrise", "Deathless Guardians", "Primeval Elemental",
-			"Min'loth the Serpent" },
-		[2998] = { "Highland Horror" },
 		[2999] = { "Lordaeron Captain" },
-		[3001] = { "Titanosaur", "Ravasaur Hunters", "Thunderhoof", "Venomridge", "Direhorn Matriarch", "Cinder",
-			"King Op", "Snowtalon", "Bolt", "Vitrix", "Nanaya" },
-		[3039] = { "Slavecrusher Grox", "Twilight Commander Zarmok", "Handler Ashka", "Nar'gurk", "Overseer Mugg",
-			"Bossman Toof" },
+		[3001] = { "King Op" },
 	}
 	-- (nobody has seen them die yet, and AllTheThings lists nothing for them)
 	local lootless = {
@@ -1793,7 +1807,7 @@ do
 			without[#without + 1] = inst.map
 		end
 	end
-	-- (no map anywhere: Alcaz Prison, Hyjal Summit, the Barrow Deeps)
+	-- (no map but the addon's own: Alcaz Prison, Hyjal Summit, the Barrow Deeps)
 	Check(mapped >= 34 and #without <= 3, ("a map for nearly every dungeon: %d, %d without"):format(mapped, #without))
 	local dalaran
 	for _, inst in ipairs(ns.Instances) do
@@ -1808,12 +1822,63 @@ do
 	Check((map.credit:GetText() or ""):find("Santiago Reyes", 1, true) ~= nil, "who drew it under the map")
 	map:ShowFloor(2)
 	Check(map.index == 2 and (map.credit:GetText() or "") ~= "", "the other floor: drawn by him too")
+	-- the floors: a list to choose from, each with how many bosses it has
+	local items = map.floorList.items
+	Check(map.floorList:IsShown() and not map.floorName:IsShown() and #items == 2, "two floors: the list of them")
+	Check(items[2].chosen() and not items[1].chosen() and items[2].text:find("%(%d+%)") ~= nil, "the shown one is chosen: " .. items[2].text)
+	items[1].click()
+	Check(map.index == 1 and map.floorList.items[1].chosen(), "a floor chosen in the list: the map turns to it")
+	-- without OpenMap: the addon's own map, with the bosses fought there
 	Mock.installed.OpenMap = false
 	map:SetInstance(dalaran)
-	Check(#map.floors == 0 and map.empty:IsShown() and not map.page:IsShown(), "no OpenMap: no map")
-	Check(map.empty:GetText() == ns.L["The game has no map of this dungeon. OpenMap has one: install it to see it here."],
-		"and the page says OpenMap has one")
-	Check((map.credit:GetText() or "") == "", "and credits nobody")
+	Check(#map.floors == 1 and map.page:IsShown() and not map.empty:IsShown() and map.shownPins >= 8,
+		"no OpenMap: the addon's own map, " .. tostring(map.shownPins) .. " bosses on it")
+	Check(map.tiles[1]:GetTexture() == "Interface\\AddOns\\dLootTable\\Media\\Maps\\own_2959_1", "its picture")
+	Check(not map.floorList:IsShown() and map.floorName:IsShown() and map.floorName:GetText() == ns.InstanceName(dalaran),
+		"one floor: its name, no list")
+	Check(map.credit:GetText() == ns.L["The game has no map of this dungeon. OpenMap has one: install it to see it here."],
+		"and it says OpenMap has one")
+	Mock.installed.OpenMap = true
+	-- every dungeon has a map; the addon's own ones: their pictures there, their bosses within them
+	for _, inst in ipairs(ns.Instances) do
+		if not inst.world then
+			map:SetInstance(inst)
+			Check(#map.floors > 0 and map.page:IsShown(), "a map: " .. inst.name)
+			for _, boss in ipairs(inst.bosses) do
+				local place = (ns.OwnPlaces[inst.map] or {})[boss.name]
+				if place then
+					Check(ns.OwnMaps[inst.map][place[1]] and place[2] > 0 and place[2] < 1 and place[3] > 0 and place[3] < 1,
+						"on the addon's own map: " .. boss.name)
+				end
+				Check(ns.MapView.HasPlace(inst, boss) == map:ShowBoss(boss), "shown where its row says: " .. boss.name)
+			end
+		end
+	end
+	for id, floors in pairs(ns.OwnMaps) do
+		for _, floor in ipairs(floors) do
+			local file = io.open("Media/Maps/" .. floor.art .. ".blp", "rb")
+			Check(file ~= nil, "the picture of map " .. id .. ": " .. floor.art)
+			if file then
+				file:close()
+			end
+		end
+	end
+	-- (OpenMap's maps of Blackmaw Hold don't have three of its bosses: the sketch after them does)
+	local blackmaw, alcaz
+	for _, inst in ipairs(ns.Instances) do
+		blackmaw = inst.map == 2974 and inst or blackmaw
+		alcaz = inst.map == 2994 and inst or alcaz
+	end
+	map:SetInstance(blackmaw)
+	Check(#map.floors == 7 and map.floors[7] == "own1" and map.index < 7, "Blackmaw Hold: its six floors, then the sketch")
+	for _, boss in ipairs(blackmaw.bosses) do
+		if boss.name == "Sabella No-Eyes" then
+			Check(map:ShowBoss(boss) and map.index == 7, "a boss only the sketch has: the map turns to it")
+		end
+	end
+	map:SetInstance(alcaz)
+	Check(map.shownPins == 5 and map.credit:GetText() == ns.L["Drawn from where players fought: the game has no map of it."],
+		"Alcaz Prison: a sketch that says so, its five bosses on it")
 	map:SetInstance(deadmines)
 	Check(#map.floors > 0 and (map.credit:GetText() or "") == "", "the game's own map: there without OpenMap, nobody credited")
 	local art = ns.DungeonMaps[deadmines.map][map.floors[map.index]].art

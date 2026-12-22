@@ -94,8 +94,7 @@ local function BossEnter(entry, row)
 		note, color = L["Chances seen over %d loot windows in WoW Forever"]:format(boss.seen), { 0.5, 0.9, 0.5 }
 	end
 	GameTooltip:AddLine(note, color[1], color[2], color[3], true)
-	local place = ns.BossPlaces[inst.map] and ns.BossPlaces[inst.map][boss.name]
-	if place and not entry.compact then
+	if not entry.compact and ns.MapView.HasPlace(inst, boss) then
 		GameTooltip:AddLine(L["Right-click: show it on the map"], 0.5, 0.5, 0.5)
 	end
 	GameTooltip:Show()

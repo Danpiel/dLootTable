@@ -5,7 +5,8 @@
 -- own folder (Media/Maps, tools/build_maps.py: art, the picture the left 768 x 512 of a 1024 x 512);
 -- the tiles are for a floor without one. WoW Forever's own dungeons, which the game has no map of:
 -- the maps OpenMap ships (drawn by a player, or built from the minimap's pictures), shown from its
--- folder when it's installed, with who drew them.
+-- folder when it's installed, with who drew them; else the addon's own (ns.OwnMaps, by
+-- tools/build_own_maps.py): from the minimap's pictures too, or a sketch of where players fought.
 
 local addonName, ns = ...
 local L = ns.L
@@ -20,6 +21,7 @@ local ART = "Interface\\AddOns\\" .. addonName .. "\\Media\\Maps\\"
 local ART_U, ART_V = 768 / 1024, 512 / 512
 local BAR_H = 26
 local PIN = 30
+local FLOORS_W = 260
 
 local Methods = {}
 
@@ -60,6 +62,85 @@ function MapView.BossTip(owner, boss, number)
 	GameTooltip:Show()
 end
 
+------------------------------------------------------------------------
+-- Which floors, and who is on them
+------------------------------------------------------------------------
+
+-- A floor is a number, the place in its map's list (ns.DungeonMaps), or "own1", "own2"...: one of the
+-- addon's own maps of the dungeon.
+local function OwnIndex(floor)
+	return type(floor) == "string" and tonumber(floor:match("^own(%d+)$")) or nil
+end
+
+local function FloorOf(inst, floor)
+	local own = OwnIndex(floor)
+	local all = own and ns.OwnMaps[inst.map] or not own and ns.DungeonMaps[inst.map]
+	return all and all[own or floor]
+end
+
+-- A boss's place on a floor of its dungeon: { floor, across, down, look }; nil where it has none there.
+local function PlaceOn(inst, boss, floor)
+	local own = OwnIndex(floor)
+	local places = (own and ns.OwnPlaces or ns.BossPlaces)[inst.map]
+	local place = places and places[boss.name]
+	return place and place[1] == (own or floor) and place or nil
+end
+
+-- The floors an instance's map tab shows, and whether OpenMap has maps of it that need it installed.
+-- The addon's own maps: where there's no other, and after the others when a boss is only on those.
+local function FloorsOf(inst)
+	local floors, missing = {}, false
+	local all = ns.DungeonMaps[inst.map]
+	if all then
+		local openmap = HasOpenMap()
+		for _, index in ipairs(inst.floors or {}) do
+			local floor = all[index]
+			if floor and floor.openmap and not openmap then
+				missing = true
+			elseif floor then
+				floors[#floors + 1] = index
+			end
+		end
+	end
+	local own = {}
+	for i in ipairs(ns.OwnMaps[inst.map] or {}) do
+		own[i] = "own" .. i
+	end
+	local function On(boss, list)
+		for _, floor in ipairs(list) do
+			if PlaceOn(inst, boss, floor) then
+				return true
+			end
+		end
+		return false
+	end
+	local add = #floors == 0
+	for _, boss in ipairs(#own > 0 and inst.bosses or {}) do
+		add = add or On(boss, own) and not On(boss, floors)
+	end
+	if add then
+		for _, floor in ipairs(own) do
+			floors[#floors + 1] = floor
+		end
+	end
+	return floors, missing
+end
+
+-- Whether the map tab can show where a boss is.
+function MapView.HasPlace(inst, boss)
+	for _, floor in ipairs(FloorsOf(inst)) do
+		if PlaceOn(inst, boss, floor) then
+			return true
+		end
+	end
+	return false
+end
+
+local function FloorName(inst, record)
+	local name = record.name or ns.InstanceName(inst)
+	return record.sketch and ("%s: %s"):format(name, L["Sketch"]) or name
+end
+
 local function PinEnter(pin)
 	MapView.BossTip(pin, pin.boss)
 end
@@ -79,9 +160,6 @@ local function CreatePin(view)
 	pin.ring:SetSize(PIN + 4, PIN + 4)
 	pin.ring:SetTexture("Interface\\Buttons\\WHITE8X8")
 	pin.ring:SetVertexColor(0, 0, 0, 0.85)
-	pin.portrait = pin:CreateTexture(nil, "ARTWORK")
-	pin.portrait:SetAllPoints()
-	Widgets.Round(pin.portrait)
 	Widgets.Round(pin.ring)
 	pin.number = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	pin.number:SetPoint("BOTTOMRIGHT", 4, -2)
@@ -109,25 +187,19 @@ function MapView:Create(parent)
 		view.tiles[i] = view.page:CreateTexture(nil, "ARTWORK")
 	end
 	view.pins = {}
-	view.prev = CreateFrame("Button", nil, view, "UIPanelButtonTemplate")
-	view.prev:SetSize(26, 22)
-	view.prev:SetText("<")
-	view.prev:SetPoint("TOPLEFT", 4, -2)
-	view.prev:SetScript("OnClick", function()
-		view:ShowFloor(view.index - 1)
+	-- (its floors to choose from; a dungeon of one floor has its name there instead)
+	view.floorList = Widgets.Dropdown(view, FLOORS_W, function()
+		return view:FloorEntries()
+	end, function()
+		return view.index
+	end, function(i)
+		view:ShowFloor(i)
 	end)
-	view.next = CreateFrame("Button", nil, view, "UIPanelButtonTemplate")
-	view.next:SetSize(26, 22)
-	view.next:SetText(">")
-	view.next:SetPoint("LEFT", view.prev, "RIGHT", 2, 0)
-	view.next:SetScript("OnClick", function()
-		view:ShowFloor(view.index + 1)
-	end)
-	Skin:Apply("Button", view.prev)
-	Skin:Apply("Button", view.next)
+	view.floorList:SetHeight(22)
+	view.floorList:SetPoint("TOPLEFT", 4, -2)
+	view.floorList:Hide()
 	view.floorName = view:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	-- (both ends on the buttons' middle line: 2 down, half of their 22)
-	view.floorName:SetPoint("LEFT", view.next, "RIGHT", 8, 0)
+	view.floorName:SetPoint("LEFT", view, "TOPLEFT", 6, -13)
 	view.floorName:SetPoint("RIGHT", view, "TOPRIGHT", -6, -13)
 	view.floorName:SetJustifyH("LEFT")
 	Skin:Font(view.floorName)
@@ -155,44 +227,43 @@ end
 function Methods:SetInstance(inst, onBoss)
 	self.inst = inst
 	self.onBoss = onBoss
-	self.floors = {}
-	local all = ns.DungeonMaps[inst.map]
-	local openmap, missing = HasOpenMap(), false
-	if all then
-		for _, index in ipairs(inst.floors or {}) do
-			local floor = all[index]
-			if floor and floor.openmap and not openmap then
-				missing = true
-			elseif floor then
-				self.floors[#self.floors + 1] = index
-			end
-		end
-	end
-	self.empty:SetText(missing and L["The game has no map of this dungeon. OpenMap has one: install it to see it here."]
-		or L["The game has no map of this dungeon."])
-	-- (the floor with the most of its bosses first)
-	local places = ns.BossPlaces[inst.map] or {}
-	local count = {}
-	for _, boss in ipairs(inst.bosses) do
-		local place = places[boss.name]
-		if place then
-			count[place[1]] = (count[place[1]] or 0) + 1
-		end
-	end
+	self.floors, self.missing = FloorsOf(inst)
+	-- (the floor with the most of its bosses first; the addon's own map only where it's the only one)
 	local best = 1
-	for i, index in ipairs(self.floors) do
-		if (count[index] or 0) > (count[self.floors[best]] or 0) then
+	for i, floor in ipairs(self.floors) do
+		if not OwnIndex(floor) and self:Count(floor) > self:Count(self.floors[best]) then
 			best = i
 		end
 	end
 	self:ShowFloor(best)
 end
 
+-- How many of the dungeon's bosses a floor has.
+function Methods:Count(floor)
+	local count = 0
+	for _, boss in ipairs(self.inst.bosses) do
+		if PlaceOn(self.inst, boss, floor) then
+			count = count + 1
+		end
+	end
+	return count
+end
+
+-- The list of floors: each one's name and how many bosses are on it.
+function Methods:FloorEntries()
+	local entries = {}
+	for i, floor in ipairs(self.floors or {}) do
+		local count = self:Count(floor)
+		local name = FloorName(self.inst, FloorOf(self.inst, floor))
+		entries[i] = { i, count > 0 and ("%s  |cff998866(%d)|r"):format(name, count) or name }
+	end
+	return entries
+end
+
 -- Shows the floor a boss is on (its pin there); false where the map has no place for it.
 function Methods:ShowBoss(boss)
-	local place = self.inst and (ns.BossPlaces[self.inst.map] or {})[boss.name]
-	for i, index in ipairs(self.floors or {}) do
-		if place and place[1] == index then
+	for i, floor in ipairs(self.floors or {}) do
+		if PlaceOn(self.inst, boss, floor) then
 			if i ~= self.index then
 				self:ShowFloor(i)
 			end
@@ -207,8 +278,8 @@ function Methods:ShowFloor(i)
 	local has = #floors > 0
 	self.empty:SetShown(not has)
 	self.page:SetShown(has)
-	self.prev:SetShown(#floors > 1)
-	self.next:SetShown(#floors > 1)
+	self.floorList:SetShown(#floors > 1)
+	self.floorName:SetShown(#floors <= 1)
 	if not has then
 		self.floorName:SetText("")
 		self.credit:SetText("")
@@ -218,8 +289,8 @@ function Methods:ShowFloor(i)
 		return
 	end
 	self.index = ((i - 1) % #floors) + 1
-	local floorIndex = floors[self.index]
-	local floor = ns.DungeonMaps[self.inst.map][floorIndex]
+	local floorKey = floors[self.index]
+	local floor = FloorOf(self.inst, floorKey)
 	self.art = floor.art ~= nil
 	for k, tile in ipairs(self.tiles) do
 		if not floor.art then
@@ -232,15 +303,16 @@ function Methods:ShowFloor(i)
 		tile:SetShown(not floor.art or k == 1)
 	end
 	self.credit:SetText(floor.openmap and (floor.credit and L["Map by %s, from OpenMap"]:format(floor.credit)
-		or L["Map from OpenMap"]) or "")
-	local name = floor.name or ns.InstanceName(self.inst)
-	self.floorName:SetText(#floors > 1 and ("%s  |cff998866%d / %d|r"):format(name, self.index, #floors) or name)
+		or L["Map from OpenMap"])
+		or self.missing and L["The game has no map of this dungeon. OpenMap has one: install it to see it here."]
+		or floor.sketch and L["Drawn from where players fought: the game has no map of it."] or "")
+	self.floorName:SetText(FloorName(self.inst, floor))
+	self.floorList:GenerateMenu()
 	-- the pins
-	local places = ns.BossPlaces[self.inst.map] or {}
 	local n = 0
 	for order, boss in ipairs(self.inst.bosses) do
-		local place = places[boss.name]
-		if place and place[1] == floorIndex then
+		local place = PlaceOn(self.inst, boss, floorKey)
+		if place then
 			n = n + 1
 			local pin = self.pins[n] or CreatePin(self)
 			self.pins[n] = pin
@@ -248,9 +320,7 @@ function Methods:ShowFloor(i)
 			pin.place = place
 			pin.number:SetText(order)
 			pin.label:SetText(ns.BossName(boss))
-			if not Widgets.Portrait(pin.portrait, boss.look or place[4]) then
-				pin.portrait:SetTexture(Widgets.SKULL)
-			end
+			Widgets.PinPortrait(pin, boss.look or place[4])
 			pin:Show()
 		end
 	end

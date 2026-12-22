@@ -1,5 +1,21 @@
 # dLootTable changelog
 
+## 1.8.0
+
+- **Every dungeon has a map.** Alcaz Prison, Hyjal Summit and The Barrow Deeps, which neither the game nor
+  OpenMap has a map of, are sketches drawn from where players fought. Without OpenMap, the maps of WoW
+  Forever's other new dungeons are the addon's own too: built from the game's minimap (Hall of Thanes, Ruins
+  of Lordaeron, Excavation Site: Wetlands, City of Dalaran), or a sketch.
+- **Fifty more bosses on the maps,** those of The Drowned City, Krol'dok Stronghold and The Shaper's Terrace
+  among them, and rare ones in the classic dungeons. The Ring of Law stands on its own floor, and Upper
+  Blackrock Spire shows Pyroguard Emberseer's. A boss nobody was seen fighting still has no pin.
+- **Floors in a drop-down list** in place of the arrows, with how many bosses each has.
+- **Portraits on the pins.** The game fetches many of the new creatures' models only when they are first
+  shown, and a pin stayed empty until then: the portrait is asked for again until it is there, over a skull.
+- Data from client build 71542.
+
+Restart the game after updating, `/reload` is not enough: there are new pictures.
+
 ## 1.7.0
 
 - **Your favorites speak up.** When an item you starred is in the loot window or the group rolls for it, a

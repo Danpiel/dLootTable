@@ -149,7 +149,11 @@ game's own text (names and titles) is Blizzard's, and neither this addon's licen
 cover it. The pictures of the dungeons' floors in `Media/Maps` are Blizzard's maps from the game's
 files (the classic clients' world map tiles, fetched through wago.tools and made smaller by
 `tools/build_maps.py`), there because WoW Forever's client can't draw them: they are Blizzard
-Entertainment's, and neither this addon's licence nor its sources' cover them. Every other picture
+Entertainment's, and neither this addon's licence nor its sources' cover them. So are four of the
+addon's own maps of WoW Forever's dungeons (`own_2959_1`, `own_2998_1`, `own_2999_1`, `own_3065_1`),
+put together from the game's minimap pictures by `tools/build_own_maps.py` with OpenMap's tools; the
+other `own_*` ones are sketches the script draws from where creatures were fought and seen in EG
+Link's data (CC BY 4.0, above), made by Danpiel. Every other picture
 the addon shows is drawn from the client.
 
 ## Additional encounter evidence (2026-12-18)

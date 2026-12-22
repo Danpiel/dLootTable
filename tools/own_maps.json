@@ -1,0 +1,188 @@
+{
+ "about": "Maps of WoW Forever's own dungeons (tools/build_own_maps.py, tools/build_data.py). own: the addon's own pictures, their rect in world yards [west, north, east, south] with east = -y and south = -x, 3:2; kind minimap: the game's minimap pictures, sketch: drawn from where creatures and players were. drawn: for a floor of the maps OpenMap ships, points that are on both, [world x, world y, across, down] (0..1), which place the bosses it has no place for. places: bosses set by hand on those maps, where the drawing isn't to scale, [floor, across, down], by where they're fought. floors: a boss seen at a point that several floors' pictures cover: the one with a room there.",
+ "floors": {
+  "33": {"Deathsworn Captain": 7},
+  "229": {"Ghok Bashguud": 3, "Spirestone Battle Lord": 3, "Solakar Flamewreath": 6},
+  "230": {"Panzor the Invincible": 2},
+  "289": {"Death Knight Darkreaver": 3},
+  "349": {"Meshlok the Harvester": 1}
+ },
+ "own": {
+  "2959": {
+   "name": "City of Dalaran",
+   "floors": [
+    {
+     "kind": "minimap",
+     "rect": [-734, -515, 56, 12],
+     "terrain": true
+    }
+   ]
+  },
+  "2970": {
+   "name": "The Drowned City",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [-3386, 12988, -2245, 13749]
+    }
+   ]
+  },
+  "2974": {
+   "name": "Blackmaw Hold",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [-3800, -3840, -2753, -3142]
+    }
+   ]
+  },
+  "2981": {
+   "name": "Hyjal Summit",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [-5097, 4556, -4043, 5259]
+    }
+   ]
+  },
+  "2994": {
+   "name": "Alcaz Prison",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [-3087, 8713, -2756, 8934]
+    }
+   ]
+  },
+  "2998": {
+   "name": "Excavation Site: Wetlands",
+   "floors": [
+    {
+     "kind": "minimap",
+     "rect": [1559, 3642, 2287, 4127],
+     "terrain": true
+    }
+   ]
+  },
+  "2999": {
+   "name": "Ruins of Lordaeron",
+   "floors": [
+    {
+     "kind": "minimap",
+     "rect": [-638, -1844, 145, -1321],
+     "terrain": true,
+     "z": [0, 200]
+    }
+   ]
+  },
+  "3001": {
+   "name": "The Shaper's Terrace",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [724, 5348, 1795, 6062]
+    }
+   ]
+  },
+  "3039": {
+   "name": "Krol'dok Stronghold",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [3528, 6777, 4783, 7614]
+    }
+   ]
+  },
+  "3052": {
+   "name": "The Barrow Deeps",
+   "floors": [
+    {
+     "kind": "sketch",
+     "rect": [-1048, -1281, 397, -318]
+    }
+   ]
+  },
+  "3065": {
+   "name": "Hall of Thanes",
+   "floors": [
+    {
+     "kind": "minimap",
+     "rect": [-338, -426, 462, 107]
+    }
+   ]
+  }
+ },
+ "drawn": {
+  "3039": {
+   "1": [
+    [-6830, -4583, 0.689, 0.165],
+    [-7262, -4500, 0.644, 0.524],
+    [-7504, -3697, 0.205, 0.749],
+    [-7504, -4078, 0.419, 0.749],
+    [-7317, -4019, 0.371, 0.576],
+    [-7422, -4349, 0.562, 0.666]
+   ]
+  },
+  "3001": {
+   "1": [
+    [-5892, -878, 0.157, 0.654],
+    [-5910, -1211, 0.429, 0.749],
+    [-5827, -1593, 0.734, 0.602],
+    [-5585, -1320, 0.514, 0.292],
+    [-5673, -1604, 0.749, 0.299]
+   ]
+  },
+  "2959": {
+   "1": [
+    [71, 225, 0.524, 0.841],
+    [239, 308, 0.515, 0.551],
+    [97, 352, 0.411, 0.744],
+    [453, 357, 0.524, 0.207],
+    [363, 263, 0.615, 0.413]
+   ]
+  },
+  "2998": {
+   "1": [
+    [-3992, -1910, 0.358, 0.672],
+    [-3827, -2038, 0.56, 0.41],
+    [-3837, -1872, 0.425, 0.475]
+   ]
+  },
+  "2999": {
+   "1": [
+    [1740, 361, 0.387, 0.239],
+    [1531, 315, 0.494, 0.588],
+    [1599, 360, 0.408, 0.529],
+    [1478, 172, 0.602, 0.703],
+    [1507, 388, 0.383, 0.665],
+    [1674, 60, 0.706, 0.355]
+   ]
+  },
+  "3065": {
+   "1": [
+    [347, 10, 0.512, 0.18],
+    [62, 9, 0.509, 0.663],
+    [154, -194, 0.742, 0.483],
+    [139, 0, 0.509, 0.508]
+   ]
+  }
+ },
+ "places": {
+  "230": {
+   "Ring of Law": [2, 0.495, 0.885],
+   "Theldren": [2, 0.538, 0.92]
+  },
+  "429": {
+   "Tribute run": [1, 0.362, 0.2]
+  },
+  "2970": {
+   "Captain Dreadrise": [1, 0.56, 0.262],
+   "Deathless Guardians": [1, 0.349, 0.539],
+   "Min'loth the Serpent": [1, 0.178, 0.54],
+   "Zul'Alai": [1, 0.722, 0.527],
+   "Var'Taka": [1, 0.514, 0.695],
+   "Gill": [1, 0.565, 0.63],
+   "Primeval Elemental": [1, 0.587, 0.685]
+  }
+ }
+}

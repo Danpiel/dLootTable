@@ -214,7 +214,8 @@ def main():
         write_blp_dxt1(path, floor_picture(tiles, folder))
         made += 1
         print("  %s" % name, flush=True)
-    stale = [f for f in os.listdir(OUT) if f.endswith(".blp") and f not in wanted]
+    stale = [f for f in os.listdir(OUT) if f.endswith(".blp") and f not in wanted
+             and not f.startswith("own_")]     # (tools/build_own_maps.py makes those)
     for f in stale:
         os.remove(os.path.join(OUT, f))
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))

@@ -40,12 +40,59 @@ local TAG_W = 90 -- (a tag longer than this ends in "...")
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local GLOW_W, SHINE_W = 28, 56 -- (the chosen row's glow off its left edge; the light that sweeps it)
 
+-- The portraits asked for: texture -> { look, still }. The game draws one only once it has the
+-- creature's model, and WoW Forever's client fetches many of those from the server when they're first
+-- asked for: a portrait asked for once, before its model came, would stay empty. So each is asked for
+-- again a few times, while it shows.
+local asked = setmetatable({}, { __mode = "k" })
+local AGAIN = { 1, 3, 7, 15 } -- (seconds after it was first asked for)
+local batch
+
+local function AskAgain(list)
+	for texture, want in pairs(list) do
+		if asked[texture] == want and texture:IsVisible() and (not want.still or want.still()) then
+			local before = texture:GetTexture()
+			pcall(SetPortraitTextureFromCreatureDisplayID, texture, want.look)
+			if texture:GetTexture() ~= before then
+				-- (it stood over an icon, cropped: as below)
+				pcall(texture.SetTexCoord, texture, 0, 1, 0, 1)
+			end
+		end
+	end
+end
+
+local function Ask(texture, look, still)
+	local want = { look = look, still = still }
+	asked[texture] = want
+	if not (C_Timer and C_Timer.After) then
+		return
+	end
+	if not batch then
+		-- (those asked for in one frame go together)
+		local list = {}
+		batch = list
+		C_Timer.After(0, function()
+			batch = nil
+		end)
+		for _, seconds in ipairs(AGAIN) do
+			C_Timer.After(seconds, function()
+				AskAgain(list)
+			end)
+		end
+	end
+	batch[texture] = want
+end
+
 -- A creature's portrait on texture, from its look (a CreatureDisplayInfo ID); false where the game
--- can't draw it (no look, or the client lacks the call).
-function Widgets.Portrait(texture, look)
+-- can't draw it (no look, or the client lacks the call) or hasn't yet: what the caller puts on the
+-- texture instead gives way to the portrait once the game can draw it (still(): whether the texture
+-- is that creature's yet, for one that isn't ours).
+function Widgets.Portrait(texture, look, still)
+	asked[texture] = nil
 	if not look or type(SetPortraitTextureFromCreatureDisplayID) ~= "function" then
 		return false
 	end
+	Ask(texture, look, still)
 	texture:SetTexture(nil)
 	-- (an item icon's crop undone; a masked texture, like a pin's round one, refuses tex coords
 	-- with an error and has none to undo)
@@ -55,6 +102,22 @@ function Widgets.Portrait(texture, look)
 	return drawn ~= nil and drawn ~= 0 and drawn ~= ""
 end
 Widgets.SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+
+-- A boss's round portrait on a map's pin, a skull under it: seen where the game has no portrait of it,
+-- or hasn't drawn it yet.
+function Widgets.PinPortrait(pin, look)
+	if not pin.skull then
+		pin.skull = pin:CreateTexture(nil, "BORDER")
+		pin.skull:SetAllPoints()
+		pin.skull:SetTexture(Widgets.SKULL)
+		pin.portrait = pin:CreateTexture(nil, "ARTWORK")
+		pin.portrait:SetAllPoints()
+		Widgets.Round(pin.portrait)
+	end
+	if not Widgets.Portrait(pin.portrait, look) then
+		pin.portrait:SetTexture(nil)
+	end
+end
 
 local ROUND_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 
@@ -1184,6 +1247,24 @@ function Widgets.Tabs(parent, defs, onSelect)
 		end
 	end
 	return tabs
+end
+
+-- A drop-down list: entries() gives { { value, text }, ... }, get() the chosen value, set(value) when
+-- the player chooses one. list:GenerateMenu() when the entries or the chosen one changed.
+function Widgets.Dropdown(parent, width, entries, get, set)
+	local list = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+	list:SetWidth(width)
+	list:SetupMenu(function(_, root)
+		for _, entry in ipairs(entries()) do
+			root:CreateRadio(entry[2], function()
+				return get() == entry[1]
+			end, function()
+				set(entry[1])
+			end, entry[1])
+		end
+	end)
+	Skin:Apply("Dropdown", list)
+	return list
 end
 
 function Widgets.Button(parent, text, width, onClick)

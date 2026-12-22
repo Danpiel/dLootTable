@@ -469,6 +469,31 @@ function Kinds.EditBox(box, d, flat)
 	end
 end
 
+-- A drop-down list's button (WowStyle1DropdownTemplate): flat, a search box's plate, its arrow kept.
+function Kinds.Dropdown(list, d, flat)
+	local arrow, text = rawget(list, "Arrow"), rawget(list, "Text")
+	Art(list, d, arrow and { [arrow] = true })
+	if not d.fill then
+		d.fill = Solid(list, "BACKGROUND", -1)
+		d.fill:SetAllPoints()
+		d.border = Border(list)
+	end
+	FadeArt(d, flat)
+	d.fill:SetShown(flat)
+	ShowAll(d.border, flat)
+	if arrow and arrow.SetDesaturated then
+		arrow:SetDesaturated(flat)
+	end
+	if flat then
+		Paint(d.fill, Skin:Color("input"))
+		PaintBorder(d.border, Skin:Color("border"))
+	end
+	if text and not d.font then
+		d.font = true
+		Skin:Font(text)
+	end
+end
+
 -- A check box (UICheckButtonTemplate): flat, a dark box with the tick in the accent.
 function Kinds.Check(check, d, flat)
 	local tick = check.GetCheckedTexture and check:GetCheckedTexture()
@@ -668,7 +693,7 @@ local function PaintItem(item, flat)
 end
 
 -- Paints frame as a kind ("Button", "Tab", "EditBox", "Check", "Close", "Panel", "Window",
--- "ScrollBar"), now and whenever the look changes.
+-- "ScrollBar", "Dropdown"), now and whenever the look changes.
 function Skin:Apply(kind, frame, opts)
 	if not frame or not Kinds[kind] then
 		return frame

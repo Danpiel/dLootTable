@@ -456,9 +456,6 @@ local function OurPin(page, n)
 		pin.ring:SetSize(PIN + 6, PIN + 6)
 		pin.ring:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
 		pin.ring:SetVertexColor(0, 0, 0, 0.7)
-		pin.icon = pin:CreateTexture(nil, "ARTWORK")
-		pin.icon:SetAllPoints()
-		Widgets.Round(pin.icon)
 		pin.num = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		pin.num:SetPoint("CENTER", pin, "BOTTOMRIGHT", -2, 3)
 		pin:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
@@ -528,7 +525,11 @@ function Pins:Update(view, inst)
 				if not rawget(pin, "displayID") and boss.look and type(icon) == "table"
 					and (pin.dltName ~= name or icon:GetTexture() ~= pin.dltTexture) then
 					pin.dltName = name
-					Widgets.Portrait(icon, boss.look)
+					if not Widgets.Portrait(icon, boss.look, function()
+						return rawget(pin, "name") == name
+					end) then
+						icon:SetTexture(Widgets.SKULL)
+					end
 					pin.dltTexture = icon:GetTexture()
 				end
 			end
@@ -553,9 +554,7 @@ function Pins:Update(view, inst)
 				local pin = OurPin(page, n)
 				pin.boss, pin.inst, pin.place, pin.order = boss, inst, place, order
 				pin.num:SetText(order)
-				if not Widgets.Portrait(pin.icon, boss.look or place[4]) then
-					pin.icon:SetTexture(Widgets.SKULL)
-				end
+				Widgets.PinPortrait(pin, boss.look or place[4])
 				pin:Show()
 			end
 		end

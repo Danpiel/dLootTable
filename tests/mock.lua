@@ -652,6 +652,22 @@ end
 function Widget:GetTexture()
 	return self.__texture
 end
+-- (a drop-down list: its menu's entries as made last, .items[i] = { text, chosen, click })
+function Widget:SetupMenu(generator)
+	self.__menu = generator
+	self:GenerateMenu()
+end
+function Widget:GenerateMenu()
+	if not self.__menu then
+		return
+	end
+	local root = { items = {} }
+	function root:CreateRadio(text, chosen, click, data)
+		table.insert(self.items, { text = text, chosen = chosen, click = click, data = data })
+	end
+	self.__menu(self, root)
+	self.items = root.items
+end
 -- (a texture with a mask refuses tex coords, as the game does)
 function Widget:SetMask(mask)
 	self.__mask = mask ~= "" and mask or nil
