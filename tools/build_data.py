@@ -45,12 +45,15 @@
 # --export-professions FILE the professions, their recipes and where the recipes come from
 # (LibForeverProfessions' data, github.com/Danpiel/LibForeverProfessions);
 # --export-factions FILE the factions, what their standings give and the quests that give reputation
-# (LibForeverFactions' data, github.com/Danpiel/LibForeverFactions).
+# (LibForeverFactions' data, github.com/Danpiel/LibForeverFactions);
+# --export-quests FILE every quest: who gives and takes it, the quests before it, what it asks for and gives
+# (LibForeverQuests' data, github.com/Danpiel/LibForeverQuests).
 #
 # usage: python tools/build_data.py --cache <dir>   (tools/fetch_sources.sh fills <dir> first)
 #        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export loot.json
 #        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export-professions professions.json
 #        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export-factions factions.json
+#        python tools/build_data.py --cache <dir> --no-questie --no-needroll --export-quests quests.json
 import argparse
 import collections
 import math
@@ -95,6 +98,16 @@ DROPS_LISTED = 5
 DROPS_SEEN = 10
 # The server's quest flags (EG Link's quest records): daily, weekly.
 QUEST_REPEATS = 0x1000 | 0x8000
+# (the one of them that starts again every week)
+QUEST_WEEKLY = 0x8000
+# QuestInfo -> the kinds of LibForeverQuests' quests (1 Elite: the game's quest log says Group).
+QUEST_KINDS = {1: "group", 41: "pvp", 62: "raid", 81: "dungeon"}
+# A quest's title nobody plays: Blizzard's placeholders ("<UNUSED>", "<nyi> <TXT>...", "<TEST>...", "REUSE").
+QUEST_PLACEHOLDER = re.compile(r"<(unused|nyi|txt|test)>|^reuse\b|\btest quest\b", re.I)
+# What AllTheThings' authors add to a quest's title in its comment, the only title of a quest EG Link has no
+# record of: one the game no longer has ("(removed)", "(Before 2015)"), and who it's for ("[Horde - Orc]").
+QUEST_GONE = re.compile(r"\((removed|before \d{4})\)", re.I)
+QUEST_ASIDE = re.compile(r"\s*\[[^\]]*\]\s*$")
 # EG Link's quest objectives -> the kinds Quests.lua keeps.
 EG_OBJECTIVES = {"monster": "kill", "item": "item", "gameObject": "object", "talkTo": "talk"}
 
@@ -622,6 +635,14 @@ def race_side(mask):
     return 0
 
 
+def quest_xp(base):
+    """the experience a quest gives, rounded as the server rounds it (EG Link's turn-ins: all but a few of those
+    players made near a quest's level paid this, or 3% or 5% more, a buff's)"""
+    base = int(base)
+    step = 5 if base <= 100 else 10 if base <= 500 else 25 if base <= 1000 else 50
+    return (base + step // 2) // step * step
+
+
 def sure(d, n, z=1.96):
     """how sure a chance of d drops in n loot windows is: the lower end of its 95% Wilson interval, 0..1 (one
     drop in one kill isn't 100%)"""
@@ -703,7 +724,7 @@ class Builder:
         self.needroll = not args.no_needroll
         # AtlasLoot Forever's loot lists (tools/read_atlasloot.py): in the addon's data, and in an
         # export only when --atlasloot names the file (LibForeverLoot's does)
-        exporting = args.export or args.export_professions or args.export_factions
+        exporting = args.export or args.export_professions or args.export_factions or args.export_quests
         self.al = AtlasLoot(None if args.no_atlasloot or exporting and not args.atlasloot
                             else args.atlasloot or os.path.join(HERE, "atlasloot.json"))
         # the encounters the server adds by hotfix (tools/read_hotfixes.py): the new raids' bosses
@@ -2069,6 +2090,7 @@ class Builder:
         self.q_rew = collections.defaultdict(list)
         self.giver_at = {}      # ("npc", creature) -> (uiMap, x, y): where AllTheThings says it gives a quest
         told = self.text_enders(offers, takes)
+        self.q_told = set()     # (the quests whose taker is only who their text names)
         starter_items = collections.defaultdict(list)
         for iid in sorted(self.items):
             if self.items[iid]["startQuest"]:
@@ -2111,6 +2133,7 @@ class Builder:
             got["first taker"] += bool(cr_takes.get(qid) and not eg_takes.get(qid))
             if not self.q_end[qid] and qid in told:
                 self.q_end[qid] = [("npc", told[qid])]
+                self.q_told.add(qid)
             for o in e.get("objectives") or []:
                 kind = EG_OBJECTIVES.get(o.get("type"))
                 if kind and o.get("objectId"):
@@ -4170,7 +4193,178 @@ class Builder:
         print("exported %d factions, %d with rewards, %d quests that give reputation to %s" % (
             len(out), sum(1 for f in out if f.get("rewards")), len(quests), path))
 
-    def run(self, export=None, export_professions=None, export_factions=None):
+    def export_quests(self, path):
+        """The quests as JSON (LibForeverQuests' tools/make_data.py reads it): { build, emulators (false),
+        quests: { id: { title (English), level (0: the quest scales, or isn't known), min_level, side (1
+        Alliance, 2 Horde), races (ChrRaces; only when not every race of its side, or of both, can take it),
+        classes (bits), kind ("group", "dungeon", "raid", "pvp"), repeatable, reset ("daily", "weekly"), zone
+        (AreaTable) or category (QuestSort: a class, a profession, a holiday), instances ([map]: the dungeons
+        and raids it's for), starts, ends (["n<creature>" | "o<object>" | "i<item>"]: who gives it and takes it;
+        ends_told: no one saw who takes it, it's who its text sends the player to), requires ([quest]: all of
+        them first), requires_any ([quest]: one of them first), leads_in ([quest]: they only lead to it),
+        objectives ([["npc" | "item" | "object" | "talk", id, count]]; what the game counts some other way, a
+        place to reach say, isn't listed), rewards, choices ([[item, count]]: given, and one of them to choose),
+        spells (what it teaches or casts on the player), money, xp (copper and experience, at its own level),
+        cost (copper turning it in takes) } },
+        zones: { AreaTable: { name, names, parent (the zone a part of one is in) } }, categories: { QuestSort: {
+        name, names } }, npcs, objects: { id: { name, place: [uiMap, x, y] (out in the open world), instance
+        (the map of one found only inside) } }, items: { id: { name, quality } } }. What reputation a quest gives
+        is LibForeverFactions'."""
+        races = self.wago.by_id("ChrRaces")
+        bit = {r: int(races[r]["PlayableRaceBit"]) for r in FOREVER_RACES}
+        side_of = {r: 2 if races[r]["Alliance"] == "1" else 1 for r in FOREVER_RACES}
+        xp = {int(r["ID"]): [int(r["Difficulty_%d" % i]) for i in range(10)] for r in self.wago.rows("QuestXP")}
+        areas, sorts = self.wago.by_id("AreaTable"), self.wago.by_id("QuestSort")
+        area_loc = {loc: self.wago.by_id("AreaTable", loc) for loc in LOCALES}
+        sort_loc = {loc: self.wago.by_id("QuestSort", loc) for loc in LOCALES}
+        inside = collections.defaultdict(set)
+        for w in self.instances:
+            if not w.get("world"):
+                for qid in w.get("quests", []):
+                    inside[qid].add(w["map"])
+        quests, got = {}, collections.Counter()
+        npcs, objs, items, zones, categories = set(), set(), set(), set(), set()
+        for qid in sorted(self.q):
+            q, e, r = self.q[qid], self.egq.get(qid) or {}, self.quest_record(qid)
+            if QUEST_PLACEHOLDER.search(r["t"]):
+                got["placeholders"] += 1
+                continue
+            if not e and QUEST_GONE.search(r["t"]):
+                got["gone from the game, as AllTheThings says"] += 1
+                continue
+            title = r["t"].strip() if e else QUEST_ASIDE.sub("", r["t"]).strip()
+            rec = {"title": title, "level": max(r["l"], 0)}
+            for k, out in (("m", "min_level"), ("c", "classes"), ("s", "starts"), ("e", "ends"), ("p", "requires"),
+                           ("a", "requires_any"), ("b", "leads_in"), ("rep", "repeatable")):
+                if r.get(k):
+                    rec[out] = r[k]
+            if qid in self.q_told:
+                rec["ends_told"] = True
+            side = r.get("f")
+            try:
+                mask = int(e.get("raceMask") or "0", 16)
+            except ValueError:
+                mask = 0
+            rs = [x for x in FOREVER_RACES if mask >> bit[x] & 1]
+            if rs and len(rs) < len(FOREVER_RACES):
+                ss = {side_of[x] for x in rs}
+                if len(ss) == 1 and side not in ss:
+                    got["sides corrected by the races"] += bool(side)
+                    side = next(iter(ss))
+                rs = [x for x in rs if side_of[x] == side] or rs
+                if rs != [x for x in FOREVER_RACES if side_of[x] == side]:
+                    rec["races"] = rs
+            if side:
+                rec["side"] = side
+            if QUEST_KINDS.get(q.get("type")):
+                rec["kind"] = QUEST_KINDS[q["type"]]
+            if (e.get("flags") or 0) & QUEST_REPEATS:
+                rec["reset"] = "weekly" if e["flags"] & QUEST_WEEKLY else "daily"
+            if e.get("zoneAreaId") in areas:
+                rec["zone"] = e["zoneAreaId"]
+                zones.add(rec["zone"])
+            elif e.get("categoryId") in sorts:
+                rec["category"] = e["categoryId"]
+                categories.add(rec["category"])
+            if inside.get(qid):
+                rec["instances"] = sorted(inside[qid])
+            kinds = {"kill": "npc", "item": "item", "object": "object", "talk": "talk"}
+            goals = [[kinds[o["kind"]], o["target"], o.get("count") or 1] for o in self.q_obj.get(qid, []) if o["kind"] in kinds]
+            if goals:
+                rec["objectives"] = goals
+            # (the server's record has how many of each; AllTheThings' items come one each)
+            rw = e.get("rewards") or {}
+            for k, out, table in (("item", "rewards", rw.get("items")), ("choice", "choices", rw.get("choices"))):
+                n = {x["itemId"]: x.get("count") or 1 for x in table or [] if x.get("itemId")}
+                rows = [[i, n.get(i, 1)] for i in dict.fromkeys(x["id"] for x in self.q_rew.get(qid, []) if x["kind"] == k)
+                        if i in self.items]
+                if rows:
+                    rec[out] = rows
+                    items.update(i for i, _ in rows)
+            spells = list(dict.fromkeys(x["spellId"] for x in rw.get("displaySpells") or [] if x.get("spellId")))
+            if spells:
+                rec["spells"] = spells
+            # (below 0: what turning it in costs)
+            if rw.get("money"):
+                rec["money" if rw["money"] > 0 else "cost"] = abs(rw["money"])
+            tier = rw.get("xpDifficulty") or 0
+            row = xp.get(rec["level"])
+            if row and 0 < tier < len(row):
+                n = quest_xp(row[tier] * (1.0 if rw.get("xpMultiplier") is None else rw["xpMultiplier"]))
+                if n:
+                    rec["xp"] = n
+            for s in rec.get("starts", []) + rec.get("ends", []):
+                {"n": npcs, "o": objs, "i": items}[s[0]].add(int(s[1:]))
+            for kind, i, _ in goals:
+                {"npc": npcs, "talk": npcs, "object": objs, "item": items}[kind].add(i)
+            quests[str(qid)] = rec
+        # (the quests left out are no one's step either)
+        for rec in quests.values():
+            for k in ("requires", "requires_any", "leads_in"):
+                if k in rec:
+                    rec[k] = [x for x in rec[k] if str(x) in quests]
+                    if not rec[k]:
+                        del rec[k]
+        # (a zone's zone: Northshire Valley is in Elwynn Forest)
+        for a in list(zones):
+            seen = {a}
+            while int(areas[a]["ParentAreaID"]) in areas and int(areas[a]["ParentAreaID"]) not in seen:
+                a = int(areas[a]["ParentAreaID"])
+                seen.add(a)
+            zones |= seen
+
+        def named(table, loc, field, i):
+            name = table[i][field].strip()
+            out = {"name": name}
+            other = {l: n for l in LOCALES for n in [(loc[l].get(i) or {}).get(field, "").strip()] if n and n != name}
+            if other:
+                out["names"] = other
+            return out
+
+        zone_recs = {}
+        for a in sorted(zones):
+            zone_recs[str(a)] = named(areas, area_loc, "AreaName_lang", a)
+            if int(areas[a]["ParentAreaID"]) in zones:
+                zone_recs[str(a)]["parent"] = int(areas[a]["ParentAreaID"])
+        who = {"npcs": self.who("npc", npcs), "objects": self.who("object", objs)}
+        for k, rec in who["npcs"].items():
+            w = self.npc_wing.get(int(k))
+            if w is not None and not rec.get("place") and int(k) not in self.open_world:
+                rec["instance"] = w["map"]
+        data = {
+            "build": self.build, "emulators": False, "quests": quests, "zones": zone_recs,
+            "categories": {str(i): named(sorts, sort_loc, "SortName_lang", i) for i in sorted(categories)},
+            "npcs": who["npcs"], "objects": who["objects"],
+            "items": {str(i): {"name": self.items[i].get("name"), "quality": self.items[i].get("q")}
+                      for i in sorted(items) if i in self.items},
+        }
+        self.check_quest_pay(quests)
+        if got:
+            self.note("quests: " + ", ".join("%s %d" % t for t in sorted(got.items())))
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1, sort_keys=True)
+            f.write("\n")
+        print("exported %d quests (given by someone known %d, taken %d, with a quest before them %d) to %s" % (
+            len(quests), sum(1 for q in quests.values() if q.get("starts")), sum(1 for q in quests.values() if q.get("ends")),
+            sum(1 for q in quests.values() if q.get("requires") or q.get("requires_any")), path))
+
+    def check_quest_pay(self, quests):
+        """notes how the quests' money and experience compare with what players got for them (EG Link's
+        turn-ins; the experience of those who weren't past the quest's level by more than 5, nor at 60; 3% or
+        5% more is a buff's)"""
+        money, xp = collections.Counter(), collections.Counter()
+        for data in self.eg.load("turn_ins"):
+            for qid, obs in data.get("quests", {}).items():
+                q = quests.get(qid)
+                for o in obs if q else []:
+                    if o.get("level", 60) < 60:
+                        money[o.get("money") == q.get("money", 0) - q.get("cost", 0)] += 1
+                    if q["level"] and o.get("xp") and o.get("level", 60) <= min(q["level"] + 5, 59):
+                        xp[any(abs(o["xp"] - q.get("xp", 0) * m) <= 1 for m in (1, 1.03, 1.05))] += 1
+        self.note("quests' money: %d of %d turn-ins players made paid what the quest says; experience: %d of %d" % (
+            money[True], sum(money.values()), xp[True], sum(xp.values())))
+
+    def run(self, export=None, export_professions=None, export_factions=None, export_quests=None):
         self.read_items()
         self.read_loot()
         self.read_instances()
@@ -4183,6 +4377,13 @@ class Builder:
             self.read_factions()
             self.read_pvp()
             self.export(export)
+            for line in self.report:
+                print("  " + line)
+            return
+        if export_quests:
+            self.read_quests()
+            self.instance_quests()
+            self.export_quests(export_quests)
             for line in self.report:
                 print("  " + line)
             return
@@ -4248,6 +4449,9 @@ def main():
     ap.add_argument("--export-factions", metavar="FILE",
                     help="write the factions, their rewards and the quests that give reputation as JSON "
                          "(LibForeverFactions' data), not Data/*.lua")
+    ap.add_argument("--export-quests", metavar="FILE",
+                    help="write every quest, who gives and takes it, the quests before it, its objectives and "
+                         "rewards as JSON (LibForeverQuests' data), not Data/*.lua")
     ap.add_argument("--build", help="the WoW Forever client build whose tables to read (default: the newest "
                                     "wago.tools has, as tools/sources.py newest-build says)")
     args = ap.parse_args()
@@ -4262,7 +4466,7 @@ def main():
     global GENERATED
     GENERATED = GENERATED % args.build
     print("client build %s" % args.build)
-    Builder(args).run(args.export, args.export_professions, args.export_factions)
+    Builder(args).run(args.export, args.export_professions, args.export_factions, args.export_quests)
 
 
 if __name__ == "__main__":

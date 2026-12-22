@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Checks a library's dataset (an export of tools/build_data.py, as LibForeverLoot, LibForeverProfessions
-# and LibForeverFactions ship it in dataset/*.json), or dLootTable's own data (Data/*.lua, kind addon:
+# Checks a library's dataset (an export of tools/build_data.py, as LibForeverLoot, LibForeverProfessions,
+# LibForeverFactions and LibForeverQuests ship it in dataset/*.json), or dLootTable's own data (Data/*.lua, kind addon:
 # give the addon's folder), against Blizzard's own data for the client build the data names:
 #   - the WoW Forever client's tables (wago.tools' CSVs, as tools/sources.py's Wago reads them);
 #   - the server's hotfixes (tools/hotfixes.json: the items, encounters and reagents of raidbots'
@@ -14,6 +14,8 @@
 # asks, an enchantment's ID (the recipe's or item's spell puts it on) and its SpellItemEnchantment
 # effects (their amounts come from the same tables and stay unchecked); factions: name, parent,
 # description, starting reputation by race, and what each reward asks (MinFactionID, MinReputation).
+# quests: the zones, categories (QuestSort) and their names, the maps, races and spells they name, and the
+# items they give, ask for and start from.
 # dLootTable's data, besides: what it adds to LibForeverLoot's dungeons (Data/Instances.lua: their
 # maps, group-finder activities and encounters, the items and portraits; a release before the loot
 # came from the library: the dungeons' levels, group sizes and raids, the bosses' portraits), the
@@ -25,7 +27,7 @@
 # had too are known: listed, but only new ones fail the run (exit 4), so a release stops before it ships
 # something the game contradicts. --allow-new reports them without failing.
 #
-# usage: python3 tools/verify_export.py loot|professions|factions <dataset.json> [--cache cache]
+# usage: python3 tools/verify_export.py loot|professions|factions|quests <dataset.json> [--cache cache]
 #            [--hotfixes tools/hotfixes.json] [--baseline old.json] [--report report.md] [--allow-new]
 #        python3 tools/verify_export.py addon <dLootTable's folder> [--baseline <the last release's folder>] ...
 import argparse
@@ -777,7 +779,55 @@ def check_addon(bz, p, d):
                     p.differs("%s %d %s" % (key, i, loc), "%s %d: %s name %r here, %r in the game" % (table, i, loc, name, want))
 
 
-CHECKS = {"loot": check_loot, "professions": check_professions, "factions": check_factions, "addon": check_addon}
+# ---------------------------------------------------------------------- LibForeverQuests
+def check_quests(bz, p, d):
+    """the client has no table of quests: what they name is checked, each against its own table"""
+    maps, ui_maps, spells, races = bz.by_id("Map"), bz.by_id("UiMap"), bz.by_id("SpellName"), bz.by_id("ChrRaces")
+    for field, table, column, what in (("zones", "AreaTable", "AreaName_lang", "zone"),
+                                       ("categories", "QuestSort", "SortName_lang", "category")):
+        rows = bz.by_id(table)
+        for k, rec in d[field].items():
+            i = int(k)
+            p.checked(field)
+            if i not in rows:
+                p.missing("%s %d" % (what, i), "%s %d %r is not in the game" % (what, i, rec["name"]))
+                continue
+            if rec["name"] != rows[i][column].strip():
+                p.differs("%s %d name" % (what, i), "%s %d is called %r here, %r in the game" % (what, i, rec["name"], rows[i][column]))
+            check_names(bz, p, "%s %d name" % (what, i), "%s %d" % (what, i), rec.get("names"), table, column, i)
+            if rec.get("parent") and int(rows[i]["ParentAreaID"]) != rec["parent"]:
+                p.differs("zone %d parent" % i, "zone %d: in zone %d here, %s in the game" % (i, rec["parent"], rows[i]["ParentAreaID"]))
+    for k, q in d["quests"].items():
+        what = "quest %s %r" % (k, q["title"])
+        p.checked("quests")
+        for field in ("rewards", "choices"):
+            for iid, _ in q.get(field, []):
+                check_item_ref(bz, p, iid, what + ", " + field)
+        for kind, i, _ in q.get("objectives", []):
+            if kind == "item":
+                check_item_ref(bz, p, i, what + ", an objective")
+        for s in q.get("starts", []):
+            if s[0] == "i":
+                check_item_ref(bz, p, int(s[1:]), what + ", the item that starts it")
+        for table, name, ids in ((spells, "spell", q.get("spells", [])), (maps, "map", q.get("instances", [])),
+                                 (races, "race", q.get("races", []))):
+            for i in ids:
+                p.checked(name + " references")
+                if i not in table:
+                    p.missing("%s %d" % (name, i), "%s: the game has no %s %d" % (what, name, i))
+    for field in ("npcs", "objects"):
+        for k, rec in d[field].items():
+            if rec.get("place"):
+                p.checked("places")
+                if rec["place"][0] not in ui_maps:
+                    p.missing("ui map %d" % rec["place"][0], "%s %s %r: the game has no map %d" % (field, k, rec["name"], rec["place"][0]))
+            if rec.get("instance") and rec["instance"] not in maps:
+                p.missing("map %d" % rec["instance"], "%s %s %r: the game has no instance %d" % (field, k, rec["name"], rec["instance"]))
+    check_items(bz, p, d.get("items", {}))
+
+
+CHECKS = {"loot": check_loot, "professions": check_professions, "factions": check_factions, "quests": check_quests,
+          "addon": check_addon}
 
 
 def verify(kind, data, bz):
