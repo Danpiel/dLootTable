@@ -151,5 +151,19 @@ class Recipes(unittest.TestCase):
                          {4: 100, 5: 95})
 
 
+class Looks(unittest.TestCase):
+    def test_looks(self):
+        """the look seen most, over all files; nothing from broken ones"""
+        root = tempfile.mkdtemp()
+        write(root, "wowf", LISTED, "creatures", {"creatures": {
+            "7": {"displays": {"903": 2, "604": 3}}, "8": {"displays": {"5": 1, "4": 1}}, "9": {"name": "x"},
+            "10": {"displays": {"x": 1, "3": -1}}}})
+        write(root, "wowf", LISTED, "encounters", {"encounters": {"3490": {"displays": {"13031": 1}}}})
+        with mock.patch("sources.fetch", lambda *a, **k: json.dumps({"wowf": [{"version": LISTED}]}).encode()):
+            cr = sources.CRData(root, root)
+        self.assertEqual(cr.displays(), {7: 604, 8: 4})
+        self.assertEqual(cr.boss_displays(), {3490: 13031})
+
+
 if __name__ == "__main__":
     unittest.main()

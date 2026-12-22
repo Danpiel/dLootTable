@@ -8,6 +8,8 @@ instance each picture shows (its rect, in world yards), so tools/build_data.py k
     tools/map-dungeons/minimap.py). Blizzard's art (NOTICE.md).
   sketch: a dungeon whose files the game's client keeps encrypted: they're left alone, and its rooms are
     drawn from where creatures were fought and seen (EG Link's combat logs, CC BY 4.0).
+  picture: a picture the player made, tools/stitch_minimap.py's of their own screenshots: "file", its path,
+    and the rect it covers.
 
     python3 tools/build_own_maps.py [--cache cache] [--openmap ../openmap] [--wow "E:/World of Warcraft"] [map ...]
 
@@ -139,6 +141,11 @@ def main():
             if floor["kind"] == "minimap":
                 minimaps = minimaps or Minimaps(args.openmap, args.wow, args.cache)
                 pic = minimaps.draw(mid, floor)
+            elif floor["kind"] == "picture":
+                with Image.open(os.path.join(os.path.dirname(HERE), floor["file"])) as img:
+                    img = img.convert("RGBA").resize((ART_W, ART_H), Image.LANCZOS)
+                pic = Image.new("RGBA", img.size, BACK + (255,))
+                pic.alpha_composite(img)
             else:
                 pic = sketch(floor, points(eg, mid))
             tex = np.zeros((TEX_H, TEX_W, 3), np.uint8)

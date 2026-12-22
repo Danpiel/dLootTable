@@ -1270,7 +1270,9 @@ class Builder:
             self.own_maps = json.load(f)
         self.drawn = {(int(m), int(i)): affine(pts) for m, fl in self.own_maps["drawn"].items() for i, pts in fl.items()}
         self.own_places = collections.defaultdict(dict)
-        self.displays = self.eg.displays()
+        # (Chain Reaction's players' looks only for creatures EG Link has none of)
+        self.displays = {**self.cr.displays(), **self.eg.displays()}
+        self.boss_displays = self.cr.boss_displays()
         self.instances = []
         # (creature -> the wing it was fought in, rares_and_trash: where LibForeverLoot's drops put it)
         self.npc_wing = {}
@@ -1359,7 +1361,8 @@ class Builder:
                 # its portrait: the journal's (OpenMap's place), else its creature's look in the game's cache
                 p = pl.get(b["name"])
                 b["look"] = (p[3] if p else None) \
-                    or next((self.displays[n] for n in b["npcs"] if n in self.displays), None)
+                    or next((self.displays[n] for n in b["npcs"] if n in self.displays), None) \
+                    or self.boss_displays.get(b.get("enc"))
             # the floors of each wing: the floors its bosses are on, and those named for it
             common = set.intersection(*[words(x["name"]) for x in wings])
             for w in wings:

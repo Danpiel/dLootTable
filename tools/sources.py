@@ -311,9 +311,23 @@ class CRData:
                 continue
             yield data
 
+    def _looks(self, dataset):
+        counts = collections.defaultdict(collections.Counter)
+        for data in self.load(dataset):
+            for i, r in (data.get(dataset) or {}).items():
+                for look, n in ((r.get("displays") if isinstance(r, dict) else None) or {}).items():
+                    if str(i).isdigit() and str(look).isdigit() and isinstance(n, int) and n > 0:
+                        counts[int(i)][int(look)] += n
+        # (the one seen most; of two seen as often, the lower ID: the same at every build)
+        return {i: min(c, key=lambda look: (-c[look], look)) for i, c in counts.items()}
+
     def displays(self):
-        """(no creature looks: the addon reads no game cache)"""
-        return {}
+        """creature -> its CreatureDisplayInfo ID, the look players saw most (the addon, from 1.21.0)"""
+        return self._looks("creatures")
+
+    def boss_displays(self):
+        """encounter -> the look seen most on its boss frames, for bosses the game doesn't name"""
+        return self._looks("encounters")
 
 
 def map_frames(cache):

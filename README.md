@@ -171,6 +171,12 @@ python3 tools/build_data.py --cache cache
 uv run --with numpy --with pillow python3 tools/build_own_maps.py --cache cache --openmap ../openmap
 ```
 
+Карту подземелья, файлы которого зашифрованы, можно снять самому. В игре `/cr mapshots` (Chain Reaction Companion) включает снимки экрана, пока вы идёте по подземелью; затем `tools/stitch_minimap.py` вырезает из них миникарту и склеивает по изображению. Снимки скрипт только читает, и дальше компьютера они не уходят. Готовую картинку можно указать в `tools/own_maps.json` вместо схемы: `"kind": "picture"`, `"file"` и прямоугольник `rect`.
+
+```sh
+uv run --with numpy --with pillow python3 tools/stitch_minimap.py --map 2994
+```
+
 Новые файлы в `Media/Maps` игра видит только после полного перезапуска, `/reload` мало.
 
 Карты OpenMap берутся из ветки `OPENMAP_REF` форка [Danpiel/openmap](https://github.com/Danpiel/openmap) (по умолчанию `feat/boss-markers`, где расставлены боссы): по местам боссов боссы раскладываются по крыльям подземелий, так что сборка из другой ветки разложит их иначе.
