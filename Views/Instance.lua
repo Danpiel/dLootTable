@@ -45,7 +45,7 @@ local function BossIcon(entry, boss)
 end
 
 local function FoldKey(inst, boss)
-	return inst.map .. ":" .. (boss.name or "?")
+	return inst.map .. ":" .. (boss.gameName or boss.name or "?")
 end
 
 local function Folded(inst, boss)
@@ -464,7 +464,7 @@ function Methods:FoldedEntries()
 	end
 	for _, boss in ipairs(inst.bosses) do
 		local items = {}
-		local bossMatches = filter ~= "" and Widgets.Matches(filter, ns.BossName(boss), boss.name)
+		local bossMatches = filter ~= "" and Widgets.Matches(filter, ns.BossName(boss), ns.BossAliases(boss))
 		for i = 1, #boss.loot, 2 do
 			local id = boss.loot[i]
 			if Views.ItemShown(id, bossMatches and "" or filter) then

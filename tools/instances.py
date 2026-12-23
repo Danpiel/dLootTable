@@ -174,7 +174,7 @@ def addon_record(w, x):
         rec["floors"] = x["floors"]
     for b in w["bosses"]:
         br = {"name": b["name"], "loot": [v for t in b["loot"] for v in t]}
-        for src, dst in (("encounter", "enc"), ("lang", "lang"), ("creatures", "npc"), ("portrait", "look"),
+        for src, dst in (("game_name", "gameName"), ("encounter", "enc"), ("lang", "lang"), ("creatures", "npc"), ("portrait", "look"),
                          ("seen", "seen"), ("in_shared", "inShared")):
             if b.get(src):
                 br[dst] = b[src]

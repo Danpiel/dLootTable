@@ -82,7 +82,7 @@ end
 local function PlaceOn(inst, boss, floor)
 	local own = OwnIndex(floor)
 	local places = (own and ns.OwnPlaces or ns.BossPlaces)[inst.map]
-	local place = places and places[boss.name]
+	local place = ns.BossPlace(places, boss)
 	return place and place[1] == (own or floor) and place or nil
 end
 

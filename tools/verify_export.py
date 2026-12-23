@@ -248,10 +248,12 @@ def check_loot(bz, p, d):
                 else:
                     if int(e["MapID"]) != m:
                         p.differs("encounter %d map" % eid, "%s: encounter %d is on map %s, not %d" % (bwhat, eid, e["MapID"], m))
-                    if b["name"] != e["Name_lang"]:
+                    # (a boss the library names as players call it has the game's own name beside: game_name, game_names)
+                    if b.get("game_name", b["name"]) != e["Name_lang"]:
                         p.differs("encounter %d name" % eid, "%s: the game calls encounter %d %r" % (bwhat, eid, e["Name_lang"]))
                     if eid in bz.by_id("DungeonEncounter"):
-                        check_names(bz, p, "encounter %d name" % eid, bwhat, b.get("names"), "DungeonEncounter", "Name_lang", eid)
+                        check_names(bz, p, "encounter %d name" % eid, bwhat,
+                                    dict(b.get("names") or {}, **b.get("game_names") or {}), "DungeonEncounter", "Name_lang", eid)
             for entry in b.get("loot", []):
                 iid = entry[0] if isinstance(entry, list) else entry
                 check_item_ref(bz, p, int(iid), bwhat)
@@ -626,7 +628,7 @@ def check_addon(bz, p, d):
                 else:
                     if not inst.get("world") and int(e["MapID"]) != m:
                         p.differs("encounter %d map" % eid, "%s: encounter %d is on map %s, not %d" % (bwhat, eid, e["MapID"], m))
-                    if b["name"] != e["Name_lang"]:
+                    if b.get("gameName", b["name"]) != e["Name_lang"]:
                         p.differs("encounter %d name" % eid, "%s: the game calls encounter %d %r" % (bwhat, eid, e["Name_lang"]))
             check_look(b.get("look"), bwhat)
             loot = b.get("loot", [])

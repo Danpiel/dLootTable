@@ -171,7 +171,7 @@ function Locate:NextBoss(inst, floor)
 	for _, boss in ipairs(inst.bosses) do
 		if IsBoss(boss) and not (boss.enc and self.killed[boss.enc]) then
 			first = first or boss
-			local place = places[boss.name]
+			local place = ns.BossPlace(places, boss)
 			if floor and place and place[1] == floor then
 				return boss
 			end

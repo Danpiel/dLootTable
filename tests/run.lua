@@ -1650,14 +1650,26 @@ end
 Check(ns.BossName(chill) == (({ ruRU = "Хладовой", deDE = "Frostheuler" })[locale] or "Chillhowl"),
 	"a hotfixed boss EG Link named: " .. ns.BossName(chill))
 -- (the hotfixes in English from raidbots' cache, in Russian from the game's: each language's name)
-Check(not bandalar.lang and ns.BossName(bandalar) == (({ ruRU = "Бандалар Страж Пика", deDE = "Bandalar, Hüter des Gipfels" })[locale]
-	or "Bandalar, Summit Guardian"),
-	"a hotfixed boss: the hotfix's name in the player's language, else English: " .. ns.BossName(bandalar))
+Check(not bandalar.lang and ns.BossName(bandalar) == (({ ruRU = "Бандалар", deDE = "Bandalar, Hüter des Gipfels" })[locale]
+	or "Bandalar"),
+	"a raid boss by the name players call it: " .. ns.BossName(bandalar))
 Check(ns.BossName(sonya) == (locale == "ruRU" and "Соня Священная Тьма" or "Sonya Darkhallow"),
 	"the encounter name in the client locale")
 local sonyaBase = #sonya.loot
 Check(sonyaBase >= 14 and sonya.npc[1] == 259912, "Sonya and her raid drops")
 Check(#gloom.loot >= 12 and gloom.npc[1] == 259913, "hidden boss drops")
+-- (its place on the map and the pins that name it: by the game's own name)
+do
+	local places, hyjal = ns.OwnPlaces[2981], nil
+	for _, inst in ipairs(ns.Instances) do
+		hyjal = inst.map == 2981 and inst or hyjal
+	end
+	Check(ns.BossPlace(places, bandalar), "Bandalar's place on the map, under the game's name")
+	Check(ns.Pins.BossNamed("Bandalar, Summit Guardian", hyjal) == bandalar and ns.Pins.BossNamed("Bandalar", hyjal) == bandalar,
+		"a pin by the game's name or ours")
+	local anara = bossOf[3341]
+	Check(anara.name == "Anara Chillwind" and anara.gameName == "Priestess of the Eclipse", "Anara, the game's Priestess of the Eclipse")
+end
 Check(#bossOf[3485].loot >= 22 and #bossOf[3485].npc >= 2, "one encounter for Ravus and Darlissa")
 
 -- secret values (in an instance or a fight): a tooltip's name, a boss frame's unit, a loot source

@@ -123,7 +123,11 @@ function ns.BossName(boss)
 	elseif boss.shared then
 		return L["Shared loot"]
 	end
-	local name = Localized("boss", boss.enc)
+	-- (the library's first: a few raid bosses go by the name players call them, not the game's own, which
+	-- Data/Names has)
+	local lib = boss.enc and ns.LootLibrary and ns.LootLibrary()
+	local names = lib and lib.names and lib.names.encounter
+	local name = names and names[boss.enc] or Localized("boss", boss.enc)
 	if name then
 		return name
 	end
@@ -133,6 +137,17 @@ function ns.BossName(boss)
 		return ns.NPCName(boss.npc[1], boss.name)
 	end
 	return L[boss.name]
+end
+
+-- the names a boss is looked for by besides its own: English, and the game's own where it goes by another
+-- (Anara Chillwind is the game's Priestess of the Eclipse), English and in the player's language
+function ns.BossAliases(boss)
+	return boss.name, boss.gameName, not boss.trash and not boss.shared and Localized("boss", boss.enc) or nil
+end
+
+-- a boss's place in a map's places (Data/Maps.lua), which are by the game's names
+function ns.BossPlace(places, boss)
+	return places and places[boss.gameName or boss.name]
 end
 
 function ns.EventName(event)

@@ -1372,7 +1372,7 @@ function ns.SearchEntries(filter, go)
 			}
 		end
 		for _, boss in ipairs(inst.bosses) do
-			if not boss.trash and not boss.shared and Widgets.Matches(filter, ns.BossName(boss), boss.name) then
+			if not boss.trash and not boss.shared and Widgets.Matches(filter, ns.BossName(boss), ns.BossAliases(boss)) then
 				places[#places + 1] = {
 					text = ns.BossName(boss),
 					sub = ns.InstanceName(inst),

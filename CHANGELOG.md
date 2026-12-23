@@ -12,6 +12,8 @@
 - Right-clicking a quest uses Polestar's arrow too, when it's there.
 - **The raids' bosses in the order they're fought.** Hyjal Summit goes from Bandalar and the Ancient of Decay to
   the Wild King, the Barrow Deeps from Chillhowl and Elder Tangleclaw to Umbrinoth.
+- **Raid bosses by the names players use:** Bandalar, Sylvestris Dusksong, Anara Chillwind, Elder Minderel, Ravus
+  and Darlissa. The search finds them by the game's own names too (Priestess of the Eclipse).
 
 ## 1.9.1
 

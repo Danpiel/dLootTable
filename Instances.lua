@@ -39,7 +39,7 @@ local KINDS = { rare = true, chest = true, trash = true, shared = true }
 -- the views' fields of a boss and an instance, by the library record's names (rare, chest, trash and
 -- shared: its kind; raid and world: the instance's)
 local BOSS_FIELDS = {
-	name = "name", enc = "encounter", lang = "lang", npc = "creatures", look = "portrait", seen = "seen",
+	name = "name", gameName = "gameName", enc = "encounter", lang = "lang", npc = "creatures", look = "portrait", seen = "seen",
 	inShared = "inShared", loot = "loot",
 }
 local BossMeta = {

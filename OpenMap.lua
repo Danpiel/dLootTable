@@ -392,9 +392,12 @@ local function BossNamed(name, inst)
 	end
 	local folded = Widgets.Fold(name)
 	for _, boss in ipairs(inst.bosses) do
-		if not boss.trash and not boss.shared
-			and (boss.name == name or Widgets.Fold(boss.name) == folded or Widgets.Fold(ns.BossName(boss)) == folded) then
-			return boss
+		if not boss.trash and not boss.shared then
+			local english, game, localized = ns.BossAliases(boss)
+			if english == name or Widgets.Fold(english) == folded or Widgets.Fold(ns.BossName(boss)) == folded
+				or game and Widgets.Fold(game) == folded or localized and Widgets.Fold(localized) == folded then
+				return boss
+			end
 		end
 	end
 end
@@ -548,7 +551,7 @@ function Pins:Update(view, inst)
 		end
 		local places = ns.BossPlaces[inst.map] or {}
 		for order, boss in ipairs(inst.bosses) do
-			local place = places[boss.name]
+			local place = ns.BossPlace(places, boss)
 			if place and place[1] == floor and not pinned[boss] then
 				n = n + 1
 				local pin = OurPin(page, n)
