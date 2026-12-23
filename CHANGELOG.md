@@ -1,5 +1,12 @@
 # dLootTable changelog
 
+## 1.9.1
+
+New raid loot that players saw drop in WoW Forever (EG Link, 2026-12-23):
+
+- **Hyjal Summit**, trash: Formula: Libram of Infusion (279297)
+- **Onyxia's Lair**, Onyxia: Master's Leggings (10252), Green Sack of Gems (17963)
+
 ## 1.9.0
 
 - **Quest chains you can follow.** A dungeon's or holiday's chain is listed once, no longer again under each of
