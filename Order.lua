@@ -2,7 +2,8 @@
 -- Forever's lists), first to last: down the boss list, in the map's numbers, for the boss the window
 -- opens at. A boss the order doesn't name keeps its place after the boss before it; the shared loot,
 -- trash and rares stay at the end, as they were. Instances.lua sorts each instance with it as it makes
--- them from LibForeverLoot's records.
+-- them from LibForeverLoot's records. The raids have no order here: the library lists their bosses in the
+-- order they're fought.
 
 local _, ns = ...
 

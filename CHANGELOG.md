@@ -10,6 +10,8 @@
   was. Without Polestar the button sets a waypoint (TomTom's or the game's): to who gives the quest, or, once
   it's in your log, to who takes it.
 - Right-clicking a quest uses Polestar's arrow too, when it's there.
+- **The raids' bosses in the order they're fought.** Hyjal Summit goes from Bandalar and the Ancient of Decay to
+  the Wild King, the Barrow Deeps from Chillhowl and Elder Tangleclaw to Umbrinoth.
 
 ## 1.9.1
 

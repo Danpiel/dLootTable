@@ -4046,6 +4046,19 @@ end)()
 			deadmines = inst
 		end
 	end
+	-- (the raids': LibForeverLoot's own order, the way through the raid)
+	for name, want in pairs({
+		["Hyjal Summit"] = { 3337, 3344, 3338, 3345, 3346, 3339, 3340, 3341, 3342, 3343, 3347, 3348, 3349 },
+		["The Barrow Deeps"] = { 3491, 3486, 3484, 3489, 3483, 3487, 3485, 3490, 3488 },
+	}) do
+		for _, inst in ipairs(ns.Instances) do
+			if inst.name == name then
+				for i, encounter in ipairs(want) do
+					Check(inst.bosses[i].enc == encounter, name .. ": boss " .. i .. " is encounter " .. encounter .. ", not " .. tostring(inst.bosses[i].enc))
+				end
+			end
+		end
+	end
 	local at = {}
 	for i, boss in ipairs(deadmines.bosses) do
 		at[boss.name] = i
