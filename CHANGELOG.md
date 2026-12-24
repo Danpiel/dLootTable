@@ -1,5 +1,9 @@
 # dLootTable changelog
 
+## 1.10.2
+
+Fresh loot, chances and drops: LibForeverLoot 2026.12.24.4.
+
 ## 1.10.1
 
 - **The Barrow Deeps: the loot of the bosses' chests.** Del'lynar Songwood: Gloves of Distant Self, Riftbite,
