@@ -1620,7 +1620,7 @@ do
 				Check(type(boss.name) == "string" and boss.name ~= "", "a boss with a name in " .. inst.name)
 				Check(boss.enc or boss.npc or inst.world, "a boss is an encounter or a creature: " .. what)
 				local loot = #(boss.loot or {}) > 0 or boss.inShared
-				-- (a listed one may have loot by now: the Raid loot workflow tests the data it rebuilt, ahead
+				-- (a listed one may have loot by now: the Library data workflow tests the data it rebuilt, ahead
 				-- of the list, and failed on Del'lynar Songwood's from AllTheThings; off the list once the
 				-- committed data has it)
 				Check(loot or lootless[key], "a boss's loot table (or its loot in the Shared loot): " .. what)

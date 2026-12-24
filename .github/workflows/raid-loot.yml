@@ -1,27 +1,28 @@
-# Twice a day: whether LibForeverLoot, where the addon's dungeons and their loot come from (Instances.lua;
-# the packager embeds its newest release, .pkgmeta), has loot of the raids' bosses that the last release
-# of dLootTable didn't ship (the library that release embedded, or for a release from before the loot
-# came from the library, its own Data/Instances.lua): items players saw drop in WoW Forever (EG Link).
-# The library's workflow releases new data at 4:47, 12:47 and 20:47 UTC; a run follows the first two.
-# When there is such loot, it builds the addon's own data again from its sources (tools/fetch_sources.sh,
+# Each new release of LibForeverLoot, where the addon's dungeons and their loot come from (Instances.lua; the
+# packager embeds its newest release, .pkgmeta), becomes a release of dLootTable: the next patch version, with
+# the new raid loot in its notes. The library's release starts this workflow at once when its repository has
+# the secret DLOOTTABLE_TOKEN (its release.yml); the schedule looks every ten minutes besides (GitHub starts
+# scheduled runs late at times).
+#
+# With a new release it builds the addon's own data again from its sources (tools/fetch_sources.sh,
 # tools/build_data.py), keeps of it only Data/Instances.lua (what the addon adds to the library's loot)
 # and Data/Items.lua (the new items' names and quality), commits that as the next patch version
 # (tools/bump_for_loot.sh), tags it and starts the release on that tag (release.yml), which embeds the
-# library's newest release. The other data files and the dungeons' new loot wait for a release made by
-# hand.
+# library's newest release. The other data files wait for a release made by hand.
 #
 # A library that lost a raid or a raid's boss the last release had (tools/new_loot.lua) releases
 # nothing and fails the run, so that it gets looked at. So does an addon build whose data differs from
 # WoW Forever's own tables in a way the committed data doesn't (tools/verify_export.py: the client
-# build's tables and the server's hotfixes).
+# build's tables and the server's hotfixes), and one the tests fail. The schedule tries a library release
+# that failed again the next day, or once main has changed, not every ten minutes; a run by hand always tries.
 #
 # A tag pushed with the workflow's own token starts no workflow, but a workflow_dispatch does: the
 # release is started that way. Run it by hand from the Actions tab (Run workflow) to check now.
-name: Raid loot
+name: Library data
 
 on:
   schedule:
-    - cron: "47 5,13 * * *"
+    - cron: "3-59/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -39,33 +40,70 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Lua 5.1
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
-
-      - name: Find the loot of the last release and LibForeverLoot's newest
+      - name: Look for a LibForeverLoot release the addon's last one hasn't
         id: lib
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'dLootTable-*.zip' --dir "$RUNNER_TEMP/released"
+          # (a version tagged but not out yet, or whose release failed: no other on top of it)
+          mine=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          newest=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [[ $newest != "$mine" ]]; then
+            echo "$newest is tagged but not released yet: nothing to do until it is." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release download "$mine" --repo "$GITHUB_REPOSITORY" --pattern 'dLootTable-*.zip' --dir "$RUNNER_TEMP/released"
           unzip -q "$RUNNER_TEMP"/released/dLootTable-*.zip -d "$RUNNER_TEMP/released"
-          # (the library the last release embedded; before the loot came from it, the addon's own data)
-          old="$RUNNER_TEMP/released/dLootTable/Libs/LibForeverLoot/Data/Instances.lua"
-          [[ -f $old ]] || old="$RUNNER_TEMP/released/dLootTable/Data/Instances.lua"
-          echo "old=$old" >> "$GITHUB_OUTPUT"
+          lib="$RUNNER_TEMP/released/dLootTable/Libs/LibForeverLoot"
+          embedded=$(tr -d '\r' < "$lib/LibForeverLoot.toc" | awk -F': *' '/^## Version:/ { print $2; exit }')
           # (on its own line: inside the echo a failure wouldn't stop the step)
           tag=$(gh release view --repo Danpiel/LibForeverLoot --json tagName --jq .tagName)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "dLootTable $mine has LibForeverLoot $embedded; the newest is $tag." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ $tag != "v$embedded" ]]; then
+            {
+              echo "old=$lib/Data/Instances.lua"
+              echo "tag=$tag"
+              echo "tried=tried-$tag-$GITHUB_SHA-$(date -u +%Y-%m-%d)"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Whether the schedule tried this release already
+        id: tried
+        if: steps.lib.outputs.tag != '' && github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: .tried
+          key: ${{ steps.lib.outputs.tried }}
+          lookup-only: true
+
+      - name: Go on or not
+        id: go
+        if: steps.lib.outputs.tag != '' && steps.tried.outputs.cache-hit != 'true'
+        run: |
+          echo "yes=true" >> "$GITHUB_OUTPUT"
+          date -u > .tried
+
+      - name: Remember the try
+        if: steps.go.outputs.yes == 'true' && github.event_name == 'schedule'
+        uses: actions/cache/save@v4
+        with:
+          path: .tried
+          key: ${{ steps.lib.outputs.tried }}
+
+      - name: Install Lua 5.1
+        if: steps.go.outputs.yes == 'true'
+        run: rm -f .tried && sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
 
       - name: Check out LibForeverLoot's newest release
+        if: steps.go.outputs.yes == 'true'
         uses: actions/checkout@v7
         with:
           repository: Danpiel/LibForeverLoot
           ref: ${{ steps.lib.outputs.tag }}
           path: Libs/LibForeverLoot
 
-      - name: Look for new raid loot
-        id: loot
+      - name: Look for lost raids and bosses
+        if: steps.go.outputs.yes == 'true'
         env:
           OLD: ${{ steps.lib.outputs.old }}
           TAG: ${{ steps.lib.outputs.tag }}
@@ -80,25 +118,17 @@ jobs:
             echo "::error::LibForeverLoot $TAG lost raids or raid bosses the last release has: nothing released. Check the library's data."
             exit 1
           fi
-          {
-            echo "## New raid loot (LibForeverLoot $TAG)"
-            echo
-            if [[ -s $RUNNER_TEMP/new-loot.md ]]; then cat "$RUNNER_TEMP/new-loot.md"; else echo "None today."; fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [[ -s $RUNNER_TEMP/new-loot.md ]]; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Pick the newest client build
         id: build
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         run: |
           # (on its own line: inside the echo a failure wouldn't stop the step)
           build=$(python3 tools/sources.py newest-build cache)
           echo "build=$build" >> "$GITHUB_OUTPUT"
 
       - name: Keep the game's tables between runs
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache@v4
         with:
           path: cache/db2
@@ -108,7 +138,7 @@ jobs:
             db2-
 
       - name: Build the addon's own data
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         run: |
           bash tools/fetch_sources.sh cache
           python3 tools/build_data.py --cache cache --build "${{ steps.build.outputs.build }}"
@@ -122,21 +152,21 @@ jobs:
             > "$RUNNER_TEMP/new-loot.md"
 
       - name: Check out LibForeverProfessions (the professions' recipes) for the tests
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         uses: actions/checkout@v7
         with:
           repository: Danpiel/LibForeverProfessions
           path: Libs/LibForeverProfessions
 
       - name: Check out LibForeverFactions (the factions and their rewards) for the tests
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         uses: actions/checkout@v7
         with:
           repository: Danpiel/LibForeverFactions
           path: Libs/LibForeverFactions
 
       - name: Check the new data against WoW Forever's own tables
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         run: |
           # (what the committed data differs in too is known: listed, but only the rest stops it)
           mkdir -p "$RUNNER_TEMP/committed"
@@ -148,19 +178,20 @@ jobs:
           exit $status
 
       - name: Commit, tag and start the release
-        if: steps.loot.outputs.found == 'true' && github.ref == 'refs/heads/main'
+        if: steps.go.outputs.yes == 'true' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.lib.outputs.tag }}
         run: |
           lua5.1 tests/run.lua enUS
           lua5.1 tests/run.lua ruRU
           lua5.1 tests/run.lua enUS plain
           lua5.1 tests/run.lua deDE plain
-          version=$(bash tools/bump_for_loot.sh "$RUNNER_TEMP/new-loot.md")
+          version=$(bash tools/bump_for_loot.sh "$RUNNER_TEMP/new-loot.md" "${TAG#v}")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Data/Instances.lua Data/Items.lua dLootTable.toc CHANGELOG.md
-          git commit -q -m "New raid loot: $version" -m "$(cat "$RUNNER_TEMP/new-loot.md")"
+          git commit -q -m "LibForeverLoot ${TAG#v}: $version" -m "$(cat "$RUNNER_TEMP/new-loot.md")"
           git tag "v$version"
           git push --atomic origin HEAD:main "refs/tags/v$version"
           gh workflow run release.yml --ref "v$version"

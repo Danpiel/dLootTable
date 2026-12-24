@@ -8,7 +8,7 @@
 # the game itself is inconsistent there, run it again with allow_differences:
 # gh workflow run release.yml --ref v1.0.0 -f allow_differences=true
 #
-# It also runs by workflow_dispatch on a tag: the daily raid-loot workflow starts it that way (a tag
+# It also runs by workflow_dispatch on a tag: the workflow for new library data (raid-loot.yml) starts it that way (a tag
 # pushed with a workflow's own token starts no workflow), and so can you, for a tag whose release failed:
 # gh workflow run release.yml --ref v1.0.0
 #

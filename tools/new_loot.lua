@@ -1,11 +1,11 @@
--- Compares the dungeons' loot of two builds for the daily raid-loot workflow
+-- Compares the dungeons' loot of two builds for the workflow that releases new library data
 -- (.github/workflows/raid-loot.yml): the one the last release shipped and LibForeverLoot's newest.
 -- Each is a Data/Instances.lua: LibForeverLoot's (lib.instances), or dLootTable's own from a release
 -- before its loot came from the library (ns.Instances).
 --
---   stdout: the items the raids' bosses drop in the new build that they didn't in the old one, as
---           markdown lines for CHANGELOG.md; empty when there are none. Chances that only moved
---           and the rest of the dungeons don't count.
+--   stdout: the items the raids' bosses have in the new build that they hadn't in the old one, their
+--           chances known or not, as markdown lines for CHANGELOG.md; empty when there are none.
+--           Chances that only moved and the rest of the dungeons don't count.
 --   stderr: what the new build lost of the raids: a raid, or a boss from one. The workflow releases
 --           nothing then: a build that differs like that wants a look first. A raid's shared loot is
 --           no loss when all of it is on the raid's bosses now. (The dungeons' losses
@@ -139,7 +139,7 @@ for _, inst in ipairs(new) do
 			local added = {}
 			for i = 1, #boss.loot, 2 do
 				local id = boss.loot[i]
-				if not had[id] and boss.loot[i + 1] > 0 then
+				if not had[id] then
 					added[#added + 1] = names[id] and ("%s (%d)"):format(names[id], id) or ("item %d"):format(id)
 				end
 			end

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# The daily raid-loot workflow's release (.github/workflows/raid-loot.yml): the next patch version
+# The release of a new LibForeverLoot (.github/workflows/raid-loot.yml): the next patch version
 # in dLootTable.toc (past any tag that has it already) and its section at the top of CHANGELOG.md,
-# listing the new loot. Prints the version. Run from the repository root.
+# naming the library's version and listing the raids' new loot (the file may be empty). Prints the version. Run
+# from the repository root.
 #
-#   tools/bump_for_loot.sh <new-loot.md> [date]
+#   tools/bump_for_loot.sh <new-loot.md> <LibForeverLoot version>
 set -euo pipefail
 
 notes=$1
-day=${2:-$(date -u +%Y-%m-%d)}
+library=$2
 
 version=$(tr -d '\r' < dLootTable.toc | awk -F': *' '/^## Version:/ { print $2; exit }')
 IFS=. read -r major minor patch _ <<< "$version"
@@ -26,9 +27,13 @@ sed -i "s/^## Version: .*/## Version: $next/" dLootTable.toc
 	echo
 	echo "## $next"
 	echo
-	echo "New raid loot that players saw drop in WoW Forever (EG Link, $day):"
-	echo
-	cat "$notes"
+	echo "Fresh loot, chances and drops: LibForeverLoot $library."
+	if [[ -s $notes ]]; then
+		echo
+		echo "New raid loot:"
+		echo
+		cat "$notes"
+	fi
 	tail -n +2 CHANGELOG.md
 } > CHANGELOG.md.new
 mv CHANGELOG.md.new CHANGELOG.md
