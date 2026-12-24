@@ -1,5 +1,12 @@
 # dLootTable changelog
 
+## 1.10.1
+
+- **The Barrow Deeps: the loot of the bosses' chests.** Del'lynar Songwood: Gloves of Distant Self, Riftbite,
+  Parallax, The Uncertain Circle, Paradox Band and Bracers of Elsewhere (listed under Sonya before). Sonya
+  Darkhallow: Buriza-Do Kyanon, Footpads of Final Judgment, Warden's Resolve and Hunter's Trophy.
+- The rest of the loot as players saw it drop up to 2026-12-24.
+
 ## 1.10.0
 
 - **Two buttons on every quest.** One shows under the quest who gives it and who takes it, with zone and
