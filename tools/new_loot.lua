@@ -7,7 +7,8 @@
 --           markdown lines for CHANGELOG.md; empty when there are none. Chances that only moved
 --           and the rest of the dungeons don't count.
 --   stderr: what the new build lost of the raids: a raid, or a boss from one. The workflow releases
---           nothing then: a build that differs like that wants a look first. (The dungeons' losses
+--           nothing then: a build that differs like that wants a look first. A raid's shared loot is
+--           no loss when all of it is on the raid's bosses now. (The dungeons' losses
 --           LibForeverLoot's own workflow stops on; their shared loot differs from the addon's own
 --           data of the releases before the library, which QuestieDB's traces made.)
 --
@@ -94,6 +95,23 @@ end
 local oldInstances = Index(old, InstanceKey)
 local newInstances = Index(new, InstanceKey)
 
+-- whether every item of a list is on another list of the instance: the shared loot, once a source says
+-- whose each item is
+local function Moved(boss, inst)
+	local now = {}
+	for _, b in ipairs(inst.bosses) do
+		for id in pairs(Items(b)) do
+			now[id] = true
+		end
+	end
+	for id in pairs(Items(boss)) do
+		if not now[id] then
+			return false
+		end
+	end
+	return true
+end
+
 -- what the new build lost of the raids
 for _, inst in ipairs(old) do
 	local now = newInstances[InstanceKey(inst)]
@@ -104,7 +122,7 @@ for _, inst in ipairs(old) do
 	else
 		local bosses = Index(now.bosses, BossKey)
 		for _, boss in ipairs(inst.bosses) do
-			if not bosses[BossKey(boss)] then
+			if not bosses[BossKey(boss)] and not (boss.shared and Moved(boss, now)) then
 				io.stderr:write(("boss gone from %s: %s\n"):format(inst.name, BossLabel(boss)))
 			end
 		end
