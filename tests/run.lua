@@ -1468,7 +1468,20 @@ local khalith = bossOf[3489]
 Check(khalith and khalith.npc and khalith.npc[1] == 259902 and khalith.name == "Khalith the Dreadspinner"
 	and has(khalith, 278934),
 	"a boss AllTheThings lists, now one of the client's encounters too")
-Check(#hyjal.bosses == 15 and #barrow.bosses >= 7, "no boss twice: " .. #hyjal.bosses .. ", " .. #barrow.bosses)
+-- (Hyjal's thirteen bosses and its trash; its Shared loot aside, there only while some has no known boss)
+do
+	local hyjalLists = 0
+	for _, boss in ipairs(hyjal.bosses) do
+		hyjalLists = hyjalLists + (boss.shared and 0 or 1)
+	end
+	Check(hyjalLists == 14 and #barrow.bosses >= 7, "no boss twice: " .. hyjalLists .. ", " .. #barrow.bosses)
+	-- (raid bosses whose loot is in a chest, which AllTheThings lists apart from them: RAID_CHESTS)
+	local dellynar, sonya = bossOf[3487], bossOf[3490]
+	Check(dellynar and has(dellynar, 278971) and has(dellynar, 278943) and has(dellynar, 278940),
+		"Del'lynar's loot, out of Del'lynar's Effects")
+	Check(sonya and has(sonya, 278957) and has(sonya, 269027) and not has(sonya, 278943),
+		"Sonya Darkhallow's loot, out of the Cache of the Warden")
+end
 -- (the trash's loot AtlasLoot lists and few have seen drop: Rootsilk Cuffs, Barrow Bastion)
 do
 	local trash
@@ -1493,7 +1506,7 @@ do
 		end
 		Check(lists == 1, "Hyjal's " .. item .. " in one list, of a boss or the Shared loot: " .. lists)
 	end
-	Check(shared and #shared.loot > 0, "Hyjal's loot of no known boss in its Shared loot")
+	Check(not shared or #shared.loot > 0, "Hyjal's Shared loot isn't an empty list")
 	-- (AllTheThings has Basaltus and what he and Vaelorian drop under the Council of Thorns: ATT_MOVED)
 	local battalion, council = bossOf[3339], bossOf[3347]
 	local function fights(boss, npc)

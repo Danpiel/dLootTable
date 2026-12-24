@@ -162,6 +162,13 @@ HOT_ENCOUNTER_CREATURES = {
     3490: [259912],
     3488: [259913],
 }
+# The chests a raid boss's loot is in rather than on its corpse, by their object IDs, as AllTheThings
+# lists them apart from the boss: Del'lynar's Effects (the object's own data in the game's cache names
+# encounter 3487) and Sonya Darkhallow's Cache of the Warden (her glaive, signet and the leggings' tokens).
+RAID_CHESTS = {
+    3487: [665113],
+    3490: [651023],
+}
 # Supplemental encounter-to-item evidence, 2026-12-18. IDs only, no estimated rates.
 # https://www.method.gg/wow-forever/all-wow-forever-phase-1-raid-loot-hyjal-summit-the-barrow-deeps-and-onyxias-lair
 # https://umbralmarket.com/forever/guides/barrow-deeps/ravus-and-darlissa
@@ -182,7 +189,7 @@ RAID_DROPS = {
     3485: [278916, 278964, 278965, 278966, 278967, 278968, 278969, 279034, 279035, 279036, 279498],
     3487: [278937, 278941, 278975],
     3488: [278913, 278946, 278988, 278985, 278951, 278924],
-    3490: [269027, 278943, 278977, 278981, 279037, 279038, 279039],
+    3490: [269027, 278977, 278981, 279037, 279038, 279039],
 }
 
 # Forever Drop Tables contributors and Everloot contributors, CC BY-SA 4.0.
@@ -1545,6 +1552,8 @@ class Builder:
             npcs.update(with_loot or (old or ids)[:3])
         for o in ENCOUNTER_OBJECTS.get(name, []):
             objs.update(self.obj_by_name.get(o.lower(), []))
+        chests = RAID_CHESTS.get(enc, [])
+        objs.update(chests)
         # AllTheThings' boss: its creatures where the game's data names none (a hotfixed encounter). Its
         # e() is the encounter's ID in WoW Forever's own instances (listed under the game's map) but the
         # encounter journal's in the classic ones (Lord Pythas' 476 is Malor's encounter): the same boss by
@@ -1582,6 +1591,7 @@ class Builder:
         # (AllTheThings' list of its loot, and what it says several bosses drop, those of them or any of its
         # instance's: the items no one has seen drop from it yet, their chances not known)
         own = (att["items"] if items is None else items) if att else []
+        own = own + [i for o in chests for i in (self.att_chests.get(o) or {"items": []})["items"] if i not in own]
         common = [i for f, i, cr in self.att_common
                   if (set(cr) & npcs if cr else bool(att and att["top"] and att["file"] == f))]
         listed = [i for i in dict.fromkeys(own + common) if self.keep_item(i, 0, 0, mid, listed=True)]
