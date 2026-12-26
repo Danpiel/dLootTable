@@ -1,5 +1,9 @@
 # dLootTable changelog
 
+## 1.10.5
+
+Fresh loot, chances and drops: LibForeverLoot 2026.12.26.
+
 ## 1.10.4
 
 Fresh loot, chances and drops: LibForeverLoot 2026.12.25.2.
