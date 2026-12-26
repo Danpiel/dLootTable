@@ -1527,8 +1527,14 @@ class Builder:
 
     def place_own(self, mid, b):
         """The boss on the addon's own map of its dungeon (tools/own_maps.json: the part of the world its
-        picture shows): the middle of where players fought it."""
+        picture shows): the middle of where players fought it, or the place set by hand there."""
         own = self.own_maps["own"].get(str(mid))
+        hand = own and own.get("bosses", {}).get(b["name"])
+        if hand:
+            i, e, s = hand
+            w0, n0, e0, s0 = own["floors"][i - 1]["rect"]
+            self.own_places[mid][b["name"]] = (i, round((e - w0) / (e0 - w0), 4), round((s - n0) / (s0 - n0), 4))
+            return
         pts = self.boss_points(mid, b) if own and not b.get("trash") and not b.get("shared") else []
         if not pts:
             return
@@ -3656,7 +3662,7 @@ class Builder:
             lines.append("ns.OwnMaps = {")
             for m, own in sorted(self.own_maps["own"].items(), key=lambda t: int(t[0])):
                 recs = [dict({"art": "own_%s_%d" % (m, i)}, **{k: v for k, v in
-                             (("name", f.get("name")), ("sketch", f["kind"] == "sketch" or None)) if v})
+                             (("name", f.get("name")), ("area", f.get("area")), ("sketch", f["kind"] == "sketch" or None)) if v})
                         for i, f in enumerate(own["floors"], 1) if os.path.exists(os.path.join(art, "own_%s_%d.blp" % (m, i)))]
                 if recs:
                     lines.append("\t[%s] = %s," % (m, luaout.value(recs)))

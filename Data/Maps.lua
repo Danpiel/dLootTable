@@ -185,7 +185,7 @@ ns.OwnMaps = {
 	[2999] = { { art = "own_2999_1" } },
 	[3001] = { { art = "own_3001_1", sketch = true } },
 	[3039] = { { art = "own_3039_1", sketch = true } },
-	[3052] = { { art = "own_3052_1", sketch = true } },
+	[3052] = { { area = 17179, art = "own_3052_1", name = "Shimmering Cavern" }, { area = 17181, art = "own_3052_2", name = "Vor'danar Prison" } },
 	[3065] = { { art = "own_3065_1" } },
 }
 
@@ -199,6 +199,6 @@ ns.OwnPlaces = {
 	[2999] = { Bjork = { 1, 0.3536, 0.1985 }, ["Rath'mael"] = { 1, 0.4128, 0.598 }, ["The Abandoned"] = { 1, 0.3552, 0.4681 }, ["The Butcher"] = { 1, 0.5952, 0.7007 }, ["Viktor the Vile"] = { 1, 0.3189, 0.6435 }, Witherfang = { 1, 0.7378, 0.3241 } },
 	[3001] = { Bolt = { 1, 0.4639, 0.7891 }, Cinder = { 1, 0.1433, 0.7623 }, ["Direhorn Matriarch"] = { 1, 0.9535, 0.6789 }, Nanaya = { 1, 0.812, 0.6727 }, ["Ravasaur Hunters"] = { 1, 0.8223, 0.456 }, Snowtalon = { 1, 0.0745, 0.1652 }, Thunderhoof = { 1, 0.6824, 0.8358 }, Titanosaur = { 1, 0.1758, 0.4977 }, Venomridge = { 1, 0.4422, 0.7881 }, Vitrix = { 1, 0.5567, 0.3325 } },
 	[3039] = { ["Bossman Toof"] = { 1, 0.728, 0.4654 }, ["Handler Ashka"] = { 1, 0.7753, 0.579 }, ["Nar'gurk"] = { 1, 0.3918, 0.6462 }, ["Overseer Mugg"] = { 1, 0.8409, 0.0632 }, ["Slavecrusher Grox"] = { 1, 0.276, 0.8504 }, ["Twilight Commander Zarmok"] = { 1, 0.4382, 0.8689 } },
-	[3052] = { Amethrax = { 1, 0.6728, 0.5265 }, Chillhowl = { 1, 0.5574, 0.4959 }, ["Elder Tangleclaw"] = { 1, 0.7431, 0.8995 }, ["Khalith the Dreadspinner"] = { 1, 0.5151, 0.057 }, ["Well of Sorrow"] = { 1, 0.3246, 0.2874 } },
+	[3052] = { Amethrax = { 1, 0.6563, 0.4483 }, Chillhowl = { 1, 0.5619, 0.4832 }, ["Del'lynar Songwood"] = { 2, 0.3439, 0.3289 }, ["Elder Tangleclaw"] = { 1, 0.6956, 0.8244 }, ["Khalith the Dreadspinner"] = { 1, 0.5123, 0.0805 }, ["Sonya Darkhallow"] = { 2, 0.6941, 0.1918 }, ["Torment of the Sayaad"] = { 2, 0.3632, 0.9162 }, ["Well of Sorrow"] = { 1, 0.3338, 0.2717 } },
 	[3065] = { ["Durgen Dirgehammer"] = { 1, 0.4098, 0.1478 }, ["Faldrim Anvilmar"] = { 1, 0.4112, 0.6835 }, Infurnus = { 1, 0.6648, 0.51 }, Plunder = { 1, 0.4224, 0.5378 } },
 }

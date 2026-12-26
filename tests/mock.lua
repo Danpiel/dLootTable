@@ -892,6 +892,10 @@ C_Map = Namespace({
 	GetMapInfo = function(id)
 		return { mapID = id, name = "Map " .. id }
 	end,
+	-- (a test's own zones: Mock.areas[id] = its name)
+	GetAreaInfo = function(id)
+		return Mock.areas and Mock.areas[id]
+	end,
 	CanSetUserWaypointOnMap = function()
 		return true
 	end,

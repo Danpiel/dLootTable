@@ -136,8 +136,12 @@ function MapView.HasPlace(inst, boss)
 	return false
 end
 
+-- (area: the floor's zone, named by the client in the player's language)
 local function FloorName(inst, record)
-	local name = record.name or ns.InstanceName(inst)
+	local ok, area = pcall(function()
+		return record.area and C_Map.GetAreaInfo(record.area)
+	end)
+	local name = ok and area and area ~= "" and area or record.name or ns.InstanceName(inst)
 	return record.sketch and ("%s: %s"):format(name, L["Sketch"]) or name
 end
 

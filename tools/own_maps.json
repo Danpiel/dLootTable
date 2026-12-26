@@ -1,5 +1,5 @@
 {
- "about": "Maps of WoW Forever's own dungeons (tools/build_own_maps.py, tools/build_data.py). own: the addon's own pictures, their rect in world yards [west, north, east, south] with east = -y and south = -x, 3:2; kind minimap: the game's minimap pictures, sketch: drawn from where creatures and players were. drawn: for a floor of the maps OpenMap ships, points that are on both, [world x, world y, across, down] (0..1), which place the bosses it has no place for. places: bosses set by hand on those maps, where the drawing isn't to scale, [floor, across, down], by where they're fought. floors: a boss seen at a point that several floors' pictures cover: the one with a room there.",
+ "about": "Maps of WoW Forever's own dungeons (tools/build_own_maps.py, tools/build_data.py). own: the addon's own pictures, their rect in world yards [west, north, east, south] with east = -y and south = -x, 3:2; kind minimap: the game's minimap pictures, sketch: drawn from where creatures and players were, picture: file, made of a player's screenshots (tools/stitch_minimap.py); name: a floor's, area: its zone's ID, for its name in the player's language; bosses: [floor, east, south], where floors lie over one another, from a combat log of the fights. drawn: for a floor of the maps OpenMap ships, points that are on both, [world x, world y, across, down] (0..1), which place the bosses it has no place for. places: bosses set by hand on those maps, where the drawing isn't to scale, [floor, across, down], by where they're fought. floors: a boss seen at a point that several floors' pictures cover: the one with a room there.",
  "floors": {
   "33": {"Deathsworn Captain": 7},
   "229": {"Ghok Bashguud": 3, "Spirestone Battle Lord": 3, "Solakar Flamewreath": 6},
@@ -97,10 +97,30 @@
    "name": "The Barrow Deeps",
    "floors": [
     {
-     "kind": "sketch",
-     "rect": [-1048, -1281, 397, -318]
+     "kind": "picture",
+     "name": "Shimmering Cavern",
+     "area": 17179,
+     "file": "tools/maps/3052_1.png",
+     "rect": [-1123.5, -1299.5, 507.5, -212]
+    },
+    {
+     "kind": "picture",
+     "name": "Vor'danar Prison",
+     "area": 17181,
+     "file": "tools/maps/3052_2.png",
+     "rect": [-265.5, -1209.9, 774, -516.9]
     }
-   ]
+   ],
+   "bosses": {
+    "Well of Sorrow": [1, -579, -1004],
+    "Khalith the Dreadspinner": [1, -288, -1212],
+    "Amethrax": [1, -53, -812],
+    "Elder Tangleclaw": [1, 11, -403],
+    "Chillhowl": [1, -207, -774],
+    "Del'lynar Songwood": [2, 92, -982],
+    "Torment of the Sayaad": [2, 112, -575],
+    "Sonya Darkhallow": [2, 456, -1077]
+   }
   },
   "3065": {
    "name": "Hall of Thanes",

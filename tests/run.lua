@@ -1904,6 +1904,22 @@ do
 	map:SetInstance(alcaz)
 	Check(map.shownPins == 5 and map.credit:GetText() == ns.L["Drawn from where players fought: the game has no map of it."],
 		"Alcaz Prison: a sketch that says so, its five bosses on it")
+	-- (The Barrow Deeps, from a player's screenshots: two floors, one over the other)
+	map:SetInstance(barrow)
+	local here = {}
+	for _, boss in ipairs(barrow.bosses) do
+		if map:ShowBoss(boss) then
+			here[map.index] = (here[map.index] or 0) + 1
+		end
+	end
+	Check(#map.floors == 2 and here[1] == 5 and here[2] == 3 and (map.credit:GetText() or "") == "",
+		"The Barrow Deeps: the caverns with five bosses, the prison under them with three")
+	Mock.areas = { [17181] = "Темница Вор'данар" }
+	map:SetInstance(barrow)
+	local first, second = map.floorList.items[1].text, map.floorList.items[2].text
+	Check(first:find("^Shimmering Cavern  .*%(5%)") and second:find("^Темница Вор'данар  .*%(3%)"),
+		"its floors by the client's names of their zones: " .. first .. ", " .. second)
+	Mock.areas = nil
 	map:SetInstance(deadmines)
 	Check(#map.floors > 0 and (map.credit:GetText() or "") == "", "the game's own map: there without OpenMap, nobody credited")
 	local art = ns.DungeonMaps[deadmines.map][map.floors[map.index]].art
