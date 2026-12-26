@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # tools/stitch_minimap.py: a walk over a known picture, "photographed" as the game would (a screenshot
 # with the round minimap in its corner, the player's arrow in its middle, the light changing), comes back
-# as that picture. Needs numpy and Pillow; without them there is nothing to test.
+# as that picture; with a combat log of it, at its place in the world. Needs numpy and Pillow; without them there is nothing to test.
 #
 # usage: python3 tests/test_stitch.py
 import contextlib
@@ -34,11 +34,11 @@ class Stitch(unittest.TestCase):
             d.rectangle([int(x), int(y), int(x + w), int(y + h)], fill=tuple(int(v) for v in rng.integers(40, 200, 3)), outline=(230, 220, 190))
         return img
 
-    def test_walk(self):
-        wow, world = tempfile.mkdtemp(), self.world()
+    def photograph(self, world, path, walk=lambda i: 5):
+        """a game's folder with a screenshot and a note of every step"""
+        wow = tempfile.mkdtemp()
         os.makedirs(os.path.join(wow, "Screenshots"))
         os.makedirs(os.path.join(wow, "WTF", "Account", "X", "SavedVariables"))
-        path = [(150 + 32 * i, 150) for i in range(12)] + [(502, 150 + 32 * i) for i in range(1, 7)]
         rows = []
         for i, (x, y) in enumerate(path):
             at = "122226_1000%02d" % (i * 3)
@@ -53,11 +53,17 @@ class Stitch(unittest.TestCase):
             # (the file is written a second after the shot was asked for)
             shot.save(os.path.join(wow, "Screenshots", "WoWScrnShot_122226_1000%02d.jpg" % (i * 3 + 1)), quality=92)
             rect = [(W - SIZE - 10) / W, 10 / H, (W - 10) / W, (SIZE + 10) / H]
-            rows.append('{\n["at"] = "%s",\n["walk"] = 5,\n["rect"] = {\n%s},\n["instance"] = 2994,\n["name"] = "Alcaz \\"Prison\\"",\n'
-                        '["radius"] = %d,\n%s},' % (at, "".join("%r, -- [%d]\n" % (v, k) for k, v in enumerate(rect, 1)), RADIUS,
-                                                    '["moved"] = 17,\n' if i else ""))
+            rows.append('{\n["at"] = "%s",\n["walk"] = %d,\n["rect"] = {\n%s},\n["instance"] = 2994,\n["name"] = "Alcaz \\"Prison\\"",\n'
+                        '["radius"] = %d,\n%s},' % (at, walk(i), "".join("%r, -- [%d]\n" % (v, k) for k, v in enumerate(rect, 1)), RADIUS,
+                                                    '["moved"] = 17,\n' if i and walk(i) == walk(i - 1) else ""))
         with open(os.path.join(wow, "WTF", "Account", "X", "SavedVariables", "ChainReactionCompanion.lua"), "w", newline="\n") as f:
             f.write("ChainReactionCompanionDB = {\n}\nChainReactionCompanionMapShots = {\n[\"on\"] = false,\n[\"shots\"] = {\n%s\n},\n}\n" % "\n".join(rows))
+        return wow
+
+    def test_walk(self):
+        path = [(150 + 32 * i, 150) for i in range(12)] + [(502, 150 + 32 * i) for i in range(1, 7)]
+        world = self.world()
+        wow = self.photograph(world, path)
         noted = stitch.shots(wow)
         self.assertEqual(len(noted), len(path))
         with contextlib.redirect_stdout(io.StringIO()):
@@ -74,6 +80,52 @@ class Stitch(unittest.TestCase):
         self.assertGreater(np.corrcoef(out[..., :3].mean(-1)[seen], real.mean(-1)[seen])[0, 1], 0.8)
         if os.environ.get("PREVIEW"):
             stitch.join(joined[0][3]).save(os.environ["PREVIEW"])
+
+    def test_log(self):
+        """two walks, a loading screen between them, and the combat log's places of the player: one picture, at
+        its place in the world"""
+        path = [(150 + 32 * i, 150) for i in range(8)] + [(550, 380 - 32 * i) for i in range(8)]
+        world = self.world()
+        wow = self.photograph(world, path, lambda i: 5 if i < 8 else 6)
+        rng, lines = np.random.default_rng(1), []
+        os.makedirs(os.path.join(wow, "Logs"))
+        lines.append('12/22/2026 10:00:00.0002  ZONE_CHANGE,2994,"Alcaz Prison",1')
+        for i, (x, y) in enumerate(path):
+            # (the world's pixel (0, 0) lies 300 yards east and 1000 yards north of the instance's middle)
+            east, south = 300 + x / 2 + rng.uniform(-3, 3), -1000 + y / 2 + rng.uniform(-3, 3)
+            t = "12/22/2026 10:00:%02d.4992" % (i * 3)
+            who = 'Player-1-0A,"Me-Realm-EU",0x511,0x80000000'
+            if i % 3 != 1:
+                lines.append('%s  SPELL_CAST_SUCCESS,%s,0000000000000000,nil,0x80000000,0x80000000,768,"Cat Form",0x1,Player-1-0A,'
+                             '0000000000000000,2374,4368,563,200,1432,0,0,0,3,0,100,0,%.2f,%.2f,0,4.3185,61' % (t, who, -south, -east))
+            # (another player's place, which isn't ours)
+            lines.append('%s  SPELL_CAST_SUCCESS,Player-1-0B,"You-Realm-EU",0x514,0x80000000,0000000000000000,nil,0x80000000,0x80000000,'
+                         '768,"Cat Form",0x1,Player-1-0B,0000000000000000,1,1,1,1,1,0,0,0,3,0,100,0,5.00,5.00,0,4.3185,61' % t)
+        with open(os.path.join(wow, "Logs", "WoWCombatLog-122226_100000.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(lines) + "\n")
+        noted = stitch.shots(wow)
+        way = stitch.trail(wow, noted)[2994]
+        self.assertEqual(len(way), sum(i % 3 != 1 for i in range(len(path))))
+        with contextlib.redirect_stdout(io.StringIO()):
+            pieces = stitch.placed(wow, noted, way)
+        self.assertEqual(len(pieces), len(path))
+        img, (west, north, east, south) = stitch.page(pieces)
+        self.assertAlmostEqual((east - west) / (south - north), 1.5, 2)
+        self.assertAlmostEqual((east - west) * stitch.PX, img.size[0], delta=1)
+        # the world's picture, looked up at the picture's own rect
+        x0, y0 = int(round((west - 300) * 2)), int(round((north + 1000) * 2))
+        out = np.asarray(img, np.float32)
+        seen = out[..., 3] > 0
+
+        def like(dx, dy):
+            real = np.asarray(world.crop((x0 + dx, y0 + dy, x0 + dx + img.size[0], y0 + dy + img.size[1])), np.float32).mean(-1)
+            return np.corrcoef(out[..., :3].mean(-1)[seen], real[seen])[0, 1]
+
+        best, dx, dy = max((like(dx, dy), dx, dy) for dx in range(-8, 9) for dy in range(-8, 9))
+        self.assertGreater(best, 0.85, "the rooms as they are")
+        self.assertLessEqual(max(abs(dx), abs(dy)) / stitch.PX, 2, "yards off its place in the world")
+        if os.environ.get("PREVIEW"):
+            img.save(os.environ["PREVIEW"])
 
 
 if __name__ == "__main__":
