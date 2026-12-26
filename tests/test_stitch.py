@@ -107,9 +107,9 @@ class Stitch(unittest.TestCase):
         way = stitch.trail(wow, noted)[2994]
         self.assertEqual(len(way), sum(i % 3 != 1 for i in range(len(path))))
         with contextlib.redirect_stdout(io.StringIO()):
-            pieces = stitch.placed(wow, noted, way)
+            pieces, shows = stitch.placed(wow, noted, way)
         self.assertEqual(len(pieces), len(path))
-        img, (west, north, east, south) = stitch.page(pieces)
+        img, (west, north, east, south) = stitch.page(pieces, shows)
         self.assertAlmostEqual((east - west) / (south - north), 1.5, 2)
         self.assertAlmostEqual((east - west) * stitch.PX, img.size[0], delta=1)
         # the world's picture, looked up at the picture's own rect
