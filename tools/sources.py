@@ -409,7 +409,8 @@ class GameCaches:
                         r = cr.setdefault(int(i), {"id": int(i)})
                         r["name"] = c["name"].strip()
                         ranks = collections.Counter()
-                        for k, n in (c.get("classifications") or {}).items():
+                        # (classifications only lists the ranks seen; how often is in classificationCounts)
+                        for k, n in (c.get("classificationCounts") or {}).items():
                             if k in self.RANKS and isinstance(n, int):
                                 ranks[self.RANKS[k]] += n
                         if name == "npc" and (ranks or "rank" not in r):

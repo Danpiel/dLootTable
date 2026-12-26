@@ -102,8 +102,10 @@ class Caches(unittest.TestCase):
                      {"npcs": {"1": {}}}],
         })
         cr = Folder({
-            "creatures": [{"creatures": {"1": {"name": "Not Hogger", "classifications": {"rare": 3}},
-                                         "3": {"name": "Fixture", "classifications": {"elite": 1, "rare": 4}},
+            "creatures": [{"creatures": {"1": {"name": "Not Hogger", "classifications": ["rare"],
+                                               "classificationCounts": {"rare": 3}},
+                                         "3": {"name": "Fixture", "classifications": ["elite", "rare"],
+                                               "classificationCounts": {"elite": 1, "rare": 4}},
                                          "4": {"names": {"ruRU": "Тест"}}}}],
             "npcs": [{"npcs": {"1": {"side": "Horde", "positions": [{"instance": 0, "uiMap": 1429, "mapX": 0.9, "mapY": 0.9}]},
                                "2": {"side": "Horde"},
