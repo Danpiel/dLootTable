@@ -5,8 +5,8 @@
 --   ns.RecipeSources[recipe item] = { { "v", vendor } | { "q", quest } | { "d", creature, chance } | ... }
 --   ns.VendorPrices[reagent] = copper
 -- (Data/Professions.lua says what each field is), adds the drops only QuestieDB's traces know
--- (ns.RecipeSourcesExtra, which the library leaves out), and the creatures, objects and set names
--- the library names that the addon's own data hasn't. It runs again at login when an addon loaded
+-- (ns.RecipeSourcesExtra, which the library leaves out), and the creatures, objects, set names and
+-- quests the library names that the addon's own data hasn't. It runs again at login when an addon loaded
 -- later brought a newer copy of the library, whose data then wins.
 
 local _, ns = ...
@@ -100,6 +100,11 @@ local function Fill()
 	end
 	for id, name in pairs(lib.sets) do
 		ns.ItemSets[id] = ns.ItemSets[id] or name
+	end
+	-- (a quest that gives a recipe, newer in the library than Data/Quests.lua)
+	ns.Quests = ns.Quests or {}
+	for id, quest in pairs(lib.quests) do
+		ns.Quests[id] = ns.Quests[id] or { t = quest.title, l = quest.level, f = quest.side, s = quest.giver and { quest.giver } }
 	end
 	ns.ProfessionsVersion = lib.version
 	return true

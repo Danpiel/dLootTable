@@ -5,6 +5,8 @@
 - **The Barrow Deeps: a real map.** Both floors, Shimmering Cavern with the caves round it and Vor'danar Prison under
   it, in place of the sketch, put together from the minimap as a raid walked through. Eight bosses are on it where
   they're fought, Del'lynar Songwood, Ravus and Darlissa and Sonya Darkhallow for the first time.
+- The three volumes of Enchanted Thorium Platemail name the quest each comes from and who gives it.
+- Fresh loot, chances and drops: LibForeverLoot 2026.12.26.3.
 
 ## 1.10.6
 
