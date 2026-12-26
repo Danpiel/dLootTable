@@ -5,16 +5,18 @@ each (nothing else of a screenshot is read into the map) and joins the pieces by
 game tells an addon no position inside dungeons.
 
     python3 tools/stitch_minimap.py [--wow "E:/World of Warcraft/_forever_"] [--out cache/shots]
-        [--map 2994] [--zone "Cell Block"] [--square] [--no-log]
+        [--map 2994] [--zone "Cell Block"] [--floor "Cell Block,Armory"] [--square] [--no-log]
 
 Writes <map>_<walk>_<piece>.png, north up, and says how many yards a pixel is. The combat log does tell
 where the player was, whenever they cast or were hit: with a log of the walk (Logs/*WoWCombatLog*.txt,
 advanced logging on) every walk of a dungeon comes into one picture, <map>.png, 3:2, at its place in the
-world, and its rect is printed for tools/own_maps.json. A walk that went up or down stairs, over rooms of
-another floor, comes out better with --zone, one floor's sub-zones at a time. --square: the minimap isn't
-round (EllesmereUI's, ElvUI's), its corners are the map too. What lies over the minimap in every shot (the
-clock, the zone's name) is found and left out, and so is the plain white the game draws where it has no
-picture. The screenshots and the logs are only read, never changed or deleted. Needs numpy and Pillow.
+world, and its rect is printed for tools/own_maps.json. Rooms that lie over one another want a picture a
+floor: --floor, the sub-zones of one (and the hour of a shot, 214113, that shows this floor from another's
+sub-zone: on the stairs), again for the next: <map>_1.png, <map>_2.png. All the shots are placed together,
+so the floors fit each other. --square: the minimap isn't round (EllesmereUI's, ElvUI's), its corners are
+the map too. What lies over the minimap in every shot (the clock, the zone's name) is found and left out,
+and so is the plain white the game draws where it has no picture (snow stays). The screenshots and the logs
+are only read, never changed or deleted. Needs numpy and Pillow.
 """
 
 import argparse
@@ -181,6 +183,7 @@ def offset(a, b, far, about=(0, 0)):
 
 STAMP = re.compile(r"(\d+)/(\d+)/(\d+) (\d+):(\d+):(\d+)\.(\d{3})")
 MINE = re.compile(r'(Player-[0-9A-F-]+),"[^"]*",0x511,')
+ZONE = re.compile(r'  ZONE_CHANGE,(\d+),"((?:[^"\\]|\\.)*)"')
 PLACE = re.compile(r",(Player-[0-9A-F-]+),0{16},(?:-?[\d|]+,)+?(-?\d+\.\d\d),(-?\d+\.\d\d),-?\d+,-?\d+\.\d+,\d+")
 
 
@@ -191,15 +194,17 @@ def trail(wow, noted):
     times = [datetime.datetime.strptime(s["at"], FORMAT) for s in noted]
     first, last = min(times), max(times)
     maps, out = {int(s.get("instance") or 0) for s in noted}, {}
+    # (who comes back into an instance may be logged on the map outside, 1, under the instance's name)
+    called = {s["name"]: int(s.get("instance") or 0) for s in noted if s.get("name")}
     for path in sorted(glob.glob(os.path.join(glob.escape(wow), "Logs", "**", "*WoWCombatLog*.txt"), recursive=True)):
         if datetime.datetime.fromtimestamp(os.path.getmtime(path)) < first:
             continue
         inside, me = None, None
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
-                if "  ZONE_CHANGE," in line:
-                    mid = int(line.split(",")[1])
-                    inside = mid if mid in maps else None
+                m = "  ZONE_CHANGE," in line and ZONE.search(line)
+                if m:
+                    inside = int(m[1]) if int(m[1]) in maps else called.get(re.sub(r"\\(.)", r"\1", m[2]))
                     continue
                 if inside is None:
                     continue
@@ -235,8 +240,8 @@ def spot(way, at):
 
 def placed(wow, noted, way, square=False):
     """the shots of one instance at their places in the world: [(array, right, down)], pixels from the map's
-    middle, and the part of each that shows the map. Each is where the log has the player, moved to where it
-    matches the shots round it; one the log has no place for is placed by its matches, or left out"""
+    middle, the part of each that shows the map, and their notes. Each is where the log has the player, moved
+    to where it matches the shots round it; one the log has no place for is placed by its matches, or left out"""
     cuts = []
     for s in noted:
         path = picture(wow, s["at"])
@@ -247,7 +252,7 @@ def placed(wow, noted, way, square=False):
     n, joins, tried = len(cuts), {}, set()
     known = {i: cuts[i][2] for i in range(n) if cuts[i][2]}
     if not known:
-        return [], None
+        return [], None, []
     # (the minimap's zoom, or its size: pieces of different sizes, each with its own face)
     shows = {}
     for size in {len(a) for _, a, _ in cuts}:
@@ -263,6 +268,10 @@ def placed(wow, noted, way, square=False):
             if len(cuts[i][1]) != len(cuts[j][1]):
                 return None
             dx, dy, sure = offset(lines[i], lines[j], far, about)
+            # (rooms look alike, and on the stairs one shot shows this floor, the next another: not what the log
+            # has the player elsewhere for)
+            if i in known and j in known and math.dist((dx / PX, dy / PX), np.subtract(known[j], known[i])) > OFF:
+                return None
             return (dx, dy, sure) if sure >= SURE else None
         return zip(asked, pool.map(one, asked))
 
@@ -348,7 +357,44 @@ def placed(wow, noted, way, square=False):
     far = [math.dist(at[i], [v * PX for v in p]) / PX for i, p in known.items()]
     print("  %d shots, %d with a place in the log, %d matches; %d left out; a shot is %.1f yards from the log's place (median)"
           % (n, len(known), len(joins), n - len(at), float(np.median(far))))
-    return [(cuts[i][1], at[i][0], at[i][1]) for i in sorted(at)], shows
+    return [(cuts[i][1], at[i][0], at[i][1]) for i in sorted(at)], shows, [cuts[i][0] for i in sorted(at)]
+
+
+def blank(low, pale):
+    """where a picture is the plain white of no picture: flat white with an edge. Snow is as white in the light,
+    but goes over into paler snow all round. low: each pixel's darkest colour; pale: where it may be such white"""
+    flat, step = ~grown(low < 249, 2), 4
+    (h0, w0), cells, near = low.shape, flat[::step, ::step], low[::step, ::step]
+    h, w = cells.shape
+    seen, out = np.zeros((h, w), bool), np.zeros((h, w), bool)
+    for y, x in zip(*np.nonzero(cells)):
+        if seen[y, x]:
+            continue
+        seen[y, x], todo, part = True, [(y, x)], []
+        while todo:
+            b, a = todo.pop()
+            part.append((b, a))
+            for j, i in ((b - 1, a), (b + 1, a), (b, a - 1), (b, a + 1)):
+                if 0 <= j < h and 0 <= i < w and cells[j, i] and not seen[j, i]:
+                    seen[j, i] = True
+                    todo.append((j, i))
+        ys, xs = np.array(part).T
+        top, left = max(0, ys.min() - 3), max(0, xs.min() - 3)
+        one = np.zeros((min(h, ys.max() + 4) - top, min(w, xs.max() + 4) - left), bool)
+        one[ys - top, xs - left] = True
+        by = near[top:top + one.shape[0], left:left + one.shape[1]][grown(one, 3) & ~grown(one, 1)]
+        if (by < 180).mean() > 0.5:
+            out[ys, xs] = True
+    def whole(cells):
+        return np.repeat(np.repeat(cells, step, 0), step, 1)[:h0, :w0]
+
+    # (and the slivers of it a few yards off, behind a wall's line: too thin to be flat)
+    white = flat & whole(grown(out, 1)) | pale & whole(grown(out, 6))
+    while True:
+        more = grown(white, 2) & pale | white
+        if (more == white).all():
+            return white
+        white = more
 
 
 def page(pieces, shows=None):
@@ -357,14 +403,8 @@ def page(pieces, shows=None):
     img, (x0, y0) = join(pieces, True, shows)
     a = np.array(img)
     low, high = a[..., :3].min(-1), a[..., :3].max(-1)
-    # (plain white alone, from where it is flat to its edge: snow is as bright, but neither flat nor without a
-    # colour. The black may have the red of a hurt player's screen)
-    white, pale = ~grown(low < 249, 2), (low >= 236) & (high - low <= 8)
-    while True:
-        more = grown(white, 2) & pale | white
-        if (more == white).all():
-            break
-        white = more
+    white = blank(low, (low >= 236) & (high - low <= 8))
+    # (to its edge. The black may have the red of a hurt player's screen)
     white = grown(white, 2) & (low >= 110) & (high - low <= 40) | white
     a[white | (high < 22) | (low < 8) & (high < 70)] = 0
     img = Image.fromarray(a, "RGBA")
@@ -384,19 +424,22 @@ def page(pieces, shows=None):
 def join(pieces, corner=False, shows=None):
     """[(array, right, down)] -> one picture: where pieces overlap, their middle value (the group's dots and the
     arrow walk about, the rooms don't); with corner, where its top left is too"""
+    # (a loading screen's shot shows nothing; a hurt player's is red, and counts only where no other shows it)
+    pieces = [p for p in pieces if (p[0].max(-1) > 45).mean() > 0.02] or pieces
     x0 = min(x - len(a) / 2 for a, x, _ in pieces)
     y0 = min(y - len(a) / 2 for a, _, y in pieces)
     w = int(max(x + len(a) / 2 for a, x, _ in pieces) - x0) + 2
     h = int(max(y + len(a) / 2 for a, _, y in pieces) - y0) + 2
     out = np.zeros((h, w, 4), np.uint8)
-    put = [(a, int(round(x - len(a) / 2 - x0)), int(round(y - len(a) / 2 - y0))) for a, x, y in pieces]
+    put = [(a, int(round(x - len(a) / 2 - x0)), int(round(y - len(a) / 2 - y0)),
+            bool(((a[..., 0] > 20) & (a[..., 1:].max(-1) < 12)).mean() > 0.1)) for a, x, y in pieces]
     whole = {len(a): disc(len(a)) for a, _, _ in pieces}
     block = 128
     for top in range(0, h, block):
         for left in range(0, w, block):
             bh, bw = min(block, h - top), min(block, w - left)
             layers = []
-            for a, i, j in put:
+            for a, i, j, red in put:
                 n = len(a)
                 if i >= left + bw or j >= top + bh or i + n <= left or j + n <= top:
                     continue
@@ -408,14 +451,18 @@ def join(pieces, corner=False, shows=None):
                 if inside.any():
                     part = np.full((bh, bw, 3), np.nan, np.float32)
                     part[inside] = a[y[inside], x[inside]]
-                    layers.append((part, d))
+                    layers.append((part, np.zeros_like(d) if red else d))
             if not layers:
                 continue
             stack = np.stack([p for p, _ in layers])
-            # (the arrow's spot only where no other piece has it)
+            # (the arrow's spot, and a red shot, only where no other piece has it)
             arrow = np.stack([d < ARROW for _, d in layers]) & ~np.isnan(stack[..., 0])
             others = (~np.isnan(stack[..., 0]) & ~arrow).any(0)
             stack[arrow & others] = np.nan
+            # (from far off the game doesn't draw every room: black loses to a room a few of the shots show)
+            dark = stack.max(-1) < 22
+            rooms, shots_here = (stack.max(-1) >= 22).sum(0), (~np.isnan(stack[..., 0])).sum(0)
+            stack[dark & (rooms >= 2) & (rooms * 5 >= shots_here)] = np.nan
             seen = ~np.isnan(stack[..., 0]).all(0)
             tile = np.zeros((bh, bw, 4), np.float32)
             tile[seen, :3] = np.nanmedian(stack[:, seen], axis=0)
@@ -423,6 +470,24 @@ def join(pieces, corner=False, shows=None):
             out[top:top + bh, left:left + bw] = np.clip(tile, 0, 255).astype(np.uint8)
     img = Image.fromarray(out, "RGBA")
     return (img, (x0, y0)) if corner else img
+
+
+def floors(pieces, who, asked):
+    """[(the end of its file's name, its pieces)] of each floor asked for (--floor), or all in one"""
+    if not asked:
+        return [("", pieces)]
+    lists = [[v.strip() for v in one.split(",") if v.strip()] for one in asked]
+    out, none = [[] for _ in lists], {}
+    for piece, s in zip(pieces, who):
+        hour, zone = s["at"][-6:], s.get("zone") or "?"
+        i = next((i for key in (hour, zone) for i, one in enumerate(lists) if key in one), None)
+        if i is None:
+            none[zone] = none.get(zone, 0) + 1
+        else:
+            out[i].append(piece)
+    for zone, n in sorted(none.items()):
+        print("  on no floor: %s, %d shots" % (zone, n))
+    return [("_%d" % i, some) for i, some in enumerate(out, 1) if some]
 
 
 def walks(wow, noted):
@@ -456,6 +521,7 @@ def main():
     ap.add_argument("--out", default=os.path.join("cache", "shots"))
     ap.add_argument("--map", type=int, help="only this instance map")
     ap.add_argument("--zone", action="append", help="only shots in this sub-zone (more than one: again)")
+    ap.add_argument("--floor", action="append", help="a floor's sub-zones and shots (their hour), with commas: a picture of its own (again: the next)")
     ap.add_argument("--square", action="store_true", help="the minimap is square: its corners are the map too")
     ap.add_argument("--no-log", action="store_true", help="join the shots by what they show alone")
     args = ap.parse_args()
@@ -468,14 +534,15 @@ def main():
         ways, rest = trail(args.wow, noted), []
         for mid in sorted({int(s.get("instance") or 0) for s in noted}):
             mine = [s for s in noted if int(s.get("instance") or 0) == mid]
-            pieces, shows = placed(args.wow, mine, ways[mid], args.square) if ways.get(mid) else ([], None)
+            pieces, shows, who = placed(args.wow, mine, ways[mid], args.square) if ways.get(mid) else ([], None, [])
             if not pieces:
                 rest += mine
                 continue
-            img, rect = page(pieces, shows)
-            path = os.path.join(args.out, "%d.png" % mid)
-            img.save(path)
-            print("  %s: %s, %d shots, rect %s" % (path, mine[0].get("name") or "?", len(pieces), rect))
+            for name, some in floors(pieces, who, args.floor):
+                img, rect = page(some, shows)
+                path = os.path.join(args.out, "%d%s.png" % (mid, name))
+                img.save(path)
+                print("  %s: %s, %d shots, rect %s" % (path, mine[0].get("name") or "?", len(some), rect))
         noted = rest
     count = {}
     for mid, name, walk, pieces in walks(args.wow, noted):

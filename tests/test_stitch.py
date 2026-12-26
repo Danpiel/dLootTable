@@ -89,8 +89,12 @@ class Stitch(unittest.TestCase):
         wow = self.photograph(world, path, lambda i: 5 if i < 8 else 6)
         rng, lines = np.random.default_rng(1), []
         os.makedirs(os.path.join(wow, "Logs"))
-        lines.append('12/22/2026 10:00:00.0002  ZONE_CHANGE,2994,"Alcaz Prison",1')
+        lines.append('12/22/2026 10:00:00.0002  ZONE_CHANGE,2994,"Alcaz \\"Prison\\"",1')
         for i, (x, y) in enumerate(path):
+            # (back in after a while: the game logs the map outside, under the instance's name)
+            if i == 8:
+                lines.append('12/22/2026 10:00:23.0002  ZONE_CHANGE,1,"Tanaris",0')
+                lines.append('12/22/2026 10:00:23.5002  ZONE_CHANGE,1,"Alcaz \\"Prison\\"",0')
             # (the world's pixel (0, 0) lies 300 yards east and 1000 yards north of the instance's middle)
             east, south = 300 + x / 2 + rng.uniform(-3, 3), -1000 + y / 2 + rng.uniform(-3, 3)
             t = "12/22/2026 10:00:%02d.4992" % (i * 3)
@@ -107,7 +111,8 @@ class Stitch(unittest.TestCase):
         way = stitch.trail(wow, noted)[2994]
         self.assertEqual(len(way), sum(i % 3 != 1 for i in range(len(path))))
         with contextlib.redirect_stdout(io.StringIO()):
-            pieces, shows = stitch.placed(wow, noted, way)
+            pieces, shows, who = stitch.placed(wow, noted, way)
+        self.assertEqual([s["at"] for s in who], [s["at"] for s in noted])
         self.assertEqual(len(pieces), len(path))
         img, (west, north, east, south) = stitch.page(pieces, shows)
         self.assertAlmostEqual((east - west) / (south - north), 1.5, 2)
@@ -126,6 +131,51 @@ class Stitch(unittest.TestCase):
         self.assertLessEqual(max(abs(dx), abs(dy)) / stitch.PX, 2, "yards off its place in the world")
         if os.environ.get("PREVIEW"):
             img.save(os.environ["PREVIEW"])
+
+
+    def test_blank(self):
+        """the game's plain white, where it has no picture, goes; snow stays"""
+        rng = np.random.default_rng(2)
+        a = np.zeros((400, 700, 3), np.float32)
+        a[40:360, 40:300] = (90, 70, 40)
+        a[120:200, 100:180] = 255                       # (a hole in the brown room)
+        a[215:221, 100:180] = 255                       # (a sliver of it, behind a wall)
+        y, x = np.mgrid[:400, :700]
+        snow = np.clip(300 - np.hypot(x - 520, y - 200) * 0.6, 0, 255)
+        a[40:360, 380:660] = (snow[..., None] + rng.uniform(-2, 0, (400, 700, 1)))[40:360, 380:660]
+        a[190:210, 510:530] = (60, 80, 100)             # (a rock in it)
+        img, rect = stitch.page([(np.pad(a, ((150, 150), (0, 0), (0, 0))), 350, 350)], {700: np.ones((700, 700), bool)})
+        west, north, _, _ = rect
+
+        def there(px, py):
+            """whether the picture shows anything at that pixel of the shot"""
+            return np.asarray(img)[int(round(py + 150 - north * 2)), int(round(px - west * 2)), 3] > 0
+
+        self.assertFalse(there(140, 160) or there(140, 218) or there(340, 200), "no picture there")
+        self.assertTrue(there(70, 70) and there(520, 230) and there(560, 160) and there(520, 200), "the room, the snow, its rock")
+
+    def test_floors(self):
+        """a floor's shots by their sub-zone, or by their hour"""
+        who = [{"at": "122226_10000%d" % i, "zone": z} for i, z in enumerate(("Caves", "Vault", "Vault", "Yard"))]
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            out = stitch.floors("abcd", who, ["Caves, 100001", "Vault"])
+        self.assertEqual(out, [("_1", ["a", "b"]), ("_2", ["c"])])
+        self.assertIn("Yard, 1 shots", said.getvalue())
+        self.assertEqual(stitch.floors("abcd", who, None), [("", "abcd")])
+
+    def test_join(self):
+        """a room only some shots show isn't lost to the black of the rest; one shot's dot is"""
+        black = np.zeros((60, 60, 3), np.float32)
+        room, dot = black.copy(), black.copy()
+        room[5:20, 5:20] = 120
+        dot[40:50, 40:50] = 200
+        shows = {60: np.ones((60, 60), bool)}
+        out = np.asarray(stitch.join([(a, 0, 0) for a in (room, room, black, black, black, dot)], shows=shows))
+        self.assertEqual((out[12, 12, 0], out[45, 45, 0]), (120, 0))
+        # (a hurt player's red screen, where another shot shows the same)
+        red = room + np.array([60, 0, 0], np.float32)
+        out = np.asarray(stitch.join([(a, 0, 0) for a in (room, red)], shows=shows))
+        self.assertEqual(tuple(out[12, 12, :3]), (120, 120, 120))
 
 
 if __name__ == "__main__":
