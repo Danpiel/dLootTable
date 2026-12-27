@@ -812,4 +812,4 @@ ns.DanpielUI:Register("dLootTable", ns.DanpielUI.Text("Loot tables", "Табли
 	end
 	host.settings:Show()
 	host.settings.Layout()
-end, { width = 704, height = 640, subtitle = ns.version }) -- (every section with OpenMap's; the window scales it to its room)
+end, { width = 704, height = 640, subtitle = ns.version, icon = "INV_Box_01" }) -- (every section with OpenMap's; the window scales it to its room)

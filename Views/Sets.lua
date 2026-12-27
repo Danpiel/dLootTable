@@ -267,7 +267,7 @@ local function SetEntries(entries, set, filter)
 		right = ns.SideName(set.side) .. "  " .. right
 	end
 	local tier = Views.SetTier(set.id)
-	local title = (tier and tier .. "  ·  " or "") .. Views.SetName(set.id)
+	local title = (tier and tier .. "  /  " or "") .. Views.SetName(set.id)
 	if tierOne[set.id] then title = title .. "  /  " .. roles[tierOne[set.id]] end
 	entries[#entries + 1] = Header(title, right)
 	local def = variants[set.id]
