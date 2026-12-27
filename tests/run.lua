@@ -52,6 +52,19 @@ for _, path in ipairs(files) do
 	if not chunk then
 		error("can't load " .. path .. ": " .. tostring(err))
 	end
+	-- (a quest that gives a recipe, out of the addon's own data until Professions.lua has run: a newer
+	-- LibForeverProfessions knows quests Data/Quests.lua doesn't yet, and its record of them stands in)
+	if path == "Professions.lua" then
+		local lib = LibStub("LibForeverProfessions-1.0")
+		QuestTest = {}
+		for id, quest in pairs(lib.quests) do
+			if ns.Quests[id] and quest.side and quest.level and quest.giver and id < (QuestTest.id or math.huge) then
+				QuestTest.id, QuestTest.lib = id, quest
+			end
+		end
+		QuestTest.own = ns.Quests[QuestTest.id]
+		ns.Quests[QuestTest.id] = nil
+	end
 	if not Mock.Call(chunk, "dLootTable", ns) then
 		error("error running " .. path .. ":\n" .. Mock.errors[#Mock.errors])
 	end
@@ -61,6 +74,14 @@ local function Check(condition, message)
 	if not condition then
 		Mock.Error("check failed: " .. message .. "\n" .. debug.traceback())
 	end
+end
+
+do
+	local quest, lib = ns.Quests[QuestTest.id], QuestTest.lib
+	Check(quest and quest ~= QuestTest.own and quest.t == lib.title and quest.l == lib.level and quest.f == lib.side
+		and quest.s[1] == lib.giver and ns.Views.OriginRef({ "q", QuestTest.id }) == lib.giver,
+		"a quest only LibForeverProfessions knows, from its record: " .. QuestTest.id)
+	ns.Quests[QuestTest.id] = QuestTest.own
 end
 
 -- Wrap the list widget to find every list made.
