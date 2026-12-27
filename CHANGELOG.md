@@ -1,5 +1,14 @@
 # dLootTable changelog
 
+## 1.11.3
+
+- **The settings window:** the addon has its icon in the list of `/daddons`, and the page no longer ends in a cut-off
+  line (the version, which stands at the top anyway).
+- **Sets:** the tier and the name of a set are divided by a slash; the dot that stood there was an empty box in the
+  game's Russian font.
+
+Only existing files changed: `/reload` after updating is enough.
+
 ## 1.11.2
 
 Fresh loot, chances and drops: LibForeverLoot 2026.12.27.2.

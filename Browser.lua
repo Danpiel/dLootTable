@@ -244,7 +244,7 @@ local function CreateSettings(parent)
 		page.parts[#page.parts + 1] = { title = title, checks = checks, shown = section[2] }
 	end
 	page.credit = UI:Label(page, 11, UI.style.textDim[4])
-	page.credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."] .. "\n" .. ns.version)
+	page.credit:SetText(L["Loot seen in WoW Forever: Efficient Games' EG Link (CC BY 4.0). Loot lists and quests: AllTheThings (MIT). Maps: Blizzard, through OpenMap."])
 	-- (the sections whose addon is there, one under another; each section's rows striped afresh)
 	function page.Layout()
 		local y = 0
