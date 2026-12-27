@@ -1,5 +1,9 @@
 # dLootTable changelog
 
+## 1.11.1
+
+Fresh loot, chances and drops: LibForeverLoot 2026.12.27.
+
 ## 1.11.0
 
 - **The Barrow Deeps: a real map.** Both floors, Shimmering Cavern with the caves round it and Vor'danar Prison under
