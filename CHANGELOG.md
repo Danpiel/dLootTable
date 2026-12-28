@@ -1,5 +1,9 @@
 # dLootTable changelog
 
+## 1.11.4
+
+Fresh loot, chances and drops: LibForeverLoot 2026.12.28.
+
 ## 1.11.3
 
 - **The settings window:** the addon has its icon in the list of `/daddons`, and the page no longer ends in a cut-off
