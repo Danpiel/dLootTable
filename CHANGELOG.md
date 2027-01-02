@@ -1,5 +1,16 @@
 # dLootTable changelog
 
+## 1.11.9
+
+Fresh loot, chances and drops: LibForeverLoot 2027.01.02.3.
+
+New raid loot:
+
+- **Onyxia's Lair**, Onyxia: Dalewind Trousers (13008)
+- **The Barrow Deeps**, Sonya Darkhallow: Waistguard of the Inexorable (278944), Bracers of Unending Watch (278978), Talons of the Iron Raven (279503)
+- **The Barrow Deeps**, Umbrinoth: Demonhide Harness (278608), Pit Lord Pauldrons (278613), Drazhuul, Harvester of Empires (278678), Armplates of Dominion (278685), Pauldrons of Shattered Summits (278915), Legion Commander Mantle (278922), Grips of Tortured Worlds (278923), Skullforged Pauldrons (278925), Worldbreaker Belt (278989)
+- **The Barrow Deeps**, trash: Pattern: Wild Leather Armor Kit (279307)
+
 ## 1.11.8
 
 Fresh loot, chances and drops: LibForeverLoot 2026.12.30.
