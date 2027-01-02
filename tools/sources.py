@@ -1134,6 +1134,9 @@ class ATT:
                 stack += [a for a in g.args if isinstance(a, LuaCall)] + \
                     [x for a in g.args if isinstance(a, LuaTable) for x in a.items]
 
+    HYJAL_HEADERS = {"TIME_LOST_BATTALION": "3339", "SYLVESTRIS_AND_STORMWRAITH": "3340",
+                     "COUNCIL_OF_THORNS": "3347"}
+
     def bosses(self):
         """[{file, root, enc (None for a creature's), npcs, name, items, top}] in each file's order; root: the
         ID its instance is listed under (the game's map for WoW Forever's own instances, the encounter
@@ -1183,6 +1186,9 @@ class ATT:
             if tok == "(":
                 fn = last if last and re.match(r"^[A-Za-z_]", last) else None
                 nxt = toks[n + 1] if n + 1 < len(toks) else None
+                # Hyjal Summit's multi-creature encounters now use n(header) instead of e(id).
+                if root == 2981 and fn == "n" and nxt in self.HYJAL_HEADERS:
+                    fn, nxt = "e", self.HYJAL_HEADERS[nxt]
                 frame = {"t": "(", "fn": fn, "arg": nxt, "boss": None}
                 if fn in self.ROOTS and nxt and nxt.isdigit():
                     root = int(nxt)

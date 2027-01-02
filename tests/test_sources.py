@@ -83,5 +83,19 @@ class NewestBuild(unittest.TestCase):
                 self.newest([answer], {})
 
 
+class EncounterHeaders(unittest.TestCase):
+    def test_hyjal_groups(self):
+        att = sources.ATT(".")
+        data = """instanceroot(2981, {
+            n(TIME_LOST_BATTALION, { crs = {250080, 250081}, groups = {i(278269)} }),
+            n(SYLVESTRIS_AND_STORMWRAITH, { crs = {257638}, groups = {i(278272)} }),
+            n(COUNCIL_OF_THORNS, { crs = {250082}, groups = {i(278392)} }),
+        })"""
+        self.assertEqual([(b["enc"], b["npcs"], b["items"]) for b in att._read(data, "raid.lua")],
+                         [(3339, [250080, 250081], [278269]), (3340, [257638], [278272]),
+                          (3347, [250082], [278392])])
+        self.assertEqual(att._read(data.replace("2981", "1234"), "other.lua"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
