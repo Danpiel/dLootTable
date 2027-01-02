@@ -1,5 +1,11 @@
 # dLootTable changelog
 
+## 1.12.0
+
+- In Sets, click a T1 quest reward to see the quest, its giver and the items to collect. Click a required item to open its loot source or the quest to mark Loren Ravenlock on the map.
+- Added eight dungeon pins, including the summoned bosses. Mor Grayhoof now appears in Lower Blackrock Spire. Bosses sharing a room have separate buttons.
+- Hover over Techbot, Lordaeron Captain or King Op in the boss list for directions.
+
 ## 1.11.9
 
 Fresh loot, chances and drops: LibForeverLoot 2027.01.02.3.

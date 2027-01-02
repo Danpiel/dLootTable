@@ -84,10 +84,23 @@ local function BossNote(boss)
 	return L["No loot seen yet: what you loot from it shows here."], { 0.7, 0.7, 0.7 }
 end
 
+-- No fixed point on these dungeon floors. Show the search area in the list.
+local T = ns.DanpielUI.Text
+local searchArea = {
+	[6231] = T("Outside the instance, near the teleporter.", "Снаружи подземелья, у телепорта.",
+		"Außerhalb der Instanz beim Teleporter.", "Hors de l’instance, près du téléporteur."),
+	[255699] = T("Rare patrol in the western part of the ruins.", "Редкий патруль в западной части руин.",
+		"Seltene Patrouille im Westen der Ruinen.", "Patrouille rare à l’ouest des ruines."),
+	[261993] = T("Look near the gorillas in Eastgrotto.", "Ищите у горилл в восточном гроте.",
+		"Bei den Gorillas in der Ostgrotte suchen.", "Cherchez près des gorilles dans la grotte est."),
+}
+
 local function BossEnter(entry, row)
 	local boss, inst = entry.boss, entry.inst
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 	GameTooltip:AddLine(ns.BossName(boss), 1, 0.82, 0)
+	local area = boss.npc and searchArea[boss.npc[1]]
+	if area then GameTooltip:AddLine(area, 0.6, 0.85, 1, true) end
 	local note, color = BossNote(boss)
 	if boss.rare and boss.seen and boss.seen > 0 then
 		GameTooltip:AddLine(note, color[1], color[2], color[3], true)

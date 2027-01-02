@@ -375,6 +375,16 @@ function Methods:LayoutPage(retry)
 	for k = 1, self.shownPins or 0 do
 		local pin = self.pins[k]
 		pin:ClearAllPoints()
-		pin:SetPoint("CENTER", self.page, "TOPLEFT", pin.place[2] * pw, -pin.place[3] * ph)
+		-- A summoned boss may share the room and coordinates of another boss.
+		-- Separate their buttons in pixels without changing the map coordinates.
+		local x, y = pin.place[2] * pw, pin.place[3] * ph
+		for j = 1, k - 1 do
+			local other = self.pins[j]
+			if (other.px - x)^2 + (other.py - y)^2 < (PIN + 2)^2 then
+				x = other.px + (other.px < pw / 2 and PIN + 2 or -PIN - 2)
+			end
+		end
+		pin.px, pin.py = x, y
+		pin:SetPoint("CENTER", self.page, "TOPLEFT", x, -y)
 	end
 end

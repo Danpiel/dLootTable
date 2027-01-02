@@ -1597,11 +1597,6 @@ do
 		-- (and the creatures AtlasLoot lists loot for: summoned ones, those no one has seen fought
 		-- here yet, and those fought on more than one floor)
 		[90] = { "Techbot" },
-		[229] = { "Lord Valthalak", "Mor Grayhoof" },
-		[289] = { "Kormok" },
-		[329] = { "Jarien and Sothos" },
-		[349] = { "Veng", "Maraudos" },
-		[429] = { "Lord Hel'nurath", "Knot Thimblejack" },
 		[2999] = { "Lordaeron Captain" },
 		[3001] = { "King Op" },
 	}
@@ -3854,6 +3849,41 @@ end)()
 	Check(n == 5, "four druid specs and base")
 	local _, _, raid = ns.Providers.sets.Content("class:11", "", { part = "T1" })
 	Check(raid[1].text:find("T1", 1, true), "tier one only")
+	do
+		local count, quests = 0, {}
+		for _, class in ipairs({ 1, 2, 3, 4, 5, 7, 8, 9, 11 }) do
+			local state = { part = "T1" }
+			local key = "class:" .. class
+			local _, _, pieces = ns.Providers.sets.Content(key, "", state)
+			for _, cell in ipairs(pieces) do
+				local ex = cell.exchange
+				if ex then
+					count = count + 1
+					quests[ex.quest] = true
+					for _, item in ipairs(ex.items) do
+						local source = (Views.Sources(item) or {})[1]
+						Check(source and source.kind == "boss", "T1 requirement has a dungeon or raid source: " .. item)
+					end
+					if cell.item == 280455 or cell.item == 280453 then
+						cell.onPlainClick()
+						local _, _, expanded = ns.Providers.sets.Content(key, "", state)
+						local pos
+						for j, row in ipairs(expanded) do if row.item == cell.item then pos = j end end
+						Check(expanded[pos + 1].quest == (cell.item == 280455 and 98970 or 99033), "mage T1 quest")
+						for j, id in ipairs(ex.items) do
+							local row = expanded[pos + 1 + j]
+							Check(row.item == id and row.onPlainClick and row.sub2, "clickable T1 requirement")
+						end
+						cell.onPlainClick()
+						Check(not state.exchange, "collapse quest")
+					end
+				end
+			end
+		end
+		local total = 0
+		for _ in pairs(quests) do total = total + 1 end
+		Check(count == 108 and total == 18, "six quest pieces per T1 set and three token groups")
+	end
 	Browser:Refresh()
 	-- a piece clicked: its source opened (a boss, a recipe, a faction, honor)
 	for _, entry in ipairs(frame.page.list.entries) do

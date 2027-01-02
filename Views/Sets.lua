@@ -235,10 +235,91 @@ local function PieceEntry(id)
 	})
 end
 
+-- Loren Ravenlock's repeatable exchanges on Mount Hyjal (AllTheThings
+-- Forever, zones/kalimdor/mount hyjal.lua). Each row lists Warden,
+-- Sentinel and Harbinger quests, then the common dungeon requirements.
+local exchanges = {
+	{ "The Eyes of the Spire", 279031, { 98970, 98974, 98969 }, 285808, 285868 },
+	{ "The Weight of the World", 279028, { 99004, 98979, 98981 }, 285872, 285873 },
+	{ "Heart of Flesh, Heart of Stone", 279024, { 99020, 99025, 99019 }, 285951, 285952 },
+	{ "Blood Pact", 279034, { 99008, 99010, 99015 }, 285949 },
+	{ "A Kingly Tribute", 279037, { 99033, 99030, 99027 }, 285953 },
+	{ "The Path of Frost", 279040, { 99042, 99039, 99036 }, 285960, 285962 },
+}
+
+-- Explicit reward IDs by slot. The four crafted pieces in each set
+-- keep their normal recipe links, regardless of the order in Data/Sets.
+local exchangeByItem = {}
+local function Rewards(group, items)
+	for slot, id in ipairs(items) do
+		local row = exchanges[slot]
+		exchangeByItem[id] = { quest = row[3][group], title = row[1],
+			items = { row[2] + group - 1, row[4], row[5] } }
+	end
+end
+Rewards(1, { 280455, 280454, 280450, 280451, 280453, 280452 }) -- 2098
+Rewards(2, { 280877, 280876, 280879, 280875, 280872, 280878 }) -- 2099
+Rewards(3, { 280887, 280882, 280883, 280888, 280886, 280889 }) -- 2100
+Rewards(1, { 280898, 280897, 280896, 280893, 280895, 280894 }) -- 2101
+Rewards(3, { 280904, 280903, 280902, 280899, 280901, 280900 }) -- 2102
+Rewards(3, { 280910, 280909, 280908, 280905, 280907, 280906 }) -- 2103
+Rewards(2, { 280918, 280917, 280912, 280913, 280915, 280914 }) -- 2104
+Rewards(2, { 280924, 280923, 280919, 280920, 280922, 280921 }) -- 2105
+Rewards(2, { 280930, 280929, 280928, 280925, 280927, 280926 }) -- 2106
+Rewards(2, { 280936, 280935, 280934, 280931, 280933, 280932 }) -- 2107
+Rewards(2, { 280937, 280942, 280941, 280938, 280940, 280939 }) -- 2108
+Rewards(3, { 280951, 280944, 280950, 280949, 280947, 280945 }) -- 2109
+Rewards(3, { 280957, 280956, 280955, 280952, 280954, 280953 }) -- 2110
+Rewards(3, { 280963, 280962, 280961, 280958, 280960, 280959 }) -- 2111
+Rewards(1, { 280977, 280976, 280974, 280965, 280971, 280967 }) -- 2112
+Rewards(1, { 280986, 280987, 280988, 280991, 280989, 280990 }) -- 2113
+Rewards(1, { 280998, 280999, 281000, 281003, 281001, 281002 }) -- 2114
+Rewards(1, { 280992, 280993, 280994, 280997, 280995, 280996 }) -- 2115
+
+local function ExchangeEntry(id, exchange, state, refresh)
+	local title = ns.QuestTitle(exchange.quest)
+	if title == "#" .. exchange.quest then title = exchange.title end
+	local lines = { { L["Quest: %s"]:format(title) }, { ns.PlaceText("n268044") } }
+	for _, item in ipairs(exchange.items) do
+		local source = (Views.Sources(item) or {})[1]
+		lines[#lines + 1] = { ns.ItemName(item) .. " — " .. (source and Views.SourceText(source)
+			or L["Where it comes from isn't known"]), 0.8, 0.8, 0.8 }
+	end
+	lines[#lines + 1] = { T("Click: quest requirements", "Нажмите, чтобы увидеть условия задания",
+		"Klick: Questanforderungen", "Clic : prérequis de la quête"), 0.5, 0.5, 0.5 }
+	return Views.ItemEntry(id, nil, {
+		sub2 = (state.exchange == id and "− " or "+ ") .. L["Quest: %s"]:format(title),
+		right = Has(id) and CHECK or nil, lines = lines, exchange = exchange,
+		onPlainClick = function()
+			if state.exchange == id then state.exchange = nil else state.exchange = id end
+			if refresh then refresh() end
+		end,
+	})
+end
+
+local function AddExchange(entries, exchange)
+	local row = Views.QuestEntry(exchange.quest, {
+		sub = ns.PlaceText("n268044"),
+		onClick = function()
+			local name, map, x, y = ns.Place("n268044")
+			if map then ns.Waypoint(map, x, y, name) end
+		end,
+	})
+	if not ns.Quests[exchange.quest] then
+		local title = ns.QuestTitle(exchange.quest)
+		row.text = title == "#" .. exchange.quest and (exchange.title .. "  #" .. exchange.quest) or title
+		row.onEnter = nil
+	end
+	entries[#entries + 1] = row
+	for _, id in ipairs(exchange.items) do
+		entries[#entries + 1] = PieceEntry(id)
+	end
+end
+
 -- A set's entries: its header (how many of its slots the player has a piece for), its variants,
 -- its pieces (those that pass the quality filter and the search: all of them when its name
 -- matches). false when none is shown.
-local function SetEntries(entries, set, filter)
+local function SetEntries(entries, set, filter, state, refresh)
 	local named = Widgets.Matches(filter, Views.SetName(set.id), set.name)
 	local cells = {}
 	local slots, have = {}, {}
@@ -249,7 +330,8 @@ local function SetEntries(entries, set, filter)
 			have[slot] = true
 		end
 		if Views.ItemShown(id, named and "" or filter) then
-			cells[#cells + 1] = PieceEntry(id)
+			local exchange = tierOne[set.id] and exchangeByItem[id]
+			cells[#cells + 1] = exchange and ExchangeEntry(id, exchange, state, refresh) or PieceEntry(id)
 		end
 	end
 	if #cells == 0 then
@@ -287,7 +369,12 @@ local function SetEntries(entries, set, filter)
 			end
 		end
 	else
-		for _, cell in ipairs(cells) do entries[#entries + 1] = cell end
+		for _, cell in ipairs(cells) do
+			entries[#entries + 1] = cell
+			if cell.exchange and state.exchange == cell.item then
+				AddExchange(entries, cell.exchange)
+			end
+		end
 	end
 	return true
 end
@@ -337,7 +424,8 @@ Providers.sets = {
 		end
 		return entries
 	end,
-	Content = function(key, filter, state)
+	Content = function(key, filter, state, refresh)
+		state = state or {}
 		filter = filter or ""
 		local class = ClassDef(tonumber(tostring(key):match("^class:(%d+)$")))
 		local kind = KindDef(tostring(key):match("^kind:(%a)$"))
@@ -348,7 +436,7 @@ Providers.sets = {
 		-- other side's after them, when the settings show the other side's)
 		local mine = ns.PlayerSide() or 1
 		local first, later = {}, {}
-		local tier = class and state and state.part or "all"
+		local tier = class and state.part or "all"
 		for _, set in ipairs(ns.Sets) do
 			if OnPage(set, key) and (tier == "all" or Views.SetTier(set.id) == tier)
 				and (not set.side or set.side == mine or ns.db.otherFaction) then
@@ -359,7 +447,7 @@ Providers.sets = {
 		local entries = {}
 		for _, list in ipairs({ first, later }) do
 			for _, set in ipairs(list) do
-				SetEntries(entries, set, filter)
+				SetEntries(entries, set, filter, state, refresh)
 			end
 		end
 		if #entries == 0 then

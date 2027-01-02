@@ -230,7 +230,7 @@ WING_OF = {
     "Skul": "Stratholme (Main Gate)",
     "Tsu'zee": "Dire Maul (West)",
     "Lord Valthalak": "Upper Blackrock Spire",
-    "Mor Grayhoof": "Upper Blackrock Spire",
+    "Mor Grayhoof": "Lower Blackrock Spire",
     "Isalien": "Dire Maul (East)",
     "Lord Hel'nurath": "Dire Maul (West)",
     "Black Guard Swordsmith": "Stratholme (Service Gate)",
@@ -1467,6 +1467,10 @@ class Builder:
         logs), on the floor whose picture those points fall in. A point two floors' pictures cover,
         one over the other, says nothing by itself; it goes on the floor of a boss placed within
         NEAR_BOSS yards of it (others: the instance's bosses), fought in the same room."""
+        # Classic overrides in own_maps.json: EG Link pulls (Valthalak, Jarien)
+        # and spirit sightings (Maraudos 12242, Veng 12243), Knot's spawn in
+        # ClassicDB (429, 581.082, 523.293), and the summon rooms of Voone,
+        # Ras Frostwhisper and Immol'thar for Grayhoof, Kormok and Hel'nurath.
         hand = self.own_maps["places"].get(str(mid), {}).get(b["name"])
         if hand:
             look = pl[b["name"]][3] if b["name"] in pl else None

@@ -243,6 +243,27 @@ local function Fill()
 		local lfg = rec.lfg and rec.lfg[1] or 0
 		list[#list + 1] = Instance(rec, extras[rec.map .. ":" .. lfg] or NONE)
 	end
+	-- Older library releases list Mor Grayhoof in Upper Spire. The brazier
+	-- summons him in Voone's room in Lower Spire. Move only our view.
+	local lower, upper
+	for _, inst in ipairs(list) do
+		if inst.map == 229 and inst.lib.lfg then
+			if inst.lib.lfg[1] == 812 then lower = inst end
+			if inst.lib.lfg[1] == 837 then upper = inst end
+		end
+	end
+	if lower and upper then
+		for i, boss in ipairs(upper.bosses) do
+			if boss.enc == 3761 then
+				local index = #lower.bosses
+				for j, other in ipairs(lower.bosses) do
+					if other.name == "War Master Voone" then index = j end
+				end
+				table.insert(lower.bosses, index + 1, table.remove(upper.bosses, i))
+				break
+			end
+		end
+	end
 	ns.LootVersion = lib.version
 	return true
 end
