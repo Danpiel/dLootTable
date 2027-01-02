@@ -48,10 +48,20 @@ jobs:
           repository: Danpiel/LibForeverFactions
           path: Libs/LibForeverFactions
 
+      # The addon supplements the loot tables of a specific release. A newer library
+      # can move an item to Shared before raid-loot.yml rebuilds those supplements.
+      - name: Read the loot version recorded by bump_for_loot.sh
+        id: loot
+        run: |
+          version=$(awk '/^Fresh loot, chances and drops: LibForeverLoot / { sub(/[.]$/, "", $NF); print $NF; exit }' CHANGELOG.md)
+          [[ $version =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$ ]]
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
       - name: Check out LibForeverLoot (the dungeons, their bosses and loot) for the tests
         uses: actions/checkout@v7
         with:
           repository: Danpiel/LibForeverLoot
+          ref: ${{ steps.loot.outputs.tag }}
           path: Libs/LibForeverLoot
 
       - name: Tests
